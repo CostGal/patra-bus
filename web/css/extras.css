@@ -74,6 +74,8 @@ html.glass.glass-fx .set-row .theme-bar { margin: 0; }
 .set-def { display: flex; align-items: flex-start; gap: var(--space-3); margin: 0 0 var(--space-2); }
 .set-def .ex-chip { margin-top: 2px; width: 80px; justify-content: center; }
 .set-def .set-p { margin: 0; flex: 1; }
+/* TEL-406: the version line under the last section, always visible (not inside a folded section) */
+.set-version { margin: var(--space-3) 0 var(--space-2); text-align: center; font-variant-numeric: tabular-nums; }
 
 @media (min-width: 900px) {
   .ex-view { padding-left: var(--space-5); padding-right: var(--space-5); }

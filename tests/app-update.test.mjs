@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { compareVersions, isOutdated, checkAppVersion } from '../web/js/app-update.js';
+import { compareVersions, isOutdated, checkAppVersion, serverFrom, serverVersion } from '../web/js/app-update.js';
 
 const answer = (body, ok = true) => async () => ({ ok, json: async () => body });
 
@@ -61,4 +61,12 @@ test('checkAppVersion: ?update-test shows the toast without asking the worker, a
   assert.equal(await checkAppVersion({ fetchFn: counting, demo: true, app: '0.9.1', show: () => shown++, force: true }), true);
   assert.equal(shown, 1);
   assert.equal(calls, 0);
+});
+
+// TEL-406: the version line at the bottom of Settings reads the worker's release from the same /version answer.
+test('serverFrom: release and commit from /version, null for an old worker or a bad answer', async () => {
+  assert.deepEqual(serverFrom({ api: 1, minApp: '0.9.0', app: '0.9.2', build: 'abcd1234' }), { app: '0.9.2', build: 'abcd1234' });
+  assert.deepEqual(serverFrom({ app: '0.9.2' }), { app: '0.9.2', build: null });
+  for (const bad of [null, undefined, {}, { app: '' }, { app: 9 }, { minApp: '0.9.0' }]) assert.equal(serverFrom(bad), null);
+  assert.ok(serverVersion instanceof Promise);
 });
