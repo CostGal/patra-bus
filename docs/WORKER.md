@@ -11,7 +11,7 @@ This doc covers the Cloudflare Worker `patra-bus` in `worker/`: a proxy and cach
 
 ## 2. Routes
 
-The router is `fetch()` in `worker/src/index.js` (lines 331-391). Path parsing for the read-only routes is `worker/src/routes.js`. `{city}` is `patra` or `corfu`. Without a city prefix the path means Patras, and these aliases are kept on purpose.
+The router is `fetch()` in `worker/src/index.js` (lines 332-393). Path parsing for the read-only routes is `worker/src/routes.js`. `{city}` is `patra` or `corfu`. Without a city prefix the path means Patras, and these aliases are kept on purpose.
 
 | Method and path | Returns | Cache | Notes |
 |---|---|---|---|
@@ -20,15 +20,16 @@ The router is `fetch()` in `worker/src/index.js` (lines 331-391). Path parsing f
 | `GET /api/{city}/lines` | All lines of the city | 24 h | Same. |
 | `GET /api/{city}/stats/:route/:stop` | Delay summary, see section 9 | 10 min | Codes must be 1-8 digits, else 400. |
 | `GET /api/live/:code`, `/api/stops`, `/api/lines`, `/api/stats/:route/:stop` | Same as above, for Patras | same | Aliases. |
+| `GET /version` | `{api, minApp}` | none | Oldest app version this worker serves, section 12. |
 | `GET /health` | `{ok, tokenExp, cities: {id: {tokenExp}}, now}` | none | `tokenExp` is `null` when no token is stored. |
 | `POST /api/report` | `{ok: true}` | none | Problem report, section 7. |
 | `POST /api/count` | `204`, no body | none | Anonymous counter, section 8. |
 | `GET /stats` | Static HTML page, holds no data | none | Private stats page. |
 | `GET /api/admin/counts` | Counter totals as JSON | none | Needs `Authorization: Bearer <STATS_TOKEN>`. |
-| `GET /api/push/key` | `{publicKey}` | none | Push, section 10. `503` without the key. |
-| `POST /api/push/reminders` | `201 {id}` | none | One-off reminder. |
+| `GET /api/push/key` | `404` | none | Closed (TEL-256 step 1), section 10. |
+| `POST /api/push/reminders` | `404` | none | Closed (TEL-256 step 1). |
 | `DELETE /api/push/reminders/:id` | `204` | none | `:id` is 32 hex characters. |
-| `POST /api/push/routines` | `201 {id}` | none | Weekly routine. |
+| `POST /api/push/routines` | `404` | none | Closed (TEL-256 step 1). |
 | `DELETE /api/push/routines/:id` | `204` | none | Same id format. |
 
 Other behaviour:
@@ -40,12 +41,14 @@ Other behaviour:
 
 ## 3. Caching
 
-- The helper is `cachedBody()` in `index.js` (line 114). It uses the Cloudflare Cache API (`caches.default`) with a key that always contains the city: `live/{city}/{code}`, `stats/{city}/{route}/{stop}`, `{city}/stops`, `{city}/lines`. Stop codes repeat between cities, so the city must be in the key.
+- The helper is `cachedBody()` in `index.js` (line 115). It uses the Cloudflare Cache API (`caches.default`) with a key that always contains the city: `live/{city}/{code}`, `stats/{city}/{route}/{stop}`, `{city}/stops`, `{city}/lines`. Stop codes repeat between cities, so the city must be in the key.
 - Fallback: if the Cache API throws (a risk inside Durable Objects), a copy goes to KV as `memo/{key}` for 60 s. This path is not proven in production.
 - The browser always gets `Cache-Control: no-store`, except stats, which sends `public, max-age=600`.
 - Header `X-Cache: HIT|MISS` is on live, stats, stops and lines. On a HIT, `fetchedAt` in the body is the time of the original upstream fetch, not of this request. The app uses it to age the countdowns.
 - Upstream 404 for live means "no departures now". The worker answers `200 {vehicles: [], noService: true}` and caches it like any other answer.
 - An empty or invalid upstream body counts as an error and is not cached.
+- Negative cache (TEL-399): when a live call fails (5xx, empty or invalid body, timeout, no token), a marker `fail/live/{city}/{code}` is kept for 15 s (Cache API, or KV `memo/…` as fallback). Meanwhile that stop answers `502 {error: 'upstream'}` without calling citybus.gr. A broken upstream gets fewer calls, not more.
+- Every call to citybus.gr (city page and API) gives up after 8 s (`UPSTREAM_TIMEOUT_MS`).
 - The reminder and routine code reads live through the same function (`liveBody`), so it shares the 15 s cache.
 
 ## 4. Token handling
@@ -54,6 +57,9 @@ Other behaviour:
 - It is stored in KV as `token/{city}` with the expiry date (`exp`) read from the JWT. The KV entry expires with the token.
 - It is fetched only when needed: no token stored, or fewer than 5 minutes left. There is no timer.
 - On upstream `401` or `403`, the worker scrapes a fresh token and retries once, now with a `Referer` header.
+- One scrape at a time per city (per isolate): requests that arrive meanwhile wait for the same scrape (TEL-399).
+- A scraped token that has already expired is not stored or used; the request fails with `502`.
+- If storing the token in KV fails, the request still uses it; the next request scrapes again.
 - Upstream facts (endpoints, token format, `0/0` coordinates) are in `docs/UPSTREAM-API.md`. They are not repeated here.
 
 ## 5. Storage
@@ -127,7 +133,7 @@ The rule is CLAUDE.md rule 4. This is the mechanics (`worker/src/counters.js`, `
 
 The app has no client any more for push reminders or weekly routines. The worker side is still in the code: the routes in section 2, the `Reminder` and `Routine` classes (`reminders.js`, `routines.js`), the sender in `push.js`, VAPID settings and `DEV_ALLOW_LOCAL_PUSH`.
 
-- Push routes answer `503` unless both VAPID keys exist. POST bodies are limited to 4096 bytes (`413`). Each of the two POST routes allows 12 requests per IP per 10 minutes.
+- Step 1 of the removal (TEL-256, plan in TEL-298): `GET /api/push/key` and both POSTs answer `404 {error: 'not_found'}` with CORS headers, so nothing new is stored. The two DELETEs still answer `204`, and `OPTIONS` still allows `DELETE`, so old installs can cancel and empty their lists. Stored objects keep running their alarms until the `v4` migration (step 2) deletes both classes for good.
 - Only push services of Google, Mozilla, Microsoft and Apple are accepted as subscription endpoints (`push.js`). `http://localhost` is allowed only with `DEV_ALLOW_LOCAL_PUSH=1`.
 - Reminder: an alarm fires at the chosen time. If it has a trip, the worker re-reads live and re-arms up to 3 times when the bus is more than 60 s late. If the push service answers `429` or `5xx`, it retries once after 30 s to 5 min. Everything is deleted after sending.
 - Routine: on each chosen weekday (Athens time) it checks live 20 minutes before, picks the first catchable bus, sends at leave time minus `leadMin`, then arms the next day. It expires after 120 days and is deleted when the push service says the subscription is gone.
@@ -151,3 +157,15 @@ Names only. Values never go in the repo (CLAUDE.md rule 7).
 - Copy `worker/.dev.vars.example` to `worker/.dev.vars` (ignored by git). Every line is optional; without it only that feature answers `503`.
 - Run locally with `npm run dev:worker` (port 8787, local KV and Durable Objects, nothing reaches Cloudflare). On `localhost` the app calls `http://localhost:8787` (`API_BASE` in `web/js/api.js`).
 - Setup steps are in `CONTRIBUTING.md`. Deploys are in `docs/CI-AND-DEPLOY.md`.
+
+## 12. Compatibility (`/version`)
+
+Installed apps update late (the service worker swaps files on the next visit), so for a while old apps call the new worker. These rules keep them working.
+
+- `GET /version` answers `{api, minApp}` from `worker/src/version.js`. `minApp` is the oldest app version (`APP_VERSION` in `web/js/i18n.js`) this worker still serves. `api` is the contract version, `1` today.
+- **Only add fields.** A field the app reads is never renamed, removed or given another type in the same release. To change one: add the new field next to the old one, ship the app that reads the new one, and remove the old one in a later release.
+- **The worker goes up first.** A release that needs a new worker field deploys the worker (staging, then production) before the web files that read it.
+- **`minApp` goes up only when an older app really breaks**, never just because a new version exists. A test fails if `minApp` is newer than the app in `web/`.
+- **`api` goes up only for a change old apps cannot read**, which the rules above should make rare.
+- The contract test `tests/worker-contract.test.mjs` (part of `npm test`) lists every field the app reads from `/version`, `/health`, live (with and without service), stats and errors. A new field passes; a removed, renamed or retyped one fails. A new field the app starts reading goes into the test's `CONTRACT` in the same PR.
+- The app reads `/version` once after boot (`web/js/app-update.js`, TEL-286) and shows «update the app» when it is older than `minApp`.

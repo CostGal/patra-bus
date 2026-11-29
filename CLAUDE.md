@@ -17,7 +17,8 @@ person's area. If a change needs a file in another area, say so and ask first, o
 
 Kostas is code owner of everything (`.github/CODEOWNERS`). Four `web/js` files are also imported by the worker
 (`arrivals.js`, `cities.js`, `report.js`, `notif-link.js`): a merge that changes them (or `route.js`, which the deploy
-workflow also watches) redeploys the worker, so a change to them touches Amarildo's area as well as Kostas's.
+workflow also watches) redeploys the staging worker (production follows at the next Release), so a change to them
+touches Amarildo's area as well as Kostas's.
 
 ## Hard rules
 Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as they are.
@@ -29,20 +30,30 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    English goes in `web/js/i18n-en.js` or `i18n-en-<feature>.js`. `npm run check:i18n` must pass.
 4. **No analytics, telemetry or tracking:** no third-party scripts, no fingerprinting, no beacons. Diagnostics leave the
    device only through the «Αναφορά προβλήματος» form, when the user sends it, and only what the form showed them first.
-   One exception (Kostas, 2026-10-25): the anonymous daily counters of `worker/src/counters.js`: one number per
-   day × metric × city, with no IP, device id, user id or free text. The app sends only `{metric, city}` to
-   `POST /api/count`: `open` at most once a day per device and `install` once, the first time it opens as an installed
-   app; nothing when the user switched it off in Settings or the browser sends Global Privacy Control. Previews and
-   localhost are not counted. `feedback` is counted by the worker itself; `push` is reserved and nothing records it.
-   Only Kostas sees the totals (`/stats` on the worker, secret `STATS_TOKEN`). A new metric or field needs this rule
-   updated first.
+   One exception (Kostas, 2026-10-25, extended 2026-11-25, TEL-393): the anonymous daily counters of
+   `worker/src/counters.js`: one number per day × metric × city, with no IP, device id, user id, stop or line code, or
+   free text. The app sends only `{metric, city}` to `POST /api/count`: `open` at most once a day per device,
+   `active_week` at most once a week (Monday to Sunday, Athens time) and `active_month` at most once a calendar month
+   per device, `new_device` once, the first time the app ever opens on that device, and `install` once, the first time
+   it opens as an installed app. The device remembers only that it already sent each one. Nothing is sent when the user
+   switched it off in Settings or the browser sends Global Privacy Control. Previews and localhost are not counted. The
+   worker counts by itself, from requests it already serves and only when it really calls citybus.gr (a cache miss):
+   `feedback`; `upstream` (live calls to citybus.gr), `upstream_fail` (calls that failed or timed out), `live_arr` and
+   `sched_arr` (arrivals it returned as live or as scheduled). These carry nothing from the device, so the Settings
+   switch does not apply to them. `push` is reserved and nothing records it. Only Kostas sees the totals (`/stats` on
+   the worker, secret `STATS_TOKEN`). A new metric or field needs this rule updated first.
 5. **Attributions stay visible:** OpenFreeMap / © OpenStreetMap, OSRM / FOSSGIS, Photon / komoot and citybus.gr in
    Settings (`settings-view.js`), and the map's own credit on the map (`AttributionControl` in `map.js`).
 6. **The user's location stays on the device.** It is not sent to our worker, not stored (localStorage holds only the
    flag `patra-bus:loc-granted`), and not put in an app URL, share link, reminder or report. Two exceptions, both
-   requests straight from the browser to a third party: **OSRM** (`walk.js`, the "near you" card) gets the start and end
-   of a walk at 5 decimals (~1 m); **Photon** (`geocode.js`) gets a `lat`/`lon` bias rounded to 2 decimals (~1 km).
-   A new location flow to anyone needs this rule updated first.
+   requests straight from the browser to a third party: **OSRM** (`walk.js`) gets the start and end of a walking leg at
+   5 decimals (~1 m): for the "near you" card, for the walk to a stop and for the walking legs of a trip; **Photon**
+   (`geocode.js`) gets the typed text and a `lat`/`lon` bias rounded to 2 decimals (~1 km). A trip's start, when it is
+   your location, is never put in the app URL or a share link. One more case (Kostas, 2026-11-22, TEL-365): on a cold
+   start at home with location already allowed, the app picks the nearest stop on the device and opens its card. Only
+   that stop's code leaves the device, in the card's usual live and delay-stats requests to our worker, and it is in
+   the app's URL (`#/stop/<code>`). A share or report from that card carries it only when the user sends it. It is not
+   saved as a recent. A new location flow to anyone needs this rule updated first.
 7. **No secrets in commits, PRs, issues or comments:** the citybus token, `NOTION_TOKEN`, `NOTION_DB_ID`,
    `VAPID_PRIVATE_KEY`, `STATS_TOKEN`. They live as Cloudflare secrets and, locally, in `worker/.dev.vars`
    (gitignored); not in `.dev.vars.example` either.
@@ -52,10 +63,15 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    Whatever cannot be checked locally or in `?demo` (install, GPS/compass, look and motion on the device,
    iPhone/Android) does not stay as a PR checkbox: one issue per group of checks, with prerequisites, steps with URLs,
    the expected result as a checklist, devices, cleanup and the PR link. List: `gh issue list --label device-test`.
+10. **Every UI change follows `docs/UI-PROTOCOL.md`** (rules U1…): the PR shows its checklist or says which exception it
+   makes and why. If a proposal breaks a rule, say which one (e.g. "breaks U4"). The bypass is for Kostas only ("UI
+   bypass" → branch `kostas/ui-exp-*`, label `ui-experiment`, never merged as is). A new rule needs Kostas's approval.
 
 ## Also binding
-- **Worker deploys** go only through GitHub → Actions → «Worker deploy»: staging from any branch, production only from
-  `main` with Kostas's approval. No `wrangler deploy` from a computer, not even for staging.
+- **Worker deploys** go only through GitHub → Actions → «Worker deploy»: staging from any branch (and by itself after
+  a merge to `main`), production only from a published GitHub Release (tag like `v0.9.1`) with Kostas's approval. The
+  site changes only on a Release too (`docs/CI-AND-DEPLOY.md`, section 9). No `wrangler deploy` from a computer, not
+  even for staging.
 - **citybus.gr:** only the three endpoints in `docs/UPSTREAM-API.md` (`/stops`, `/lines`, `/stops/live/{code}`); no
   probing of other URLs. Live is not polled faster than every 15 s per stop (the frontend polls every 20 s, only
   while the page is visible). The API is unofficial and they can block us.
@@ -80,6 +96,8 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
 - When the session is Kostas's (`git config user.name` = CostGal): write in a dyslexia-friendly way. Few, simple
   words. Short sentences. One step at a time, and say exactly what you need from him. Short lists instead of long
   paragraphs. No tables unless he asks.
+- When Kostas writes «κινητό» (e.g. `/task TEL-249 κινητό`), the session runs in phone mode: plan and check go to him
+  as pages with buttons. How: `docs/WORKFLOW.md`, «Λειτουργία κινητού».
 - New technical terms go in `docs/GLOSSARY.md`. When how the parts connect changes, update `docs/ARCHITECTURE.md`.
 
 ## Commands
@@ -104,7 +122,7 @@ None of these is loaded automatically: open the one for your topic before you st
 - citybus.gr API facts, before touching `worker/`, `scripts/fetch-static.mjs`, `scripts/record-fixtures.mjs` or
   `web/js/arrivals.js`: `docs/UPSTREAM-API.md`
 - Cities (Patras, Corfu, adding one): `docs/MULTI-CITY.md`
-- Motion, materials, the numbered UI map for reviews: `docs/DESIGN.md`
+- Motion, materials, glass, the numbered UI map for reviews: `docs/DESIGN.md`; the UI rules and their checks: `docs/UI-PROTOCOL.md`
 - Tests, fixtures, `?demo` modes, screenshots: `docs/TESTING.md`
 - CI, merge window, Pages, PR previews, staging and production deploys: `docs/CI-AND-DEPLOY.md`
 - First-time setup, local worker, who holds which secret: `CONTRIBUTING.md`

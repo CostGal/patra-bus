@@ -32,12 +32,12 @@ export function openWelcome() {
 
   const stagger = (i) => ({ class: 'wl-in', style: `--i:${i}` });
   const start = h('button', { type: 'button', class: 'btn primary press wl-start', onclick: () => close() }, t('Ας ξεκινήσουμε'));
-  const feedback = h('a', { class: 'wl-link press', href: cityHash('#/report'), onclick: () => close(false) }, t('Στείλε σχόλια'));
+  const feedback = h('a', { class: 'wl-link press', href: cityHash('#/report?kind=idea'), onclick: () => close(false) }, t('Στείλε σχόλια')); // straight to «Πρόταση» (TEL-385)
   const scrim = h('div', { class: 'wl-scrim' });
   const card = h('div', { class: 'wl-card' },
     h('div', { class: 'wl-emblem', 'aria-hidden': 'true' },
       h('span', { class: 'wl-ring', style: '--i:0' }), h('span', { class: 'wl-ring', style: '--i:1' }), h('span', { class: 'wl-ring', style: '--i:2' }),
-      h('span', { class: 'wl-disc' }, icon('bus')),
+      h('img', { class: 'wl-logo', src: 'icon.svg', alt: '', width: '84', height: '84' }),
       h('span', { class: 'wl-heart' }, icon('heart'))),
     h('p', { ...stagger(0), class: 'wl-in wl-kicker' }, t('Πρώτοι δοκιμαστές')),
     h('h2', { ...stagger(1), class: 'wl-in wl-title', id: 'wl-title' }, t('Ευχαριστούμε που είσαι εδώ')),
