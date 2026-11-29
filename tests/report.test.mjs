@@ -94,6 +94,11 @@ test('notionPage: schema, title, diagnostics block, email only when given', () =
   const bare = notionPage({ category: 'idea', message: 'x'.repeat(200), diag: {} }, { dbId: 'DB1', now: 0 });
   assert.equal('Email' in bare.properties, false);
   assert.equal('City' in bare.properties, false);
+  // TEL-402: a city we do not serve stays in Diagnostics but never becomes a Notion select option.
+  const odd = notionPage({ ...v, diag: { city: 'athens' } }, { dbId: 'DB1', now: 0 });
+  assert.equal('City' in odd.properties, false);
+  assert.deepEqual(JSON.parse(odd.children[2].code.rich_text[0].text.content), { city: 'athens' });
+  assert.equal('City' in notionPage({ ...v, diag: { city: 'constructor' } }, { dbId: 'DB1', now: 0 }).properties, false);
   assert.ok(Array.from(bare.properties.Name.title[0].text.content).length <= 'Suggestion: '.length + 70);
   assert.ok(bare.properties.Name.title[0].text.content.endsWith('…'));
 });

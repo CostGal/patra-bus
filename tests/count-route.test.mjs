@@ -73,6 +73,23 @@ test('count: foreign origin 403, wrong content type 415, GET 404, too large 413'
   assert.equal(sent.length, 0);
 });
 
+test('count: a too large Content-Length is 413 before the rate limit, nothing counted (TEL-402)', async () => {
+  const { env, sent, ip } = setup();
+  const declared = (big) => {
+    const r = post({ metric: 'open', city: 'patra' }, { ip });
+    const h = new Headers(r.headers);
+    h.set('Content-Length', String(big));
+    return new Request(r.url, { method: 'POST', headers: h, body: JSON.stringify({ metric: 'open', city: 'patra' }) });
+  };
+  const probe = declared(1_000_000);
+  assert.equal(probe.headers.get('Content-Length'), '1000000'); // the runtime keeps the header, so the test means something
+  for (let i = 0; i < 25; i++) assert.equal((await worker.fetch(declared(1_000_000), env, ctx)).status, 413);
+  assert.equal(sent.length, 0);
+  // the 413s used no rate-limit slots: a normal call from the same IP still counts
+  assert.equal((await worker.fetch(post({ metric: 'open', city: 'patra' }, { ip }), env, ctx)).status, 204);
+  assert.equal(sent.length, 1);
+});
+
 test('count: previews and localhost answer 204 but are not counted', async () => {
   const { env, sent, ip } = setup();
   for (const origin of ['https://claude-tel-1-x-patra-bus-dev.patra-bus.workers.dev', 'http://localhost:8080']) {

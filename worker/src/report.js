@@ -6,6 +6,8 @@
 //   Name (title) · Category (select) · Status (select) · City (select) · Email (email) · Received (date)
 // Secrets (wrangler secret put / worker/.dev.vars): NOTION_TOKEN (internal integration, shared with the database), NOTION_DB_ID.
 
+import { isCity } from '../../web/js/cities.js';
+
 const NOTION_PAGES = 'https://api.notion.com/v1/pages';
 const NOTION_VERSION = '2022-06-28';
 const FORWARD_MS = 8000;
@@ -32,7 +34,8 @@ export function notionPage(v, { dbId, now, preview = false }) {
     Status: { select: { name: 'New' } },
     Received: { date: { start: new Date(now).toISOString() } },
   };
-  if (v.diag.city) properties.City = { select: { name: v.diag.city } };
+  // Only a city we serve becomes a select option in Notion (TEL-402): anything else would add a new option there.
+  if (isCity(v.diag.city)) properties.City = { select: { name: v.diag.city } };
   if (v.email) properties.Email = { email: v.email };
   return {
     parent: { database_id: dbId },

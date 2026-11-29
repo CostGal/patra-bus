@@ -344,6 +344,8 @@ async function countRoute(request, env, cors) {
   if (request.method !== 'POST') return json(cors, { error: 'not_found' }, 404);
   if (!originAllowed(env, request)) return json(cors, { error: 'forbidden' }, 403);
   if (!/^application\/json\b/i.test(request.headers.get('Content-Type') || '')) return json(cors, { error: 'bad_request', field: 'content-type' }, 415);
+  // TEL-402: a declared size too big is refused before the rate limit and before the body is read, like /api/report.
+  if (Number(request.headers.get('Content-Length')) > MAX_COUNT_BYTES) return json(cors, { error: 'too_large' }, 413);
   if (rateLimited(`count:${request.headers.get('CF-Connecting-IP') || 'local'}`, Date.now(), COUNT_RATE_MAX)) {
     return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '600' });
   }
