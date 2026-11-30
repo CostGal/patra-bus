@@ -1,6 +1,4 @@
 import { normalizeLive, noServiceResult } from '../../web/js/arrivals.js';
-import { ReminderBase } from './reminders.js';
-import { RoutineBase } from './routines.js';
 import { StatsBase, recordStats, readStats, validCode } from './stats.js';
 import { parseRoute } from './routes.js';
 import { CountersBase, recordCount } from './counters.js';
@@ -181,8 +179,7 @@ async function cached(cors, ctx, key, ttl, produce, env) {
   });
 }
 
-// The one live path: used by /api/{city}/live/:code and by reminder/routine alarms, so the 15 s per-stop cache is
-// shared. Stop codes collide across cities, hence the city in the key.
+// The one live path: used by /api/{city}/live/:code, so the 15 s per-stop cache is shared. Stop codes collide across cities, hence the city in the key.
 export async function liveBody(env, ctx, city, code) {
   const c = cityOf(city);
   const failKey = `fail/live/${c.id}/${code}`;
@@ -231,31 +228,9 @@ async function markFail(env, key) {
   }
 }
 
-// Live read for Durable Objects: same shared cache path as the HTTP route.
-async function liveFor(env, city, code) {
-  const pending = [];
-  const { body } = await liveBody(env, { waitUntil: (p) => pending.push(p) }, city, code);
-  await Promise.allSettled(pending);
-  return JSON.parse(body);
-}
-
-export class Reminder extends ReminderBase {
-  getLive(city, code) {
-    return liveFor(this.env, city, code);
-  }
-}
-
-export class Routine extends RoutineBase {
-  getLive(city, code) {
-    return liveFor(this.env, city, code);
-  }
-}
-
 export class Stats extends StatsBase {}
 
 export class Counters extends CountersBase {}
-
-const PUSH_ID = /^[0-9a-f]{32}$/;
 
 // Best-effort abuse brake: per isolate, so not global, but it stops a single client hammering one edge.
 const RATE_WINDOW_MS = 10 * 60 * 1000;
@@ -283,26 +258,6 @@ async function edgeLimited(binding, key) {
   }
 }
 const ipOf = (request) => request.headers.get('CF-Connecting-IP') || 'local';
-const reminderStub = (env, id) => env.REMINDERS.get(env.REMINDERS.idFromName(id));
-const routineStub = (env, id) => env.ROUTINES.get(env.ROUTINES.idFromName(id));
-
-// TEL-256 step 1: push is gone from the app. New sign-ups (GET key, both POSTs) now fall through to 404.
-// Only the DELETEs stay, so old installs can still cancel what they stored; CORS + OPTIONS DELETE keep that working.
-async function pushRoute(request, env, cors, pathname) {
-  const del = pathname.match(/^\/api\/push\/reminders\/([^/]+)$/);
-  if (del && request.method === 'DELETE') {
-    if (!PUSH_ID.test(del[1])) return json(cors, { error: 'not_found' }, 404);
-    await reminderStub(env, del[1]).fetch('https://reminder/', { method: 'DELETE' });
-    return new Response(null, { status: 204, headers: headers(cors) });
-  }
-  const delR = pathname.match(/^\/api\/push\/routines\/([^/]+)$/);
-  if (delR && request.method === 'DELETE') {
-    if (!PUSH_ID.test(delR[1])) return json(cors, { error: 'not_found' }, 404);
-    await routineStub(env, delR[1]).fetch('https://routine/', { method: 'DELETE' });
-    return new Response(null, { status: 204, headers: headers(cors) });
-  }
-  return null;
-}
 
 // A browser on another site can fire a POST at us (CORS only stops it reading the answer): refuse its Origin outright.
 // Requests without an Origin (curl, the app's own native webview) pass; the rate limit and daily cap cover those.
@@ -404,10 +359,9 @@ export default {
         limited: () => rateLimited(`admin:${request.headers.get('CF-Connecting-IP') || 'local'}`, Date.now(), REPORT_RATE_MAX),
       });
       if (admin) return admin;
-      if (pathname.startsWith('/api/push/')) {
-        const res = await pushRoute(request, env, cors, pathname);
-        return res || json(cors, { error: 'not_found' }, 404);
-      }
+      // TEL-256: push is removed (v4 migration). Every /api/push/* answers 404 with CORS, so old installs empty
+      // their cancel lists instead of retrying. OPTIONS above still allows DELETE for their preflight.
+      if (pathname.startsWith('/api/push/')) return json(cors, { error: 'not_found' }, 404);
       if (request.method !== 'GET') return json(cors, { error: 'not_found' }, 404);
 
       if (pathname === '/health') {
@@ -415,7 +369,7 @@ export default {
         for (const id of Object.keys(CITIES)) cities[id] = { tokenExp: (await env.KV.get(`token/${id}`, 'json'))?.exp ?? null };
         return json(cors, { ok: true, tokenExp: cities[DEFAULT_CITY]?.tokenExp ?? null, cities, now: Date.now() });
       }
-      if (pathname === '/version') return json(cors, versionBody(), 200, { 'Cache-Control': 'no-store' });
+      if (pathname === '/version') return json(cors, versionBody(env), 200, { 'Cache-Control': 'no-store' });
       const route = parseRoute(pathname);
       if (!route) return json(cors, { error: 'not_found' }, 404);
       const c = CITIES[route.city];

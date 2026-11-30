@@ -4,7 +4,7 @@
 // notifications section, the «reminder before you leave» row and the walking speed are gone (Kostas, 2026-11-21).
 import { h, icon, cardHead } from './ui.js';
 import { getSettings, setSetting, getFavorites, removeFavorite, moveFavorite, clearRecents, clearAll, onChange, applyTheme } from './store.js';
-import { t, tn, N_, setLang, onLangChange, locale, lang, APP_NAME, APP_VERSION } from './i18n.js';
+import { t, tn, N_, setLang, onLangChange, locale, lang, APP_NAME, APP_VERSION, APP_BUILD } from './i18n.js';
 import { CITIES, city, cityId, cityName, dataDir } from './cities.js';
 import { cityHash } from './route.js';
 
@@ -239,9 +239,18 @@ function build(container, ctx, keep) {
     h('div', { class: 'set-line' }, h('div', { class: 'set-actions' }, clearRecentsBtn, wipeBtn),
       ...info(t('Η διαγραφή αφορά αγαπημένα, πρόσφατα, ρυθμίσεις και υπενθυμίσεις αυτής της συσκευής.'))));
 
+  // ---------- version (TEL-406): the last line of Settings, outside the folded sections, to check which release is live ----------
+  // App: stamped from the release tag at deploy. Server: what GET /version says (asked once after boot, js/app-update.js).
+  const appText = `${t('Εφαρμογή {v}', { v: APP_VERSION })} (${APP_BUILD})`;
+  const versionLine = h('p', { class: 'ex-sub set-version' }, `${appText} · ${t('Διακομιστής {v}', { v: '…' })}`);
+  import('./app-update.js').then((m) => m.serverVersion).then((s) => {
+    if (dead) return;
+    versionLine.textContent = `${appText} · ${t('Διακομιστής {v}', { v: s ? `${s.app}${s.build ? ` (${s.build})` : ''}` : '—' })}`;
+  }).catch(() => {});
+
   // ---------- about (full LIVE / ΠΡΟΓΡ. legend lives here) ----------
   const about = sec('about', t('Σχετικά'),
-    h('p', { class: 'set-p' }, h('strong', {}, APP_NAME), ` · ${cityName(city(), lang())} · ${t('έκδοση {v}', { v: APP_VERSION })}`),
+    h('p', { class: 'set-p' }, h('strong', {}, APP_NAME), ` · ${cityName(city(), lang())}`),
     h('div', { class: 'set-def' },
       h('span', { class: 'ex-chip ex-chip-live' }, h('span', { class: 'ex-chip-dot', 'aria-hidden': 'true' }), t('LIVE')),
       h('p', { class: 'set-p' }, t('Το λεωφορείο στέλνει τη θέση του και τη βλέπεις στον χάρτη. Ο χρόνος άφιξης είναι εκτίμηση με βάση τη θέση του.'))),
@@ -256,7 +265,7 @@ function build(container, ctx, keep) {
 
   // header: the shared card header (TEL-350, js/ui.js cardHead)
   const head = cardHead({ title: t('Ρυθμίσεις'), closeLabel: t('Κλείσιμο'), onClose: () => ctx.navigate('#/') });
-  container.replaceChildren(h('div', { class: 'ex-view sheet-inset' }, head.el, language, display, homeSec, favorites, data, about));
+  container.replaceChildren(h('div', { class: 'ex-view sheet-inset' }, head.el, language, display, homeSec, favorites, data, about, versionLine));
 
   paintFavs();
   offs.push(onChange(() => { if (dead) return; for (const s of syncs) s(); paintFavs(); }));

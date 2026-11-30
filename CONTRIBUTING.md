@@ -30,11 +30,6 @@ npm run dev:worker                               # http://localhost:8787/health
 Ο worker παίρνει μόνος του το token του citybus.gr· τοπικό KV και Durable Objects, τίποτα δεν πάει στο Cloudflare.
 Όλα τα πεδία του `.dev.vars` είναι προαιρετικά· όσα μείνουν κενά απλώς κλείνουν εκείνο το feature (503).
 
-**Push τοπικά**: φτιάξε **δικό σου** ζεύγος κλειδιών και βάλε τις δύο γραμμές στο `worker/.dev.vars`:
-```
-node -e "crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign']).then(async k=>{const j=await crypto.subtle.exportKey('jwk',k.privateKey);console.log('VAPID_PUBLIC_KEY='+Buffer.from(await crypto.subtle.exportKey('raw',k.publicKey)).toString('base64url')+'\nVAPID_PRIVATE_KEY='+j.d)})"
-```
-
 ## 4. Secrets: ποιος έχει τι
 | Πού | Ποιος τα έχει | Εσύ |
 |---|---|---|
