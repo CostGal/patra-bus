@@ -105,14 +105,21 @@ The page has the title `{Category}: {first line}`, with `[preview] ` in front wh
 
 ## 8. Anonymous counters
 
-The rule is CLAUDE.md rule 4. This is the mechanics (`worker/src/counters.js`, `index.js` line 309, `admin.js`).
+The rule is CLAUDE.md rule 4. This is the mechanics (`worker/src/counters.js`, `index.js` `countRoute` and `liveBody`, `admin.js`).
 
-- Whitelist in code: `feedback`, `open`, `install`, `push`. Cities come from the city table; `''` means no city.
+- Whitelist in code: `feedback`, `open`, `install`, `push`, `upstream`, `upstream_fail`, `live_arr`, `sched_arr`. Cities come from the city table; `''` means no city.
 - Recorded today: `feedback` by the worker after a report was forwarded, and `open` and `install` from `POST /api/count`. `push` is on the whitelist but no code records it.
+- Data quality (TEL-396), counted by the worker itself, only on the live route and only when it really calls citybus.gr (cache MISS in `liveBody`). The app can never send them (`APP_METRICS` in `index.js` stays `open`, `install`). Per Athens day × city, nothing else:
+  - `upstream` +1 per live call. A `401`/`403` with its one retry is one call. The token scrape is not counted on its own. A `404` (no service) is a normal call.
+  - `upstream_fail` +1 when that call ends in an error: an error status (not `404`), an empty, unreadable or invalid body, a timeout or network error, or no usable token. A retry that fails again is still one failure, so `upstream_fail` ≤ `upstream`.
+  - `live_arr` / `sched_arr` + the number of live / scheduled arrivals in the answer, after duplicates are dropped (what the app shows). The same bus counts again on every fresh answer: it is arrivals sent, not buses.
+  - Nothing on a cache HIT, a KV memo or behind the failure marker (no call was made). `/stops` and `/lines` are not counted.
+  - One Durable Object request per MISS: `recordCounts(env, city, {upstream: 1, live_arr, sched_arr})`, or `{upstream: 1, upstream_fail: 1}`, always through `ctx.waitUntil`, never on the response path. Zero amounts are left out. The object adds every amount in one transaction; an amount must be an integer 0…1000 (`MAX_ADD`), else the whole request is refused with `400`.
+  - Cost on the free plan (limits shared by staging and production, reset 00:00 UTC; over a limit, further operations of that type fail): Durable Objects 100,000 requests/day, SQLite 100,000 rows written/day (Cloudflare docs source, `cloudflare/cloudflare-docs`, branch `production`, `src/content/partials/durable-objects/durable-objects-pricing.mdx`, read 2026-11-30). These counters add 1 request and 1–3 upserts per MISS (a new row of the day may also write its primary-key index; D1's pricing FAQ says writing an indexed column adds at least one row written). `upstream` itself is the number of MISSes, so the page shows what the counters cost. The delay stats (`recordStats`) already add 1 request per tracked route per MISS.
 - The app sends only `{metric, city}`. `open` goes at most once per device per Athens day, `install` once, on the first launch as an installed app. Nothing is sent with the Settings switch off, with Global Privacy Control, in `?demo`, or from any site other than `https://costgal.github.io`. Client code: `web/js/usage.js`.
 - `POST /api/count` checks: origin (`403`), JSON content type (`415`), 20 per IP per 10 minutes (`429`), body at most 200 bytes (`413`), valid metric and city (`400`). It answers `204`.
 - Requests from `*`-pattern preview origins and from `localhost` or `127.0.0.1` get the same `204` but are not counted. A request with no `Origin` header is counted.
-- A row is one number per (Athens day, metric, city), kept in the `Counters` object. An increment adds 1 inside the object, so it is safe against two requests at once. A counting error is logged and never breaks the request.
+- A row is one number per (Athens day, metric, city), kept in the `Counters` object. An increment (1 from the app, an amount from the worker) is added inside the object, so it is safe against two requests at once. A counting error is logged and never breaks the request.
 - Reading: `GET /stats` serves a page with a password field. The page calls `GET /api/admin/counts` with the token in a header, never in a URL. The answer has today's date, totals for today, 7 days, 30 days and all time, and the last 30 days per day. A wrong token gives `401`; after 3 wrong tries in 10 minutes per IP it gives `429`; no `STATS_TOKEN` gives `503`.
 
 ## 9. Delay statistics (`Stats`)

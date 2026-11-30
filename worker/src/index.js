@@ -1,7 +1,7 @@
 import { normalizeLive, noServiceResult } from '../../web/js/arrivals.js';
 import { StatsBase, recordStats, readStats, validCode } from './stats.js';
 import { parseRoute } from './routes.js';
-import { CountersBase, recordCount } from './counters.js';
+import { CountersBase, MAX_ADD, recordCount, recordCounts } from './counters.js';
 import { adminRoute } from './admin.js';
 import { corsOriginFor, isAllowedOrigin, isPatternOrigin } from './origin.js';
 import { MAX_REPORT_BYTES, ForwardError, forwardReport, takeDailySlot } from './report.js';
@@ -184,19 +184,34 @@ export async function liveBody(env, ctx, city, code) {
   const c = cityOf(city);
   const failKey = `fail/live/${c.id}/${code}`;
   if (await failMarked(env, failKey)) throw new UpstreamError('upstream failed recently');
+  let called = false; // true once this request really asks citybus.gr (cache MISS)
   return cachedBody(env, ctx, `live/${c.id}/${code}`, 15, async () => {
+    called = true;
     // 404 = nothing scheduled for this stop right now: a normal answer, cached like any other.
     const raw = await upstream(env, c, `/stops/live/${code}`, { notFound: null });
     const now = Date.now();
     const result = raw === null ? noServiceResult(now) : normalizeLive(raw, now);
     // Stats feed on real upstream answers only (this runs on cache MISS), off the response path.
     if (raw !== null) ctx.waitUntil(recordStats(env, c.id, code, result));
+    ctx.waitUntil(recordCounts(env, c.id, answerCounts(result), now));
     return JSON.stringify(result);
   }).catch((err) => {
     if (err instanceof UpstreamError) ctx.waitUntil(markFail(env, failKey));
+    // One call, one failure: a 401/403 retry that fails again is still one (TEL-396). Hits and the failure marker
+    // never get here with `called` set, so they are never counted.
+    if (called) ctx.waitUntil(recordCounts(env, c.id, { upstream: 1, upstream_fail: 1 }));
     throw err;
   });
 }
+
+// TEL-396 data-quality counters for one good upstream answer (a 404 "no service" included): one call, and the
+// arrivals the app gets, split live / scheduled after duplicates are dropped. Only the city goes with them
+// (CLAUDE.md rule 4): no stop, line or vehicle code. One Durable Object request per cache MISS.
+export const answerCounts = (result) => {
+  const live = result.vehicles.filter((v) => v.live).length;
+  const cap = (n) => Math.min(n, MAX_ADD); // a freak answer must not get the whole event refused
+  return { upstream: 1, live_arr: cap(live), sched_arr: cap(result.vehicles.length - live) };
+};
 
 // TEL-399 negative cache: a short marker per stop after an upstream failure (5xx, empty body, bad JSON,
 // timeout, no token), so a broken citybus gets fewer calls, not more. Same Cache API / KV fallback as cachedBody.
@@ -286,7 +301,7 @@ async function reportRoute(request, env, cors) {
   return json(cors, { ok: true }, 200, { 'Cache-Control': 'no-store' });
 }
 
-// The only metrics the app may report; `feedback` and `push` are counted by the worker itself.
+// The only metrics the app may report; every other metric is the worker's own (`feedback`, TEL-396 data quality).
 export const APP_METRICS = ['open', 'install'];
 const MAX_COUNT_BYTES = 200;
 const COUNT_RATE_MAX = 20;
