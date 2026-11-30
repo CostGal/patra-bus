@@ -100,6 +100,7 @@ export const STATS_HTML = `<!doctype html>
   form { display: flex; gap: 8px; margin: 16px 0; }
   input { flex: 1; min-width: 0; font: inherit; padding: 8px; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
   form button { font: inherit; padding: 8px 14px; color: var(--btn-fg); background: var(--btn); border: 0; border-radius: 8px; cursor: pointer; }
+  form button.ghost { color: var(--fg); background: var(--card); border: 1px solid var(--line); min-width: 4.5em; }
   .note { color: var(--muted); font-size: 13px; margin: 4px 0; }
   #err { color: var(--err); }
   .num { font-variant-numeric: tabular-nums; }
@@ -132,7 +133,7 @@ export const STATS_HTML = `<!doctype html>
 <body>
 <h1>Stats</h1>
 <p class="note">Anonymous daily totals (Athens time). No IP, device id or user data.</p>
-<form id="f"><input id="t" type="password" autocomplete="current-password" placeholder="STATS_TOKEN" aria-label="STATS_TOKEN" required><button>Open</button></form>
+<form id="f"><input id="t" type="password" autocomplete="current-password" placeholder="STATS_TOKEN" aria-label="STATS_TOKEN" required><button type="button" id="show" class="ghost" aria-controls="t" aria-pressed="false">Show</button><button>Open</button></form>
 <p id="err" role="alert"></p>
 <div id="out"></div>
 <script>
@@ -246,6 +247,16 @@ document.getElementById('out').addEventListener('click', (e) => {
   if (bar) bar.closest('.card').querySelector('.pick').textContent = bar.dataset.pick;
 });
 
+// Show / Hide what was typed in the token field. A native button, so Tab, Enter and Space work; aria-pressed says the
+// state to a screen reader. The field starts hidden and goes back to hidden after a good login.
+const tokenShown = (on) => {
+  document.getElementById('t').type = on ? 'text' : 'password';
+  const b = document.getElementById('show');
+  b.textContent = on ? 'Hide' : 'Show';
+  b.setAttribute('aria-pressed', String(on));
+};
+document.getElementById('show').addEventListener('click', () => tokenShown(document.getElementById('t').type === 'password'));
+
 document.getElementById('f').addEventListener('submit', async (e) => {
   e.preventDefault();
   const err = document.getElementById('err');
@@ -255,6 +266,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
     const res = await fetch('/api/admin/counts', { headers: { Authorization: 'Bearer ' + document.getElementById('t').value }, cache: 'no-store' });
     if (!res.ok) throw new Error(res.status === 401 ? 'Wrong token' : res.status === 429 ? 'Too many tries, wait 10 min' : 'HTTP ' + res.status);
     data = await res.json();
+    tokenShown(false);
     show();
   } catch (ex) {
     out.innerHTML = '';
