@@ -74,7 +74,13 @@ function page(LABELS, makeDemo) {
   const short = (day) => dayDate(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const tiny = (day) => Number(day.slice(8, 10)) + '/' + Number(day.slice(5, 7));
   const long = (day) => dayDate(day).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
-  const athensToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Athens', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  // Today in Athens as 'YYYY-MM-DD', from the parts, not from a locale's date format: browsers do not all write
+  // en-CA dates the same way.
+  const athensToday = () => {
+    const p = {};
+    for (const x of new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Athens', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())) p[x.type] = x.value;
+    return p.year + '-' + p.month + '-' + p.day;
+  };
 
   // One place for what is on screen. `data` is either the API answer or the demo, never both.
   const st = { data: null, period: 7, city: 'all', metric: null, pick: null, tab: 'usage' };
@@ -256,8 +262,14 @@ function page(LABELS, makeDemo) {
   // Switching between demo and real always starts from an empty page.
   const setData = (d) => { st.data = d; st.metric = null; st.pick = null; show(); };
   const route = () => {
-    if (location.hash === '#demo') setData(makeDemo(athensToday(), LABELS));
-    else if (st.data && st.data.demo) setData(null);
+    $('err').textContent = '';
+    try {
+      if (location.hash === '#demo') setData(makeDemo(athensToday(), LABELS));
+      else if (st.data && st.data.demo) setData(null);
+    } catch (ex) {
+      setData(null);
+      $('err').textContent = 'The demo could not open: ' + ex.message;
+    }
   };
 
   const keep = (fn) => {

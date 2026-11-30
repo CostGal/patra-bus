@@ -181,6 +181,9 @@ test('STATS_HTML: the API is called only from the token form; the demo is made i
   assert.equal(SCRIPT.split('fetch(').length - 1, 1);
   assert.match(SCRIPT, /\$\('f'\)\.addEventListener\('submit'[\s\S]*fetch\('\/api\/admin\/counts'/);
   assert.match(SCRIPT, /location\.hash === '#demo'\) setData\(makeDemo\(/);
+  assert.match(SCRIPT, /formatToParts/, "today's date does not depend on how a browser writes en-CA dates");
+  assert.doesNotMatch(SCRIPT, /'en-CA'/);
+  assert.match(SCRIPT, /The demo could not open: /, 'a failing demo says so instead of staying blank');
   assert.match(SCRIPT, /delete d\.demo;/, 'a real answer can never be taken for the demo');
 });
 
