@@ -12,6 +12,10 @@ on:
         description: 'Dry run: print, do not post to Slack'
         type: boolean
         default: false
+      test:
+        description: 'Only send one test message to #alerts and #deploys (no checks)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,10 +39,11 @@ jobs:
           path: .health
           key: health-state-${{ github.run_id }}
           restore-keys: health-state-
-      - run: mkdir -p .health && node scripts/health-check.mjs ${{ inputs.dry && '--dry' || '' }}
+      - run: mkdir -p .health && node scripts/health-check.mjs ${{ inputs.test && '--test' || inputs.dry && '--dry' || '' }}
         env:
           SLACK_ALERTS_WEBHOOK: ${{ secrets.SLACK_ALERTS_WEBHOOK }}
           SAFE_BROWSING_KEY: ${{ secrets.SAFE_BROWSING_KEY }}
+          SLACK_DEPLOY_WEBHOOK: ${{ inputs.test && secrets.SLACK_DEPLOY_WEBHOOK || '' }} # only for the test message
       - uses: actions/cache/save@v4
         if: always()
         with:

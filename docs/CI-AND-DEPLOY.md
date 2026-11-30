@@ -133,6 +133,6 @@ it works again, with how long it lasted. A problem that stays is not repeated.
   a worker cache miss, so it counts in `upstream` and in stop 1011's delay stats like any user.
 - Secrets (repository, Kostas): `SLACK_ALERTS_WEBHOOK` (without it the run only prints) and `SAFE_BROWSING_KEY` (a free
   Google Cloud API key with only «Safe Browsing API» enabled; without it the `google` check is skipped).
-- Try it by hand: Actions → «Health check» → Run workflow (tick «Dry run» to post nothing). Locally:
+- Try it by hand: Actions → «Health check» → Run workflow (tick «Dry run» to post nothing, or «test» to send only one test message to #alerts and #deploys). Locally:
   `node scripts/health-check.mjs --dry`.
 - GitHub turns off scheduled workflows after 60 days without any commit in the repo; it emails the repo owner first.

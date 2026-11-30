@@ -5,7 +5,7 @@
 // Calls: the site, the worker (/health, /version, one live stop through the worker, so citybus.gr is called at most
 // once per run and only on a worker cache miss), Google Safe Browsing (only with SAFE_BROWSING_KEY), TLS of both hosts.
 // Env: SLACK_ALERTS_WEBHOOK (optional: without it, it only prints), SAFE_BROWSING_KEY (optional), STATE_FILE.
-// Usage: node scripts/health-check.mjs [--dry]   (--dry: print, never post)
+// Usage: node scripts/health-check.mjs [--dry | --test]   (--dry: print, never post; --test: one test message per webhook)
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { connect } from 'node:tls';
@@ -149,14 +149,19 @@ async function runAll() {
   return results;
 }
 
-async function postSlack(text) {
-  const hook = process.env.SLACK_ALERTS_WEBHOOK;
-  if (!hook) return console.log('(no SLACK_ALERTS_WEBHOOK: not posted)');
+async function postSlack(text, name = 'SLACK_ALERTS_WEBHOOK') {
+  const hook = process.env[name];
+  if (!hook) return console.log(`(no ${name}: not posted)`);
   const r = await fetch(hook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }), signal: AbortSignal.timeout(15000) }).catch(() => null);
   if (!r?.ok) console.log(`::warning::Slack did not accept the message (${r?.status ?? 'no answer'})`); // never print the hook
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv.includes('--test')) {
+    // One test message to each Slack webhook we have, to see that they work. Runs no checks.
+    for (const name of ['SLACK_ALERTS_WEBHOOK', 'SLACK_DEPLOY_WEBHOOK']) await postSlack(`🧪 Δοκιμή: το ${name} δουλεύει.`, name);
+    process.exit(0);
+  }
   const dry = process.argv.includes('--dry');
   const file = process.env.STATE_FILE || '.health/state.json';
   const prev = JSON.parse(await readFile(file, 'utf8').catch(() => '{}'));
