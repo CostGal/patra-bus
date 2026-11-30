@@ -351,7 +351,7 @@ export default {
         for (const id of Object.keys(CITIES)) cities[id] = { tokenExp: (await env.KV.get(`token/${id}`, 'json'))?.exp ?? null };
         return json(cors, { ok: true, tokenExp: cities[DEFAULT_CITY]?.tokenExp ?? null, cities, now: Date.now() });
       }
-      if (pathname === '/version') return json(cors, versionBody(), 200, { 'Cache-Control': 'no-store' });
+      if (pathname === '/version') return json(cors, versionBody(env), 200, { 'Cache-Control': 'no-store' });
       const route = parseRoute(pathname);
       if (!route) return json(cors, { error: 'not_found' }, 404);
       const c = CITIES[route.city];
