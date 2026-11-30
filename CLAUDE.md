@@ -15,8 +15,8 @@ person's area. If a change needs a file in another area, say so and ask first, o
 | Amarildo (`ksainis2002-coder`) | `worker/`, data scripts (`fetch-static`, `build-routes`, `record-fixtures`), new features | staging, never production |
 | Fanis (`fanistsob2001`) | `.github/`, `tests/e2e/` infrastructure, `.claude/` (skills, mods), feedback and metrics | staging, never production |
 
-Kostas is code owner of everything (`.github/CODEOWNERS`). Four `web/js` files are also imported by the worker
-(`arrivals.js`, `cities.js`, `report.js`, `notif-link.js`): a merge that changes them (or `route.js`, which the deploy
+Kostas is code owner of everything (`.github/CODEOWNERS`). Three `web/js` files are also imported by the worker
+(`arrivals.js`, `cities.js`, `report.js`): a merge that changes them (or `route.js`, which the deploy
 workflow also watches) redeploys the staging worker (production follows at the next Release), so a change to them
 touches Amarildo's area as well as Kostas's.
 

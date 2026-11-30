@@ -12,7 +12,7 @@ Where it shows up in Telematica: the `Agent-ready` select on Code Tasks (it repl
 My words:
 
 **Alarm** (Durable Object alarm): a wake-up call a program sets for itself, like an alarm clock that starts the code at an exact time.
-Where it shows up in Telematica: push reminders and routines fire at their time this way (`worker/src/reminders.js`, `routines.js`; only the worker side is left, the app no longer uses them, see docs/WORKER.md section 10).
+Where it shows up in Telematica: nowhere now. The old push reminders and routines used it; they were removed (TEL-256).
 My words:
 
 **All rights reserved**: the default legal state of a piece of work: people may look at it, but copying or using it needs the owner's permission, like a library book you can read but not photocopy and sell.
@@ -128,7 +128,7 @@ Where it shows up in Telematica: the lens bend at the edges of the glass UI (`we
 My words:
 
 **Durable Object**: a small box of memory on Cloudflare that has an ID and can wake itself up later, like a labelled locker with its own alarm clock.
-Where it shows up in Telematica: one per push reminder and routine (worker side only, unused by the app), plus delay stats (`Reminder`, `Routine`, `Stats` in `worker/src/`).
+Where it shows up in Telematica: delay stats (`Stats`) and the daily counters (`Counters`) in `worker/src/`.
 My words:
 
 **ES module**: a JavaScript file that declares what it shares (`export`) and what it borrows (`import`), like a kitchen drawer with a label.
@@ -305,7 +305,7 @@ Where it shows up in Telematica: `.github/pull_request_template.md`; only Kostas
 My words:
 
 **Push subscription**: the address of one phone's notification inbox, which a server uses to send it a message, like a postal address for notifications.
-Where it shows up in Telematica: the phone gives it to the Worker when booking a reminder (`worker/src/reminders.js`; the web client was removed in TEL-270).
+Where it shows up in Telematica: nowhere now (push was removed, TEL-270 and TEL-256).
 My words:
 
 **PWA** (progressive web app): a website that can be installed and work like an app, even partly offline, like a bookmark with superpowers.
@@ -313,7 +313,7 @@ Where it shows up in Telematica: the whole `web/` folder (`manifest.webmanifest`
 My words:
 
 **Rate limit**: a cap on how many requests are allowed in a time window, like "one coffee per person per minute".
-Where it shows up in Telematica: 15 s minimum between live requests per stop; per-IP limits on reminders and reports (`worker/src/index.js`).
+Where it shows up in Telematica: 15 s minimum between live requests per stop; per-IP limits on reports and counters (`worker/src/index.js`).
 My words:
 
 **Registry**: the one central list where every item has exactly one entry and a permanent number, like a town's register of residents.
@@ -341,7 +341,7 @@ Where it shows up in Telematica: `.github/workflows/watch-same-bus.yml` (`schedu
 My words:
 
 **Secret** (Cloudflare secret): a private value stored on the server and hidden from the code in git, like a safe's combination.
-Where it shows up in Telematica: `VAPID_PRIVATE_KEY`, `NOTION_TOKEN`, `NOTION_DB_ID`; locally in `worker/.dev.vars` (ignored by git).
+Where it shows up in Telematica: `NOTION_TOKEN`, `NOTION_DB_ID`, `STATS_TOKEN`; locally in `worker/.dev.vars` (ignored by git).
 My words:
 
 **Secret scan** (gitleaks): a robot that reads every commit looking for passwords and keys, like a security guard checking every bag at the exit, including old ones.
@@ -421,7 +421,7 @@ Where it shows up in Telematica: citybus.gr and its REST API.
 My words:
 
 **VAPID**: a pair of keys that proves to push services that our server is the one sending a notification, like a signed delivery slip.
-Where it shows up in Telematica: `VAPID_PUBLIC_KEY` in `worker/wrangler.toml`, private key as a secret (`worker/src/push.js`).
+Where it shows up in Telematica: nowhere now (push was removed, TEL-256).
 My words:
 
 **vehicleCode**: the ID of one bus trip that citybus.gr sends with each arrival, like a booking number.
@@ -437,7 +437,7 @@ Where it shows up in Telematica: the founders' proposal (TEL-1) suggests 4 years
 My words:
 
 **Web Push**: the standard way a server sends a notification to a phone even when the app is closed, like a postal delivery to your door.
-Where it shows up in Telematica: `worker/src/push.js` (the web client was removed in TEL-270).
+Where it shows up in Telematica: nowhere now (removed in TEL-270 and TEL-256).
 My words:
 
 **WebKit**: the browser engine inside Safari and every iPhone browser, like the engine block that all iPhone browsers share.
