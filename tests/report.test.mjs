@@ -196,6 +196,44 @@ test('POST /api/report: rate limit is 3 per client, then 429 with Retry-After', 
   } finally { s.restore(); }
 });
 
+// A fake Workers Rate Limiting binding (TEL-402): remembers the keys it saw, answers `success` or throws.
+const fakeLimit = (answer) => {
+  const keys = [];
+  return { keys, limit: async ({ key }) => { keys.push(key); if (answer === 'throw') throw new Error('down'); return { success: answer }; } };
+};
+
+test('POST /api/report: the edge rate limit (REPORT_LIMIT) is keyed by route + IP; over it is 429, nothing forwarded', async () => {
+  const lim = fakeLimit(false);
+  const s = setup({ env: { REPORT_LIMIT: lim } });
+  try {
+    const res = await s.post(good);
+    assert.equal(res.status, 429);
+    assert.equal(res.headers.get('Retry-After'), '60');
+    assert.match(lim.keys[0], /^report:203\.0\.113\.\d+$/);
+    assert.equal(s.forwarded.length, 0);
+    assert.equal(s.kv.size, 0); // no daily slot taken
+  } finally { s.restore(); }
+});
+
+test('POST /api/report: under the edge limit, or with the binding failing, the report goes through', async () => {
+  for (const answer of [true, 'throw']) {
+    const s = setup({ env: { REPORT_LIMIT: fakeLimit(answer) } });
+    try {
+      assert.equal((await s.post(good)).status, 200, String(answer));
+      assert.equal(s.forwarded.length, 1);
+    } finally { s.restore(); }
+  }
+});
+
+test('POST /api/report: a declared too large body never reaches the edge limit', async () => {
+  const lim = fakeLimit(true);
+  const s = setup({ env: { REPORT_LIMIT: lim } });
+  try {
+    assert.equal((await s.post(good, { 'Content-Length': '100000' })).status, 413);
+    assert.equal(lim.keys.length, 0);
+  } finally { s.restore(); }
+});
+
 test('POST /api/report: honeypot hits count against the limit too', async () => {
   const s = setup();
   try {

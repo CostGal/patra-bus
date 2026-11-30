@@ -270,6 +270,19 @@ function rateLimited(ip, now, max = RATE_MAX) {
   if (recent.size > 5000) recent.delete(recent.keys().next().value);
   return false;
 }
+// TEL-402: Cloudflare's Rate Limiting binding (wrangler.toml [[ratelimits]]): approximate, per Cloudflare location, but
+// shared by every isolate there, unlike `recent` above. Key = route + IP, never stored or logged by us. No binding (tests,
+// local) or an error -> the request passes: the in-memory limit and the daily cap still apply.
+async function edgeLimited(binding, key) {
+  if (!binding) return false;
+  try {
+    return !(await binding.limit({ key })).success;
+  } catch {
+    console.error('ratelimit failed');
+    return false;
+  }
+}
+const ipOf = (request) => request.headers.get('CF-Connecting-IP') || 'local';
 const reminderStub = (env, id) => env.REMINDERS.get(env.REMINDERS.idFromName(id));
 const routineStub = (env, id) => env.ROUTINES.get(env.ROUTINES.idFromName(id));
 
@@ -310,6 +323,7 @@ async function reportRoute(request, env, cors) {
   if (rateLimited(`report:${request.headers.get('CF-Connecting-IP') || 'local'}`, now, REPORT_RATE_MAX)) {
     return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '600' });
   }
+  if (await edgeLimited(env.REPORT_LIMIT, `report:${ipOf(request)}`)) return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '60' });
   const body = await request.text();
   if (new TextEncoder().encode(body).length > MAX_REPORT_BYTES) return json(cors, { error: 'too_large' }, 413);
   let raw;
@@ -349,6 +363,7 @@ async function countRoute(request, env, cors) {
   if (rateLimited(`count:${request.headers.get('CF-Connecting-IP') || 'local'}`, Date.now(), COUNT_RATE_MAX)) {
     return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '600' });
   }
+  if (await edgeLimited(env.COUNT_LIMIT, `count:${ipOf(request)}`)) return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '60' });
   const body = await request.text();
   if (new TextEncoder().encode(body).length > MAX_COUNT_BYTES) return json(cors, { error: 'too_large' }, 413);
   let raw;

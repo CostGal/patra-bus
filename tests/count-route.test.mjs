@@ -90,6 +90,31 @@ test('count: a too large Content-Length is 413 before the rate limit, nothing co
   assert.equal(sent.length, 1);
 });
 
+// A fake Workers Rate Limiting binding (TEL-402): remembers the keys it saw, answers `success` or throws.
+const fakeLimit = (answer) => {
+  const keys = [];
+  return { keys, limit: async ({ key }) => { keys.push(key); if (answer === 'throw') throw new Error('down'); return { success: answer }; } };
+};
+
+test('count: the edge rate limit (COUNT_LIMIT) is keyed by route + IP; over it is 429 and not counted', async () => {
+  const { env, sent, ip } = setup();
+  env.COUNT_LIMIT = fakeLimit(false);
+  const res = await worker.fetch(post({ metric: 'open', city: 'patra' }, { ip }), env, ctx);
+  assert.equal(res.status, 429);
+  assert.equal(res.headers.get('Retry-After'), '60');
+  assert.deepEqual(env.COUNT_LIMIT.keys, [`count:${ip}`]);
+  assert.equal(sent.length, 0);
+});
+
+test('count: under the edge limit, or with the binding failing, the call is counted', async () => {
+  for (const answer of [true, 'throw']) {
+    const { env, sent, ip } = setup();
+    env.COUNT_LIMIT = fakeLimit(answer);
+    assert.equal((await worker.fetch(post({ metric: 'open', city: 'patra' }, { ip }), env, ctx)).status, 204, String(answer));
+    assert.equal(sent.length, 1);
+  }
+});
+
 test('count: previews and localhost answer 204 but are not counted', async () => {
   const { env, sent, ip } = setup();
   for (const origin of ['https://claude-tel-1-x-patra-bus-dev.patra-bus.workers.dev', 'http://localhost:8080']) {
