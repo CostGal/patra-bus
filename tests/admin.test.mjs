@@ -231,30 +231,53 @@ test('CSP: no other worker file sets img-src', async () => {
   }
 });
 
-// Runs the page's script in Node with a tiny stand-in for the DOM, opened at /stats#demo, and returns what it drew.
-function runPage(html) {
+// Runs the page's script in Node with a tiny stand-in for the DOM and returns what it drew. With `answer`, it logs in
+// (the token form's submit) and gets `answer` from /api/admin/counts; without, it opens /stats#demo.
+async function runPage(html, answer) {
   const script = html.match(/<script>([\s\S]*)<\/script>/)[1];
   const els = new Map();
   const el = (id) => {
     if (!els.has(id)) {
-      els.set(id, { id, hidden: false, textContent: '', innerHTML: '', type: 'password', value: '', clientWidth: 900, dataset: {},
-        classList: { toggle() {} }, addEventListener() {}, setAttribute() {}, focus() {} });
+      const on = {};
+      els.set(id, { id, on, hidden: false, textContent: '', innerHTML: '', type: 'password', value: '', clientWidth: 900, dataset: {},
+        classList: { toggle() {} }, addEventListener(type, fn) { on[type] = fn; }, setAttribute() {}, focus() {} });
     }
     return els.get(id);
   };
   const sandbox = {
     document: { getElementById: el, body: el('body'), querySelector: () => null, activeElement: null },
-    location: { hash: '#demo', pathname: '/stats' },
+    location: { hash: answer ? '' : '#demo', pathname: '/stats' },
     history: { replaceState() {} },
     addEventListener() {},
+    fetch: async () => new Response(JSON.stringify(answer)),
     setTimeout, clearTimeout, Intl, Date, Math, Number, String, Object, Array, Set, Map, JSON,
   };
   new Function(...Object.keys(sandbox), script)(...Object.values(sandbox));
+  if (answer) await el('f').on.submit({ preventDefault() {} });
   return { out: el('out').innerHTML, err: el('err').textContent, chart: el('chartbox').innerHTML };
 }
 
-test('STATS_HTML: /stats#demo draws the demo (source as written)', () => {
-  const r = runPage(STATS_HTML);
+test('STATS_HTML: «No city» shows only when it has a number on screen (card, chart legend, day details)', async () => {
+  const today = '2026-10-25';
+  const rows = [
+    { day: today, metric: 'open', city: 'patra', n: 5 },
+    { day: today, metric: 'feedback', city: 'patra', n: 1 },
+    { day: '2026-09-10', metric: 'feedback', city: '', n: 3 }, // long ago: outside 7 and 30 days, still in «All»
+  ];
+  const old = await runPage(STATS_HTML, summarizeCounts(rows, NOW));
+  assert.equal(old.err, '');
+  assert.match(old.out, /class="kpi"/);
+  const [top, raw] = old.out.split('<details');
+  assert.doesNotMatch(top, /No city/, 'no card line, no legend entry, no day column for a 0');
+  assert.match(raw, /No city/, 'the raw tables still list every row');
+
+  const now = await runPage(STATS_HTML, summarizeCounts([...rows, { day: today, metric: 'feedback', city: '', n: 2 }], NOW));
+  assert.match(now.out, /No city <b>2<\/b>/, 'the Feedback card has a «No city» line');
+  assert.match(now.out, /<th class="n">No city<\/th>/, "today's details have a «No city» column");
+});
+
+test('STATS_HTML: /stats#demo draws the demo (source as written)', async () => {
+  const r = await runPage(STATS_HTML);
   assert.equal(r.err, '');
   assert.match(r.out, /DEMO · made-up numbers/);
   assert.match(r.out, /class="kpi"/);
@@ -269,7 +292,7 @@ test('STATS_HTML: /stats#demo still draws after the worker is bundled the way wr
   });
   const code = res.outputFiles[0].text;
   const mod = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
-  const r = runPage(mod.STATS_HTML);
+  const r = await runPage(mod.STATS_HTML);
   assert.equal(r.err, '');
   assert.match(r.out, /DEMO · made-up numbers/);
   assert.match(r.chart, /<svg class="chart"/);

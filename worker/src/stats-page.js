@@ -100,14 +100,16 @@ function page(LABELS, makeDemo) {
     }
     return s;
   };
-  // Columns: every city of the app, then any other city in the data, then "No city" only when it has a number.
-  const citiesOf = (metric) => {
-    const rows = st.data.totals.filter((t) => metric === undefined || t.metric === metric);
-    const ids = [...new Set([...LABELS.cities, ...rows.map((t) => t.city).filter((c) => c && !LABELS.cities.includes(c))])];
-    return rows.some((t) => t.city === '' && t.all > 0) ? ids.concat('') : ids;
-  };
   const N = () => st.data.days60.length;
   const sum = (s, from, to) => s.slice(from, to).reduce((a, b) => a + b, 0);
+  // Columns: every city of the app, then any other city in the data, then "No city" only when `none` is true: when
+  // what is on screen has a number for it (the card's period, the chart's period, the picked day).
+  const citiesOf = (metric, none) => {
+    const rows = st.data.totals.filter((t) => metric === undefined || t.metric === metric);
+    const ids = [...new Set([...LABELS.cities, ...rows.map((t) => t.city).filter((c) => c && !LABELS.cities.includes(c))])];
+    return none ? ids.concat('') : ids;
+  };
+  const noneIn = (metric) => sum(seriesOf(metric, ''), N() - st.period) > 0;
   const periodSums = (s) => [sum(s, N() - st.period), sum(s, N() - 2 * st.period, N() - st.period)];
 
   // A rise is good or a warning by metric; a fall is the opposite; an unknown metric is grey either way.
@@ -136,7 +138,7 @@ function page(LABELS, makeDemo) {
 
   const card = (metric) => {
     const [now, before] = periodSums(seriesOf(metric, st.city));
-    const cities = st.city === 'all' ? citiesOf(metric).map((c) => {
+    const cities = st.city === 'all' ? citiesOf(metric, noneIn(metric)).map((c) => {
       const [a, b] = periodSums(seriesOf(metric, c));
       return '<span><i class="dot c-' + (LABELS.cities.indexOf(c) + 1) + '"></i>' + name('city', c) + ' <b>' + fmt(a) + '</b> ' + chip(metric, a, b) + '</span>';
     }).join('') : '';
@@ -158,7 +160,7 @@ function page(LABELS, makeDemo) {
     const L = 34, B = 26, T = 10;
     const n = st.period;
     const start = N() - n;
-    const cols = st.city === 'all' ? citiesOf(st.metric) : [st.city];
+    const cols = st.city === 'all' ? citiesOf(st.metric, noneIn(st.metric)) : [st.city];
     const per = cols.map((c) => seriesOf(st.metric, c).slice(start));
     const totals = per[0].map((_, i) => per.reduce((a, s) => a + s[i], 0));
     const step = Math.max(1, Math.ceil(Math.max(4, ...totals) / 4));
@@ -194,9 +196,9 @@ function page(LABELS, makeDemo) {
   const detail = () => {
     const i = st.pick;
     const day = st.data.days60[i];
-    const cols = st.city === 'all' ? citiesOf() : [st.city];
     const metrics = metricsOf(st.data);
     const cell = (m, c) => st.data.totals.filter((t) => t.metric === m && t.city === c).reduce((a, t) => a + t.series[i], 0);
+    const cols = st.city === 'all' ? citiesOf(undefined, metrics.some((m) => cell(m, '') > 0)) : [st.city];
     const head = '<tr><th></th>' + cols.map((c) => '<th class="n">' + name('city', c) + '</th>').join('') + (cols.length > 1 ? '<th class="n">All</th>' : '') + '</tr>';
     const rows = metrics.map((m) => {
       const v = cols.map((c) => cell(m, c));
@@ -238,7 +240,7 @@ function page(LABELS, makeDemo) {
       '<span class="hint">Click a card to chart it · click a day for its details</span></div>' +
       '<div class="kpis">' + metrics.map(card).join('') + '</div>' +
       '<div class="main"><section class="panel"><h3>' + name('metric', st.metric) + ' per day · last ' + st.period + ' days' + (st.city === 'all' ? '' : ' · ' + name('city', st.city)) + '</h3>' +
-      '<div class="legend">' + (st.city === 'all' ? citiesOf(st.metric) : [st.city]).map((c) => '<span><i class="dot c-' + (c === '' ? 0 : LABELS.cities.indexOf(c) + 1) + '"></i>' + name('city', c) + '</span>').join('') +
+      '<div class="legend">' + (st.city === 'all' ? citiesOf(st.metric, noneIn(st.metric)) : [st.city]).map((c) => '<span><i class="dot c-' + (c === '' ? 0 : LABELS.cities.indexOf(c) + 1) + '"></i>' + name('city', c) + '</span>').join('') +
       '<span>pale bar = today so far</span></div><div id="chartbox"></div></section>' +
       '<aside class="panel detail" aria-live="polite">' + detail() + '</aside></div>' + raw(d);
   };
