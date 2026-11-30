@@ -107,6 +107,7 @@ The page has the title `{Category}: {first line}`, with `[preview] ` in front wh
 
 - `[[ratelimits]]` in `worker/wrangler.toml`: `REPORT_LIMIT` (3 / 60 s) and `COUNT_LIMIT` (30 / 60 s). `namespace_id` production `4021`/`4022`, staging `4023`/`4024`, so the two never share counts. `period` can only be 10 or 60 s. Works on the Free plan (Kostas, 2026-11-30). A WAF rule would not apply to `workers.dev`.
 - Key: `report:<IP>` or `count:<IP>` (`CF-Connecting-IP`). Cloudflare keeps the count; we never store or log the IP (CLAUDE.md rule 4).
+- The in-memory limiter (`recent` in `index.js`, also used by `/api/admin/counts`) drops, at every check, each IP with no request in the last 10 minutes. An IP stays only while it has one, until the next check after that, or until the isolate stops (CLAUDE.md rule 4).
 - The count is approximate and separate per Cloudflare location, but shared by all isolates there. It adds to the in-memory limit and the daily cap, it does not replace them.
 - No binding (unit tests, `node`) or an error from `limit()`: the request passes and the log says only `ratelimit failed`.
 - The count limit allows CGNAT (many phones behind one mobile IP). TEL-397 adds `new_device`, `active_week`, `active_month` (up to 5 calls on a device's first open): look at 30 / 60 s again there.

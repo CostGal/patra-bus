@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import worker from '../worker/src/index.js';
+import worker, { rateLimited, rateMemoryKeys } from '../worker/src/index.js';
 
 const ALLOWED_ORIGIN = 'https://costgal.github.io,http://localhost:8080,https://patra-bus-dev.patra-bus.workers.dev,https://*-patra-bus-dev.patra-bus.workers.dev';
 const PROD = 'https://costgal.github.io';
@@ -134,4 +134,20 @@ test('count: more than 20 calls in 10 minutes from one IP get 429 and are not co
   for (let i = 0; i < 20; i++) await worker.fetch(post({ metric: 'open', city: 'patra' }, { ip }), env, ctx);
   assert.equal((await worker.fetch(post({ metric: 'open', city: 'patra' }, { ip }), env, ctx)).status, 429);
   assert.equal(sent.length, 20);
+});
+
+test('in-memory limiter: an IP with no request in the last 10 minutes is dropped at the next check (TEL-402, rule 4)', () => {
+  const T = 1_900_000_000_000; // far after the other tests' Date.now(), so their entries are swept too
+  const MIN = 60_000;
+  rateLimited('count:198.51.100.1', T);
+  rateLimited('count:198.51.100.2', T + 5 * MIN);
+  assert.ok(rateMemoryKeys().includes('count:198.51.100.1'));
+  rateLimited('count:198.51.100.3', T + 10 * MIN); // .1 is now 10 min old: gone; .2 is 5 min old: kept
+  assert.deepEqual(rateMemoryKeys().sort(), ['count:198.51.100.2', 'count:198.51.100.3']);
+  rateLimited('admin:198.51.100.4', T + 30 * MIN); // the sweep covers every bucket
+  assert.deepEqual(rateMemoryKeys(), ['admin:198.51.100.4']);
+  // limiting still works: 3 in the window, the 4th is refused, and an over-limit IP is kept while it is in the window
+  for (let i = 0; i < 3; i++) assert.equal(rateLimited('report:198.51.100.5', T + 31 * MIN, 3), false);
+  assert.equal(rateLimited('report:198.51.100.5', T + 32 * MIN, 3), true);
+  assert.ok(rateMemoryKeys().includes('report:198.51.100.5'));
 });

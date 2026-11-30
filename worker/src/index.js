@@ -237,7 +237,14 @@ const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX = 12;
 const REPORT_RATE_MAX = 3; // problem reports are rare and each one lands in a human's inbox
 const recent = new Map(); // bucket:ip -> timestamps (memory only, never forwarded anywhere)
-function rateLimited(ip, now, max = RATE_MAX) {
+// TEL-402 (CLAUDE.md rule 4): every check first drops the IPs with no request in the last 10 minutes, so an IP stays in
+// memory only while it has one, until the next check after that, or until this isolate stops. Timestamps are pushed in
+// order, so the last one is the newest.
+function sweep(now) {
+  for (const [k, list] of recent) if (!list.length || now - list[list.length - 1] >= RATE_WINDOW_MS) recent.delete(k);
+}
+export function rateLimited(ip, now, max = RATE_MAX) {
+  sweep(now);
   const list = (recent.get(ip) || []).filter((t) => now - t < RATE_WINDOW_MS);
   if (list.length >= max) { recent.set(ip, list); return true; }
   list.push(now);
@@ -257,6 +264,7 @@ async function edgeLimited(binding, key) {
     return false;
   }
 }
+export const rateMemoryKeys = () => [...recent.keys()]; // for tests: what the in-memory limiter holds right now
 const ipOf = (request) => request.headers.get('CF-Connecting-IP') || 'local';
 
 // A browser on another site can fire a POST at us (CORS only stops it reading the answer): refuse its Origin outright.
