@@ -6,7 +6,7 @@ This doc covers the Cloudflare Worker `patra-bus` in `worker/`: a proxy and cach
 
 - The app asks the worker for live arrivals, stops and lines. The worker asks citybus.gr (with its own token), cleans the answer and caches it.
 - It also takes problem reports (to Notion), anonymous daily counters, and keeps delay statistics.
-- It imports four files from `web/js/`, so app and worker use the same logic: `arrivals.js` (live vs scheduled), `cities.js` (city table), `report.js` (report validation), `notif-link.js` (used by the push code).
+- It imports three files from `web/js/`, so app and worker use the same logic: `arrivals.js` (live vs scheduled), `cities.js` (city table), `report.js` (report validation).
 - A change to those files also redeploys the worker. The list of watched paths is in `.github/workflows/worker-deploy.yml` (see `docs/CI-AND-DEPLOY.md`).
 
 ## 2. Routes
@@ -20,17 +20,13 @@ The router is `fetch()` in `worker/src/index.js` (lines 332-393). Path parsing f
 | `GET /api/{city}/lines` | All lines of the city | 24 h | Same. |
 | `GET /api/{city}/stats/:route/:stop` | Delay summary, see section 9 | 10 min | Codes must be 1-8 digits, else 400. |
 | `GET /api/live/:code`, `/api/stops`, `/api/lines`, `/api/stats/:route/:stop` | Same as above, for Patras | same | Aliases. |
-| `GET /version` | `{api, minApp}` | none | Oldest app version this worker serves, section 12. |
+| `GET /version` | `{api, minApp, app, build}` | none | Oldest app version this worker serves, and the release and commit it runs (section 12). |
 | `GET /health` | `{ok, tokenExp, cities: {id: {tokenExp}}, now}` | none | `tokenExp` is `null` when no token is stored. |
 | `POST /api/report` | `{ok: true}` | none | Problem report, section 7. |
 | `POST /api/count` | `204`, no body | none | Anonymous counter, section 8. |
 | `GET /stats` | Static HTML page, holds no data | none | Private stats page. |
 | `GET /api/admin/counts` | Counter totals as JSON | none | Needs `Authorization: Bearer <STATS_TOKEN>`. |
-| `GET /api/push/key` | `404` | none | Closed (TEL-256 step 1), section 10. |
-| `POST /api/push/reminders` | `404` | none | Closed (TEL-256 step 1). |
-| `DELETE /api/push/reminders/:id` | `204` | none | `:id` is 32 hex characters. |
-| `POST /api/push/routines` | `404` | none | Closed (TEL-256 step 1). |
-| `DELETE /api/push/routines/:id` | `204` | none | Same id format. |
+| `/api/push/*` (any method) | `404` | none | Push was removed (TEL-256), section 10. |
 
 Other behaviour:
 
@@ -49,7 +45,6 @@ Other behaviour:
 - An empty or invalid upstream body counts as an error and is not cached.
 - Negative cache (TEL-399): when a live call fails (5xx, empty or invalid body, timeout, no token), a marker `fail/live/{city}/{code}` is kept for 15 s (Cache API, or KV `memo/…` as fallback). Meanwhile that stop answers `502 {error: 'upstream'}` without calling citybus.gr. A broken upstream gets fewer calls, not more.
 - Every call to citybus.gr (city page and API) gives up after 8 s (`UPSTREAM_TIMEOUT_MS`).
-- The reminder and routine code reads live through the same function (`liveBody`), so it shares the 15 s cache.
 
 ## 4. Token handling
 
@@ -78,12 +73,10 @@ Durable Objects (all SQLite-backed, class names in `worker/src/index.js`):
 |---|---|---|---|
 | `STATS` | `Stats` | last 200 delay samples and pending sightings | Patras `{route}/{stop}`; other cities `{city}/{route}/{stop}` |
 | `COUNTERS` | `Counters` | table `counts(day, metric, city, n)` | `global` (one object) |
-| `REMINDERS` | `Reminder` | one push reminder | random 128-bit id |
-| `ROUTINES` | `Routine` | one weekly routine | random 128-bit id |
 
 Patras keeps the old name form because its history is older than multi-city.
 
-Migrations in `worker/wrangler.toml`: `v1` adds `Reminder`, `v2` adds `Routine` and `Stats`, `v3` adds `Counters`.
+Migrations in `worker/wrangler.toml`: `v1` adds `Reminder`, `v2` adds `Routine` and `Stats`, `v3` adds `Counters`, `v4` deletes `Reminder` and `Routine` with all their data (TEL-256). Old migrations are never edited or removed.
 
 ## 6. CORS
 
@@ -129,16 +122,13 @@ The rule is CLAUDE.md rule 4. This is the mechanics (`worker/src/counters.js`, `
 - Each object keeps the last 200 samples. Pending sightings expire after 3 hours.
 - `GET .../stats/:route/:stop` returns `{samples, medianDelaySec, p80DelaySec, updatedAt}`. With no samples the two delays are `null`.
 
-## 10. State of push and routines
+## 10. Push and routines (removed)
 
-The app has no client any more for push reminders or weekly routines. The worker side is still in the code: the routes in section 2, the `Reminder` and `Routine` classes (`reminders.js`, `routines.js`), the sender in `push.js`, VAPID settings and `DEV_ALLOW_LOCAL_PUSH`.
+Push reminders and weekly routines were removed (plan TEL-298, work TEL-256):
 
-- Step 1 of the removal (TEL-256, plan in TEL-298): `GET /api/push/key` and both POSTs answer `404 {error: 'not_found'}` with CORS headers, so nothing new is stored. The two DELETEs still answer `204`, and `OPTIONS` still allows `DELETE`, so old installs can cancel and empty their lists. Stored objects keep running their alarms until the `v4` migration (step 2) deletes both classes for good.
-- Only push services of Google, Mozilla, Microsoft and Apple are accepted as subscription endpoints (`push.js`). `http://localhost` is allowed only with `DEV_ALLOW_LOCAL_PUSH=1`.
-- Reminder: an alarm fires at the chosen time. If it has a trip, the worker re-reads live and re-arms up to 3 times when the bus is more than 60 s late. If the push service answers `429` or `5xx`, it retries once after 30 s to 5 min. Everything is deleted after sending.
-- Routine: on each chosen weekday (Athens time) it checks live 20 minutes before, picks the first catchable bus, sends at leave time minus `leadMin`, then arms the next day. It expires after 120 days and is deleted when the push service says the subscription is gone.
-- `cleanUrl()` in `reminders.js` drops any notification `url` that has `to`, `from`, `name`, `lat` or `lng`, so no place data is ever stored.
-- To remove this feature, delete the code and the routes, and add a `[[migrations]]` entry with `deleted_classes = ["Reminder", "Routine"]`. Deleting only the code and bindings is not enough: the stored objects stay until a `deleted_classes` migration removes them.
+- Every `/api/push/*` answers `404 {error: 'not_found'}` with CORS headers. Old installs read anything under 500 as done and stop retrying. `OPTIONS` still allows `DELETE` for their preflight; it can go later on its own card.
+- Migration `v4` deleted the `Reminder` and `Routine` classes and all their stored data. This cannot be undone, and reverting the code does not bring it back. Bringing the feature back means building it again with a new migration (`v5`, new classes).
+- The VAPID secrets in Cloudflare are deleted by Kostas once the production deploy with `v4` is checked.
 
 ## 11. Secrets and local run
 
@@ -146,12 +136,8 @@ Names only. Values never go in the repo (CLAUDE.md rule 7).
 
 | Name | Used for | Lives in |
 |---|---|---|
-| `VAPID_PRIVATE_KEY` | signing push messages | Cloudflare secret; `worker/.dev.vars` locally |
-| `VAPID_PUBLIC_KEY` | public push key | `[vars]` in `wrangler.toml` for production; Cloudflare secret on staging; `.dev.vars` locally |
-| `VAPID_SUBJECT` | contact for push services | `[vars]` in `wrangler.toml` |
 | `NOTION_TOKEN`, `NOTION_DB_ID` | problem reports | Cloudflare secret; `.dev.vars` locally (use a test database) |
 | `STATS_TOKEN` | the `/stats` page | Cloudflare secret; `.dev.vars` locally |
-| `DEV_ALLOW_LOCAL_PUSH` | local push testing | `.dev.vars` only |
 
 - A production secret is set by Kostas with `npx wrangler secret put <NAME> --config worker/wrangler.toml` (staging: add `--env staging`). This changes a secret only; it deploys nothing.
 - Copy `worker/.dev.vars.example` to `worker/.dev.vars` (ignored by git). Every line is optional; without it only that feature answers `503`.
@@ -162,7 +148,7 @@ Names only. Values never go in the repo (CLAUDE.md rule 7).
 
 Installed apps update late (the service worker swaps files on the next visit), so for a while old apps call the new worker. These rules keep them working.
 
-- `GET /version` answers `{api, minApp}` from `worker/src/version.js`. `minApp` is the oldest app version (`APP_VERSION` in `web/js/i18n.js`) this worker still serves. `api` is the contract version, `1` today.
+- `GET /version` answers `{api, minApp, app, build}` from `worker/src/version.js`. `app` and `build` (TEL-406) are the release this worker runs (production: the tag without `v`; staging: `staging-<branch>`) and the first 8 characters of its commit. The «Worker deploy» Action passes them as vars (`APP_RELEASE`, `APP_BUILD`); they are `null` when missing (local runs). The app shows them at the bottom of Settings, next to its own version. `minApp` is the oldest app version (`APP_VERSION` in `web/js/i18n.js`) this worker still serves. `api` is the contract version, `1` today.
 - **Only add fields.** A field the app reads is never renamed, removed or given another type in the same release. To change one: add the new field next to the old one, ship the app that reads the new one, and remove the old one in a later release.
 - **The worker goes up first.** A release that needs a new worker field deploys the worker (staging, then production) before the web files that read it.
 - **`minApp` goes up only when an older app really breaks**, never just because a new version exists. A test fails if `minApp` is newer than the app in `web/`.

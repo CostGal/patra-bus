@@ -56,13 +56,13 @@ of their own constants. The table is a whitelist: the worker never takes an agen
 `city` field. Keys that need the city:
 - cache: `live/{city}/{code}` (codes can collide across cities);
 - KV token: `token/{city}`;
-- Durable Objects: stats `{city}/{route}/{stop}`; reminders and routines store `city` and pass it to `liveBody`.
+- Durable Objects: stats `{city}/{route}/{stop}`.
 
 **Back-compat:** the old routes (`/api/live/:code`, `/api/stops`, …) stay as aliases for `patra`, and so do the
 existing un-prefixed stats DO names. Installed PWAs on the old shell keep working until their SW updates, and
 the Patras reliability history is kept.
 
-Alternative: one worker per city. That means N deploys, N VAPID key pairs, N KV namespaces and N CORS lists, and
+Alternative: one worker per city. That means N deploys, N KV namespaces and N CORS lists, and
 the frontend needs a URL table anyway. It only wins if cities need different upstream code, and the research
 shows they don't.
 
@@ -97,9 +97,6 @@ touches the SW `SHELL` list, `data.js` and the tests. It happens in the same cha
   fetches a new token (checked 2026-10-19, TEL-95).
 - Keys: edge cache `live/{city}/{code}`, `stats/{city}/{route}/{stop}`, `{city}/stops|lines`; KV token `token/{city}`;
   Stats DO name: **Patras keeps `{route}/{stop}`** (keeps its history), other cities `{city}/{route}/{stop}`.
-- Push routes stay un-prefixed (`/api/push/…`). `POST /api/push/reminders` and `/api/push/routines` take an optional
-  `city` (default `patra`; unknown → 400 `field:'city'`). Reminder/Routine DOs store it and read live through
-  `liveBody(env, ctx, city, code)`, the same 15 s cache as the HTTP route.
 
 **Data**: Patras stays at `web/data/*.json`; other cities at `web/data/{city}/*.json` (`dataDir()` in `cities.js`).
 `fetch-static --city=corfu` and `build-routes --city=corfu` write there.
