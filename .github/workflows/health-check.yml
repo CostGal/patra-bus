@@ -1,0 +1,51 @@
+name: Health check
+
+# TEL-428: every 10 min, checks the live site and worker from outside (up, same version, citybus through the worker,
+# Google Safe Browsing, HTTPS certificates) and posts to Slack #alerts only when something breaks or is fixed.
+# Details: docs/CI-AND-DEPLOY.md, «Health check». Scheduled runs only ever start from the default branch (main).
+on:
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *' # odd minutes: the top of the hour is when GitHub's scheduler is busiest
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: 'Dry run: print, do not post to Slack'
+        type: boolean
+        default: false
+      test:
+        description: 'Only send one test message to #alerts and #deploys (no checks)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: health-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # What was already alerted lives in the Actions cache between runs (a new key each run, the newest is restored).
+      - uses: actions/cache/restore@v4
+        with:
+          path: .health
+          key: health-state-${{ github.run_id }}
+          restore-keys: health-state-
+      - run: mkdir -p .health && node scripts/health-check.mjs ${{ inputs.test && '--test' || inputs.dry && '--dry' || '' }}
+        env:
+          SLACK_ALERTS_WEBHOOK: ${{ secrets.SLACK_ALERTS_WEBHOOK }}
+          SAFE_BROWSING_KEY: ${{ secrets.SAFE_BROWSING_KEY }}
+          SLACK_DEPLOY_WEBHOOK: ${{ inputs.test && secrets.SLACK_DEPLOY_WEBHOOK || '' }} # only for the test message
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .health
+          key: health-state-${{ github.run_id }}
