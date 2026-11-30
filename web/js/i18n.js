@@ -6,7 +6,10 @@ import { etaText } from './arrivals.js';
 
 // The app's name is the same in every language.
 export const APP_NAME = 'Telematica';
-export const APP_VERSION = '0.9.1'; // same number as package.json (tests/version.test.mjs)
+// TEL-406: on the live site both are stamped at deploy from the release tag and the commit (scripts/stamp-cache.mjs).
+// The committed APP_VERSION stays equal to package.json (tests/version.test.mjs) for local runs and previews.
+export const APP_VERSION = '0.9.1';
+export const APP_BUILD = 'dev';
 export const LANGS = ['el', 'en'];
 export const PREFS = ['auto', 'el', 'en'];
 

@@ -13,7 +13,7 @@ import { CITIES } from '../web/js/cities.js';
 // --- the contract ---
 // Type names: 'string' | 'number' | 'boolean' | 'array' | 'object', with '?' for "may be null".
 const CONTRACT = {
-  version: { api: 'number', minApp: 'string' },
+  version: { api: 'number', minApp: 'string', app: 'string?', build: 'string?' },
   health: { ok: 'boolean', now: 'number', tokenExp: 'number?', cities: 'object' },
   healthCity: { tokenExp: 'number?' },
   live: { fetchedAt: 'number', vehicles: 'array' },
