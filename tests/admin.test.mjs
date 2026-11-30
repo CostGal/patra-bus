@@ -230,3 +230,47 @@ test('CSP: no other worker file sets img-src', async () => {
     assert.doesNotMatch(await readFile(new URL(f, dir), 'utf8'), /img-src/, f);
   }
 });
+
+// Runs the page's script in Node with a tiny stand-in for the DOM, opened at /stats#demo, and returns what it drew.
+function runPage(html) {
+  const script = html.match(/<script>([\s\S]*)<\/script>/)[1];
+  const els = new Map();
+  const el = (id) => {
+    if (!els.has(id)) {
+      els.set(id, { id, hidden: false, textContent: '', innerHTML: '', type: 'password', value: '', clientWidth: 900, dataset: {},
+        classList: { toggle() {} }, addEventListener() {}, setAttribute() {}, focus() {} });
+    }
+    return els.get(id);
+  };
+  const sandbox = {
+    document: { getElementById: el, body: el('body'), querySelector: () => null, activeElement: null },
+    location: { hash: '#demo', pathname: '/stats' },
+    history: { replaceState() {} },
+    addEventListener() {},
+    setTimeout, clearTimeout, Intl, Date, Math, Number, String, Object, Array, Set, Map, JSON,
+  };
+  new Function(...Object.keys(sandbox), script)(...Object.values(sandbox));
+  return { out: el('out').innerHTML, err: el('err').textContent, chart: el('chartbox').innerHTML };
+}
+
+test('STATS_HTML: /stats#demo draws the demo (source as written)', () => {
+  const r = runPage(STATS_HTML);
+  assert.equal(r.err, '');
+  assert.match(r.out, /DEMO · made-up numbers/);
+  assert.match(r.out, /class="kpi"/);
+  assert.match(r.chart, /<svg class="chart"/);
+});
+
+test('STATS_HTML: /stats#demo still draws after the worker is bundled the way wrangler deploys it (keepNames)', async () => {
+  const { build } = await import('esbuild');
+  const res = await build({
+    entryPoints: [new URL('../worker/src/admin.js', import.meta.url).pathname],
+    bundle: true, format: 'esm', platform: 'neutral', keepNames: true, write: false, logLevel: 'silent',
+  });
+  const code = res.outputFiles[0].text;
+  const mod = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  const r = runPage(mod.STATS_HTML);
+  assert.equal(r.err, '');
+  assert.match(r.out, /DEMO · made-up numbers/);
+  assert.match(r.chart, /<svg class="chart"/);
+});

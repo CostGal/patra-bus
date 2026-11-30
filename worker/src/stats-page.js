@@ -7,7 +7,9 @@
 // fragment (#demo) never reaches the server, and the token never goes in a URL.
 //
 // The browser code is the functions below, written as normal JS and put into the page as source (Function#toString).
-// It must not contain the text "</script>".
+// It must not contain the text "</script>". When wrangler bundles the worker it keeps function names (esbuild
+// keepNames) by adding calls to a helper `__name` inside these functions; the browser has no such helper, so the page
+// defines a do-nothing one first. tests/admin.test.mjs bundles the worker the same way and runs the demo.
 import { CITIES } from '../../web/js/cities.js';
 
 // What the page shows for each metric. `meaning` is the line under a headline number; `up` says what a rise means:
@@ -452,6 +454,7 @@ export const STATS_HTML = `<!doctype html>
 <div id="out"></div>
 </div>
 <script>
+var __name = (f) => f;
 (${page.toString()})(${JSON.stringify(LABELS)}, ${makeDemo.toString()});
 </script>
 </body>
