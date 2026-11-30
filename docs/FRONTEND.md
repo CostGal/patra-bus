@@ -69,8 +69,6 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
 - **Language and text**: `i18n.js` (`t`, `tn`, `N_`, `lang`), `i18n-en.js` + `i18n-en-report|welcome|setup|home.js`, `text.js`
   (`titleCase`, `searchKey`), `accents.js` (word list).
 - **City and routing**: `cities.js` **(W)** (city table), `route.js`, `boot-city.js`.
-- **Shared with the Worker, no other use in the app**: `notif-link.js` **(W)** (`isPrivateUrl`; the Worker uses it to drop
-  notification links that carry a place, `worker/src/reminders.js:5`). Nothing in `web/js` imports it.
 
 ## 4. Data files
 - Patras lives in `web/data/`, other cities in `web/data/{city}/` (`dataDir()` in `cities.js:44`): `stops.json`, `lines.json`,
