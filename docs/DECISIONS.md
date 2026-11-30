@@ -54,3 +54,5 @@ The list of features (keep / cut / later) is the Notion card TEL-216.
   download, the old guide and the install hint were cut on purpose, more widely than what will stay cut in the end.
   Some may return. None returns without its own entry here and its own card: "it existed before" is not a reason to
   rebuild it, and "it was cut" is not a reason to refuse it.
+- **Push and routines are gone from the worker too** (TEL-256, 2026-11-30). The stored data was deleted for good. If push
+  ever returns, it is built again from zero, not from the old code (Kostas, 2026-11-25).

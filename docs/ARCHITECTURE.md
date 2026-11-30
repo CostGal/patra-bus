@@ -11,7 +11,7 @@ so many phones asking the same question cost only one call. The tidy-up step mar
 **scheduled** (coordinates are `0/0`, so it is only the timetable). The phone repeats the question every 20 seconds while the app is visible.
 The list of stops, lines and routes is not fetched live: it is saved as files in the repo (`web/data/`). The Worker also keeps a few things
 (the token, delay statistics, anonymous daily counts) in **Durable Objects** ⓖ and **KV** ⓖ. The app has no push notifications or routines;
-the Worker still carries code for them that nothing in the app calls (see [WORKER.md](WORKER.md)).
+the Worker side was removed too (TEL-256, see [WORKER.md](WORKER.md) section 10).
 
 ## Data flow
 ```
@@ -32,7 +32,7 @@ the Worker still carries code for them that nothing in the app calls (see [WORKE
 | **On the phone only** | Favourites, recents, settings and first-run flags in one blob in `localStorage` ⓖ (`patra-bus:v2`); saved places (`patra-bus:places`); a "location worked before" flag (`patra-bus:loc-granted`). Details: [FRONTEND.md](FRONTEND.md) section 5 | "Delete all" in Settings clears the `v2` blob, not the places or the location flag. |
 | **On the phone, never stored** | Your live GPS location | Only the flag "permission granted" is saved. The coordinates are never sent to our Worker or put in a link. On a cold start the app may open the nearest stop (TEL-365): that stop's code then goes to the Worker with the card's usual requests and is in the app's URL. |
 | **Cloudflare KV** ⓖ | Citybus token per city (`token/{city}`), daily report counter (`report-day/{date}`), short fallback cache (`memo/…`, 60 s) | Token expires every 48 h. It is fetched only when a request needs it: the first request for that city, any request in the last 5 min before expiry, or a retry after a 401/403. No timer refreshes it. The KV entry expires with the token, so a city with no requests since then has no token (`/health` shows `null`). |
-| **Cloudflare Durable Objects** ⓖ | **`Stats`**: delay statistics (last 200 samples per route + stop), read by the app. **`Reminder`** (one-off push reminders: push subscription ⓖ, time, bus line/stop codes) and **`Routine`** (weekly: same, kept up to 120 days): the Worker still has them, but the app has no client for either | A reminder is deleted after it is sent. No place names or coordinates are stored. `Counters` is in the next row. |
+| **Cloudflare Durable Objects** ⓖ | **`Stats`**: delay statistics (last 200 samples per route + stop), read by the app. The old push classes `Reminder` and `Routine` were deleted with their data (migration `v4`, TEL-256) | No place names or coordinates are stored. `Counters` is in the next row. |
 | **Cloudflare Durable Object `Counters`** ⓖ | Anonymous daily totals: one number per (Athens day, metric, city), e.g. "3 feedback reports from Patras on 2026-10-25". Metrics and cities come from a fixed whitelist (`worker/src/counters.js`). `feedback` is counted by the Worker after a forwarded report; `open` and `install` arrive from the app through `POST /api/count` `{metric, city}` (only those two metrics; Origin + JSON checks, 20 / 10′ per IP in memory, 204 with no body; previews and localhost answer 204 without counting; TEL-196). The app side is `web/js/usage.js`, called once after boot: `open` at most once per device per Athens day, `install` once on the first launch as an installed app; nothing with the Settings → Data switch off (`usageStats`), with Global Privacy Control, in `?demo` or off `https://costgal.github.io`. The markers `usageDay` / `usageInstall` stay on the device (inside the `patra-bus:v2` blob, so "Delete all" removes them). `push` is on the whitelist but nothing records it, so today only `feedback`, `open` and `install` are counted. | No IP, device id, user id or free text, and nothing finer than the day: a request can only add 1 to a row. Counting is best effort and never blocks the request it rides on. Read only through the private page `GET /stats` (served by the Worker, not by Pages) → `GET /api/admin/counts` with `Authorization: Bearer <STATS_TOKEN>` (Cloudflare secret; 401 wrong token, 429 after 3 wrong tries / 10′ per IP in memory, 503 without the secret). No CORS header, `no-store`, the token never in a URL (`worker/src/admin.js`, TEL-195). |
 | **GitHub repo** | Stops, lines, routes (`web/data/`), all code | Public. Secrets are never committed. |
 | **Notion** | Problem reports a user chose to send | Via the Worker. |
@@ -53,7 +53,7 @@ Third-party services (free, no key). Credits: Settings → Σχετικά lists 
 | "Next bus near me" | `web/js/nearby.js`, `location.js`, `walk.js` |
 | Place search | `web/js/geocode.js` |
 | Trip planner A → B (beta) | `web/js/trip.js`: direct and one-transfer trips as plain data, no network and no screen; imports only `geo.js` (TEL-290, TEL-292). Not yet wired into a screen |
-| Reminders | None in the app (`notify.js` removed in TEL-351; `app.js` deletes the old `patra-bus:reminders` key). The Worker side (`worker/src/reminders.js`, `push.js`, `routines.js`) has no client in the app |
+| Reminders | None in the app (`notify.js` removed in TEL-351; `app.js` deletes the old `patra-bus:reminders` key). The Worker side was removed too (TEL-256) |
 | Vehicle page (one bus as a timeline) | `web/js/bus-view.js` |
 | Saved places (home, work) | `web/js/places.js`, shown in Settings; nothing else reads them yet |
 | Anonymous counts | `web/js/usage.js`, `worker/src/counters.js`, `worker/src/admin.js` (private `/stats` page) |
@@ -92,7 +92,6 @@ When the same bus shows up twice for a stop (once live, once scheduled), `dropSc
 - **Free plan limits are per account, shared by staging and production** (checked 2026-10-28 in Cloudflare's docs): 100,000 Worker requests/day, KV 1,000 writes/day and 100,000 reads/day, Durable Objects only SQLite-backed (100,000 requests/day), 100 Workers per account. Heavy testing on staging eats production's daily quota. Web previews (Workers Builds, project `patra-bus-dev`): 3,000 build minutes/month, 1 build at a time, 20′ timeout; static files are free and unlimited.
 - **Rate limits are per server instance** (in memory), not global: a brake, not a wall.
 - **Public servers.** OSRM, Photon and OpenFreeMap are free community services with fair-use rules; they can slow down or block heavy use. UNVERIFIED whether our usage is inside their limits at larger scale.
-- **VAPID key change.** Changing the push key needs the public key (in `wrangler.toml`) and the private key (a Cloudflare secret) to change together. UNVERIFIED what happens to already-subscribed phones.
 - **Cache inside Durable Objects** is believed unreliable, so a short KV copy is used as backup (`cachedBody` in `worker/src/index.js`). UNVERIFIED in production.
 
 ## More detail
