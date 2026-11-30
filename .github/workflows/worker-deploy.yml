@@ -92,8 +92,11 @@ jobs:
       - name: Deploy
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::error::No CLOUDFLARE_API_TOKEN in the '$TARGET' environment"; exit 1; fi
+          # TEL-406: GET /version says which release and commit run here (production: the tag without "v"; staging: the
+          # branch). Shown next to the app's own version at the bottom of Settings.
+          build=${GITHUB_SHA::8}
           if [ "$TARGET" = production ]; then
-            npx wrangler deploy --config worker/wrangler.toml
+            npx wrangler deploy --config worker/wrangler.toml --var "APP_RELEASE:${GITHUB_REF_NAME#v}" --var "APP_BUILD:$build"
           else
-            npx wrangler deploy --config worker/wrangler.toml --env staging
+            npx wrangler deploy --config worker/wrangler.toml --env staging --var "APP_RELEASE:staging-$GITHUB_REF_NAME" --var "APP_BUILD:$build"
           fi

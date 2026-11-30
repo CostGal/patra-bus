@@ -20,7 +20,7 @@ The router is `fetch()` in `worker/src/index.js` (lines 332-393). Path parsing f
 | `GET /api/{city}/lines` | All lines of the city | 24 h | Same. |
 | `GET /api/{city}/stats/:route/:stop` | Delay summary, see section 9 | 10 min | Codes must be 1-8 digits, else 400. |
 | `GET /api/live/:code`, `/api/stops`, `/api/lines`, `/api/stats/:route/:stop` | Same as above, for Patras | same | Aliases. |
-| `GET /version` | `{api, minApp}` | none | Oldest app version this worker serves, section 12. |
+| `GET /version` | `{api, minApp, app, build}` | none | Oldest app version this worker serves, and the release and commit it runs (section 12). |
 | `GET /health` | `{ok, tokenExp, cities: {id: {tokenExp}}, now}` | none | `tokenExp` is `null` when no token is stored. |
 | `POST /api/report` | `{ok: true}` | none | Problem report, section 7. |
 | `POST /api/count` | `204`, no body | none | Anonymous counter, section 8. |
@@ -163,7 +163,7 @@ Names only. Values never go in the repo (CLAUDE.md rule 7).
 
 Installed apps update late (the service worker swaps files on the next visit), so for a while old apps call the new worker. These rules keep them working.
 
-- `GET /version` answers `{api, minApp}` from `worker/src/version.js`. `minApp` is the oldest app version (`APP_VERSION` in `web/js/i18n.js`) this worker still serves. `api` is the contract version, `1` today.
+- `GET /version` answers `{api, minApp, app, build}` from `worker/src/version.js`. `app` and `build` (TEL-406) are the release this worker runs (production: the tag without `v`; staging: `staging-<branch>`) and the first 8 characters of its commit. The «Worker deploy» Action passes them as vars (`APP_RELEASE`, `APP_BUILD`); they are `null` when missing (local runs). The app shows them at the bottom of Settings, next to its own version. `minApp` is the oldest app version (`APP_VERSION` in `web/js/i18n.js`) this worker still serves. `api` is the contract version, `1` today.
 - **Only add fields.** A field the app reads is never renamed, removed or given another type in the same release. To change one: add the new field next to the old one, ship the app that reads the new one, and remove the old one in a later release.
 - **The worker goes up first.** A release that needs a new worker field deploys the worker (staging, then production) before the web files that read it.
 - **`minApp` goes up only when an older app really breaks**, never just because a new version exists. A test fails if `minApp` is newer than the app in `web/`.
