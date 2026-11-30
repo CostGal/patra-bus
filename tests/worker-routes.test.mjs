@@ -2,8 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseRoute } from '../worker/src/routes.js';
 import { statsName, recordStats, readStats } from '../worker/src/stats.js';
-import { validateReminder, ReminderBase } from '../worker/src/reminders.js';
-import { validateRoutine, RoutineBase } from '../worker/src/routines.js';
 import worker, { liveBody } from '../worker/src/index.js';
 import { CITIES, apiBase } from '../web/js/cities.js';
 
@@ -94,102 +92,6 @@ test('recordStats / readStats pick the DO name per city', async () => {
   assert.deepEqual(corfu.names, ['corfu/2015/801']);
   assert.equal(JSON.parse(await readStats(corfu, 'corfu', '2015', '801')).id, 'corfu/2015/801');
   assert.equal(JSON.parse(await readStats(patra, 'patra', '2015', '1011')).id, '2015/1011');
-});
-
-// --- push validation: city ---
-const RFC_UA = 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4';
-const RFC_AUTH = 'BTBZMqHH6r4Tts7J_aSIgg';
-const NOW = Date.UTC(2026, 9, 10, 12, 0, 0);
-const sub = () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: RFC_UA, auth: RFC_AUTH } });
-const remReq = (over = {}) => ({
-  subscription: sub(),
-  at: NOW + 600e3,
-  title: 'Ώρα να φύγεις',
-  tag: 't-1',
-  trip: { stopCode: '801', routeCode: '2015', lineCode: '201', offsetSec: 300 },
-  ...over,
-});
-const rouReq = (over = {}) => ({
-  subscription: sub(),
-  days: [1],
-  time: '08:10',
-  tz: 'Europe/Athens',
-  title: 'Φύγε',
-  trip: { stopCode: '801', routeCode: '2015', lineCode: '201', offsetSec: 300 },
-  leadMin: 2,
-  ...over,
-});
-
-test('validateReminder / validateRoutine: optional city, default patra', () => {
-  assert.equal(validateReminder(remReq(), NOW).value.city, 'patra');
-  assert.equal(validateReminder(remReq({ city: 'corfu' }), NOW).value.city, 'corfu');
-  assert.equal(validateReminder(remReq({ city: 'patra' }), NOW).value.city, 'patra');
-  assert.equal(validateRoutine(rouReq()).value.city, 'patra');
-  assert.equal(validateRoutine(rouReq({ city: 'corfu' })).value.city, 'corfu');
-});
-
-test('validateReminder / validateRoutine: bad city is field "city"', () => {
-  for (const city of ['nope', 'CORFU', '', 5, null, true, ['corfu'], { id: 'corfu' }, 'constructor', '__proto__']) {
-    assert.equal(validateReminder(remReq({ city }), NOW).error, 'city', JSON.stringify(city));
-    assert.equal(validateRoutine(rouReq({ city })).error, 'city', JSON.stringify(city));
-  }
-});
-
-// --- Durable Objects pass the stored city to getLive ---
-function fakeStorage() {
-  const raw = new Map();
-  return {
-    raw,
-    alarm: null,
-    async get(k) { return raw.get(k); },
-    async put(k, v) { raw.set(k, v); },
-    async setAlarm(t) { this.alarm = t; },
-    async deleteAlarm() { this.alarm = null; },
-    async deleteAll() { raw.clear(); },
-  };
-}
-
-async function withQuietConsole(fn) {
-  const realErr = console.error;
-  console.error = () => {};
-  try { return await fn(); } finally { console.error = realErr; }
-}
-
-test('Reminder DO: getLive gets the stored city; reminders without city are Patras', () => withQuietConsole(async () => {
-  const calls = [];
-  class T extends ReminderBase {
-    async getLive(city, code) { calls.push([city, code]); return null; }
-  }
-  for (const [city, want] of [['corfu', 'corfu'], [undefined, 'patra']]) {
-    const storage = fakeStorage();
-    const r = { ...validateReminder(remReq({ city }), NOW).value, rearms: 0, pending: null };
-    if (!city) delete r.city; // stored before multi-city
-    await storage.put('r', r);
-    await new T({ storage }, {}).alarm();
-    assert.deepEqual(calls.pop(), [want, '801']);
-  }
-}));
-
-test('Routine DO: getLive gets the stored city; routines without city are Patras', async () => {
-  const calls = [];
-  class T extends RoutineBase {
-    async getLive(city, code) { calls.push([city, code]); return null; }
-  }
-  const realNow = Date.now;
-  try {
-    for (const withCity of ['corfu', undefined]) {
-      const storage = fakeStorage();
-      const routine = { id: 'abc', ...validateRoutine(rouReq({ days: [0, 1, 2, 3, 4, 5, 6] })).value };
-      if (withCity) routine.city = withCity;
-      else delete routine.city;
-      await new T({ storage }, {}).fetch(new Request('https://routine/', { method: 'POST', body: JSON.stringify(routine) }));
-      Date.now = () => storage.alarm; // the check alarm fires
-      await withQuietConsole(() => new T({ storage }, {}).alarm());
-      assert.deepEqual(calls.pop(), [withCity || 'patra', '801']);
-    }
-  } finally {
-    Date.now = realNow;
-  }
 });
 
 // --- the worker end to end (fake KV, Cache API and upstream) ---
@@ -342,31 +244,25 @@ test('liveBody: takes the city id and rejects ids outside the table', () => with
   assert.ok(!fetched.some((f) => f.url.includes('nope')));
 }));
 
-test('worker: push POSTs take an optional city (400 field "city" when bad) and hand it to the DO', () => withWorld(async ({ env, ctx }) => {
-  const stored = [];
-  const ns = () => ({
-    idFromName: (n) => n,
-    get: () => ({ fetch: async (_u, init) => { stored.push(JSON.parse(init.body)); return new Response('{}', { status: 201 }); } }),
-  });
-  const penv = { ...env, VAPID_PRIVATE_KEY: 'x', VAPID_PUBLIC_KEY: 'y', REMINDERS: ns(), ROUTINES: ns() };
-  // distinct IPs: the rate limiter is per isolate, keyed by bucket + ip
-  const post = (path, body, ip) =>
-    worker.fetch(new Request(`https://w.test${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'CF-Connecting-IP': ip } }), penv, ctx);
-  const rem = (over = {}) => remReq({ at: Date.now() + 600e3, ...over });
-
-  const bad = await post('/api/push/reminders', rem({ city: 'nope' }), '10.9.0.1');
-  assert.equal(bad.status, 400);
-  assert.deepEqual(await bad.json(), { error: 'bad_request', field: 'city' });
-  const badR = await post('/api/push/routines', rouReq({ city: 7 }), '10.9.0.2');
-  assert.equal(badR.status, 400);
-  assert.equal((await badR.json()).field, 'city');
-
-  assert.equal((await post('/api/push/reminders', rem({ city: 'corfu' }), '10.9.0.3')).status, 201);
-  assert.equal(stored.pop().city, 'corfu');
-  assert.equal((await post('/api/push/reminders', rem(), '10.9.0.4')).status, 201);
-  assert.equal(stored.pop().city, 'patra');
-  assert.equal((await post('/api/push/routines', rouReq({ city: 'corfu' }), '10.9.0.5')).status, 201);
-  assert.equal(stored.pop().city, 'corfu');
-  assert.equal((await post('/api/push/routines', rouReq(), '10.9.0.6')).status, 201);
-  assert.equal(stored.pop().city, 'patra');
+test('worker: push is gone; every /api/push/* is 404 with CORS and the preflight still allows DELETE', () => withWorld(async ({ env, ctx }) => {
+  // Old installs read any answer under 500 as "done" and drop the id; without CORS they would retry forever (TEL-298 §3.2).
+  const call = (method, path, body) => worker.fetch(new Request(`https://w.test${path}`, {
+    method, body: body && JSON.stringify(body), headers: { Origin: 'http://localhost:8080', 'CF-Connecting-IP': '10.9.1.1' },
+  }), env, ctx);
+  const id = 'a'.repeat(32);
+  for (const [method, path, body] of [
+    ['GET', '/api/push/key'],
+    ['POST', '/api/push/reminders', {}],
+    ['POST', '/api/push/routines', {}],
+    ['DELETE', `/api/push/reminders/${id}`],
+    ['DELETE', `/api/push/routines/${id}`],
+  ]) {
+    const r = await call(method, path, body);
+    assert.equal(r.status, 404, `${method} ${path}`);
+    assert.deepEqual(await r.json(), { error: 'not_found' });
+    assert.ok(r.headers.get('Access-Control-Allow-Origin'), `${method} ${path} has CORS`);
+  }
+  const pre = await call('OPTIONS', `/api/push/routines/${id}`);
+  assert.equal(pre.status, 204);
+  assert.match(pre.headers.get('Access-Control-Allow-Methods'), /DELETE/);
 }));

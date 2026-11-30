@@ -1,5 +1,5 @@
 // «Update the app» (TEL-286, docs/WORKER.md section 12). Once after boot the app asks the worker which app versions it
-// still serves (GET /version → { api, minApp }). When this app (APP_VERSION) is older than minApp, a toast asks the user
+// still serves (GET /version → { api, minApp, app, build }). When this app (APP_VERSION) is older than minApp, a toast asks the user
 // to update; its button fetches the new service worker and reloads. Nothing is sent but the request itself (no id, no
 // data: CLAUDE.md rule 4). Silent on any failure, and never in ?demo.
 import { API_BASE, DEMO } from './api.js';
@@ -52,22 +52,32 @@ function updateAndReload() {
   sw.getRegistration().then((r) => r?.update()).catch(() => {});
 }
 
+// TEL-406: the release and commit the worker runs ({ app, build } from the same /version answer), for the version line
+// at the bottom of Settings. Resolves once, with null when there is no answer (demo, offline, an old worker).
+let gotServer;
+export const serverVersion = new Promise((resolve) => { gotServer = resolve; });
+const str = (v) => (typeof v === 'string' && v ? v : null);
+// The /version answer -> { app, build } or null (an old worker without these fields, or a bad answer).
+export const serverFrom = (body) => (str(body?.app) ? { app: str(body.app), build: str(body?.build) } : null);
+
 // Called once after boot. -> true when the toast was shown (for tests). Never throws.
 export async function checkAppVersion({ fetchFn = globalThis.fetch, demo = DEMO, app = APP_VERSION, show = showToast, force = FORCE } = {}) {
-  if (force) { show(); return true; }
-  if (demo || typeof fetchFn !== 'function') return false;
+  if (force) { gotServer(null); show(); return true; }
+  if (demo || typeof fetchFn !== 'function') { gotServer(null); return false; }
   try {
     const res = await fetchFn(`${API_BASE}/version`, { credentials: 'omit', cache: 'no-store' });
-    if (!res.ok) return false;
+    if (!res.ok) { gotServer(null); return false; }
     const body = await res.json();
+    gotServer(serverFrom(body));
     if (!isOutdated(app, body?.minApp)) return false;
     show();
     return true;
   } catch {
+    gotServer(null);
     return false;
   }
 }
 
 function showToast() {
-  toast(t('Η εφαρμογή χρειάζεται ενημέρωση.'), { ms: 20000, center: true, action: { label: t('Ενημέρωση'), onClick: updateAndReload, primary: true } });
+  toast(t('Η εφαρμογή χρειάζεται ενημέρωση.'), { ms: 20000, action: { label: t('Ενημέρωση'), onClick: updateAndReload } });
 }

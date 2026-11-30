@@ -138,7 +138,8 @@ const PAIRS = [
 
   // ---- settings: about ----
   ['Σχετικά', 'About'],
-  ['έκδοση {v}', 'version {v}'],
+  ['Εφαρμογή {v}', 'App {v}'],
+  ['Διακομιστής {v}', 'Server {v}'],
   ['Το λεωφορείο στέλνει τη θέση του και τη βλέπεις στον χάρτη. Ο χρόνος άφιξης είναι εκτίμηση με βάση τη θέση του.',
     'The bus reports its position and you can see it on the map. The arrival time is estimated from that position.'],
   ['Δεν υπάρχει θέση οχήματος. Πρόκειται για την προγραμματισμένη ώρα, και το λεωφορείο μπορεί να καθυστερήσει ή να μην έρθει.',
