@@ -197,7 +197,7 @@ Where it shows up in Telematica: when the second bus of a change is not listed y
 My words:
 
 **Health check**: a small address a service answers with "I'm alive, and this is my state", like a nurse who takes your pulse before the doctor comes in.
-Where it shows up in Telematica: `GET /health` of the Worker (`worker/src/index.js`) returns `ok`, the time and `tokenExp` per city.
+Where it shows up in Telematica: `GET /health` of the Worker (`worker/src/index.js`) returns `ok`, the time and `tokenExp` per city. The «Health check» workflow (TEL-428) reads it every 10 min, with other checks, and posts to Slack #alerts when something breaks (`docs/CI-AND-DEPLOY.md` section 11).
 My words:
 
 **Honeypot**: a hidden form field that humans never fill but spam robots do, like a bowl of candy that only thieves reach for.

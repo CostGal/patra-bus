@@ -14,6 +14,7 @@ All files are in `.github/workflows/`.
 | `pages.yml` (Pages) | a published Release with a tag like `v0.9.1`, or by hand from such a tag | Checks the tag, stamps the service worker cache, uploads `web/`, deploys GitHub Pages (section 9). | None. |
 | `worker-deploy.yml` (Worker deploy) | push to `main` that touches worker files (staging), a published Release (production), or by hand | Deploys the API worker (sections 6 and 9). | None. |
 | `watch-same-bus.yml` (Same-bus watch) | every 30 min in daytime, or by hand | Runs `scripts/watch-same-bus.mjs` (section 8). | Comments on one standing issue. |
+| `health-check.yml` (Health check) | every 10 min, or by hand | Runs `scripts/health-check.mjs` (section 11). | Posts to Slack #alerts only when a check breaks or is fixed. |
 
 ## 2. Required checks before a merge
 
@@ -109,3 +110,29 @@ Settings this needs (GitHub, Settings, Environments; Kostas). They cannot be con
 
 - `production` and `github-pages` must allow tags `v*` under "Deployment branches and tags". If they allow only the branch `main`, a release run is refused.
 - `github-pages` has no reviewer unless one is added there. Without one, whoever publishes a release changes the site with no approval step.
+
+## 11. Health check (TEL-428)
+
+`health-check.yml` runs `scripts/health-check.mjs` every 10 minutes (GitHub can run a scheduled job a few minutes
+late). It looks at production from outside, like a user, and posts to the Slack channel **#alerts** only when
+something changes: 🔴 when a check fails **2 runs in a row** (so a deploy in progress does not alert), 🟢 once when
+it works again, with how long it lasted. A problem that stays is not repeated.
+
+| Check | Fails when | First thing to look at |
+|---|---|---|
+| `site` | `https://costgal.github.io/patra-bus/` does not answer 200 | GitHub status, the last «Pages» run |
+| `worker` | the worker's `/health` does not say ok | Cloudflare dashboard, the last «Worker deploy» run |
+| `versions` | `APP_VERSION`/`APP_BUILD` in the live `js/i18n.js` differ from `app`/`build` in the worker's `/version` | a Release where only one of «Pages» and «Worker deploy» finished: run the other one again from the tag |
+| `citybus` | the worker's live answer for stop 1011 is not 200 (citybus.gr down, token, or the worker) | `/stats` (`upstream_fail`), `docs/UPSTREAM-API.md` |
+| `google` | Google Safe Browsing lists the site or the worker (what makes Chrome and Safari show «Deceptive website») | Google Search Console → Security issues → request a review |
+| `certs` | an HTTPS certificate of either host expires in under 14 days | both hosts renew by themselves; this means their renewal broke |
+
+- State between runs (what was already alerted) lives in the Actions cache (`.health/state.json`); if it is lost,
+  the worst case is one repeated message.
+- The `citybus` check is one live request per run through our worker: at most one citybus.gr call per 10 min, only on
+  a worker cache miss, so it counts in `upstream` and in stop 1011's delay stats like any user.
+- Secrets (repository, Kostas): `SLACK_ALERTS_WEBHOOK` (without it the run only prints) and `SAFE_BROWSING_KEY` (a free
+  Google Cloud API key with only «Safe Browsing API» enabled; without it the `google` check is skipped).
+- Try it by hand: Actions → «Health check» → Run workflow (tick «Dry run» to post nothing). Locally:
+  `node scripts/health-check.mjs --dry`.
+- GitHub turns off scheduled workflows after 60 days without any commit in the repo; it emails the repo owner first.
