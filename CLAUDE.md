@@ -42,6 +42,8 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    `sched_arr` (arrivals it returned as live or as scheduled). These carry nothing from the device, so the Settings
    switch does not apply to them. `push` is reserved and nothing records it. Only Kostas sees the totals (`/stats` on
    the worker, secret `STATS_TOKEN`). A new metric or field needs this rule updated first.
+   Rate limit (TEL-402): the worker passes the request's IP only to Cloudflare's Rate Limiting, to limit requests. It
+   does not store it, count it or write it to logs, KV or Notion.
 5. **Attributions stay visible:** OpenFreeMap / © OpenStreetMap, OSRM / FOSSGIS, Photon / komoot and citybus.gr in
    Settings (`settings-view.js`), and the map's own credit on the map (`AttributionControl` in `map.js`).
 6. **The user's location stays on the device.** It is not sent to our worker, not stored (localStorage holds only the
