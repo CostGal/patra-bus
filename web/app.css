@@ -51,9 +51,8 @@ a { color: var(--primary); }
    a transparent ::after extends by --hit (inset shorthand: -4px = 4 px on every side, "-3px 0" = top/bottom only).
    inset is measured from the padding box, so a 1 px border costs 2 px: a 40 px bordered button needs -3px, a 36 px borderless one -4px.
    Set --hit next to the rule that sets the size. tests/tokens.test.mjs lists the selectors. */
-.stopv-refresh, .stopv-small, .stopv-chip, .nb-line .btn, .nb-toggle, .nb-how summary, .nb-hero-stoplink, .nb-stop-name { position: relative; }
-.stopv-refresh::after, .stopv-small::after, .stopv-chip::after, .nb-line .btn::after, .nb-toggle::after, .nb-how summary::after,
-.nb-hero-stoplink::after, .nb-stop-name::after { content: ''; position: absolute; inset: var(--hit, 0); }
+.stopv-refresh, .stopv-small, .stopv-chip { position: relative; }
+.stopv-refresh::after, .stopv-small::after, .stopv-chip::after { content: ''; position: absolute; inset: var(--hit, 0); }
 
 /* ---------- misc utilities ---------- */
 .tabular { font-variant-numeric: tabular-nums; }
@@ -319,7 +318,7 @@ html.sheet-dragging .toast-host { transition: none; }
 /* ---------- Button (TEL-51): the one button. shadcn-style variants, composed as classes on one element:
    base (outline, pill) · .primary · .destructive (outline in red) · .ghost (no border, primary text) · .link (small ghost) · .current (outline in the
    surrounding text colour) · .on (toggled primary) · .round (icon-only 44 px circle, no border; .strong = body-colour glyph) · .sm (36 px) · .rect (12 px corners
-   instead of a pill, used in Settings rows). Module classes (.nb-line, .stopv-small …) may only add layout, never colours or sizes of their own. */
+   instead of a pill, used in Settings rows). Module classes (.stopv-small …) may only add layout, never colours or sizes of their own. */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control-h); padding: 0 var(--space-4);
   border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--card); color: var(--card-foreground);
@@ -432,11 +431,11 @@ html.glass .sheet:has(.fav-view) .sheet-handle { height: 6px; padding-top: 5px; 
    The system replaces our colours, so LIVE vs SCHEDULED must differ by something else: the LIVE badge is filled (Highlight) with a
    visible dot, SCHEDULED stays an outline (dashed); the live stripe is thick, the scheduled one thin; the chosen filter chip is filled. */
 @media (forced-colors: active) {
-  :root .atile-flag, :root .nb-flag, :root .ex-chip { border: 1px dashed CanvasText; background: Canvas; color: CanvasText; }
-  :root .atile-live .atile-flag, :root .nb-flag-live.is-live, :root .ex-chip-live { forced-color-adjust: none; border: 1px solid Highlight; background: Highlight; color: HighlightText; }
-  :root .atile-dot, :root .nb-dot, :root .ex-chip-dot { forced-color-adjust: none; background: HighlightText; }
+  :root .atile-flag, :root .ex-chip { border: 1px dashed CanvasText; background: Canvas; color: CanvasText; }
+  :root .atile-live .atile-flag, :root .ex-chip-live { forced-color-adjust: none; border: 1px solid Highlight; background: Highlight; color: HighlightText; }
+  :root .atile-dot, :root .ex-chip-dot { forced-color-adjust: none; background: HighlightText; }
   :root .atile { border-left-width: 2px; border-left-style: dashed; }
-  :root .atile-live, :root .nb-hero-live, :root .nb-mini-live { border-left-width: 8px; border-left-style: solid; }
+  :root .atile-live { border-left-width: 8px; border-left-style: solid; }
   :root .atile-live.atile-aged { border-left-width: 2px; border-left-style: dashed; }
   :root .atile-live.atile-aged .atile-flag { forced-color-adjust: auto; border: 1px dashed CanvasText; background: Canvas; color: CanvasText; }
   :root .atile-aged .atile-dot { forced-color-adjust: auto; background: Canvas; box-shadow: inset 0 0 0 2px CanvasText; }

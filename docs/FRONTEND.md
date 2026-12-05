@@ -53,8 +53,8 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   (makes line colours readable), `index.html` and `app.css` outside `js/`.
 - **Live data**: `arrivals.js` **(W)** (live vs scheduled, ETA text), `api.js` (`fetchLive`, poller, stats), `arrivals-view.js`
   (stop view and the tile), `demo.js` (`?demo` data).
-- **Location and nearby**: `location.js` (the one GPS service), `geo.js` (distances, bearing, `inArea`), `walk.js` (walking time,
-  OSRM), `nearby.js` (the "near you" card: not mounted on the home since TEL-232, section 12), `city-detect.js` (offers the other city when GPS is inside its box).
+- **Location**: `location.js` (the one GPS service), `geo.js` (distances, bearing, `inArea`), `walk.js` (walking time,
+  OSRM), `city-detect.js` (offers the other city when GPS is inside its box).
 - **Search and places**: `geocode.js` (stops first, then Photon), `places.js` (saved home/work places, see section 5).
   When Photon finds nothing, `geocode.js` asks once more: without the house number (one street result with
   `approx: true`), or a Latin query in Greek letters. Never more than two requests per search.
@@ -133,7 +133,7 @@ stop's code (never the coordinates) can reach our worker through the stop card i
 requests with a position leave the phone:
 - **OSRM** (`walk.js:70`): start and end of a walk with 5 decimals (about 1 m), at most one request per second (`gapMs`, line 34),
   timeout 6 s, a minute of straight-line estimates after three failures or a 429. Without an answer `walkEstimate`
-  (line 17) gives a straight-line time times 1.3. Callers: `nearby.js:118` and the stop's "Οδηγίες ως εδώ" pill
+  (line 17) gives a straight-line time times 1.3. Callers: the trip's walking legs and the stop's "Οδηγίες ως εδώ" pill
   (`arrivals-view.js` `directions()`: on a tap, the walk from the device to that stop, drawn on the map; nothing stored).
 - **Photon** (`fetchFeatures` in `geocode.js`): a bias `lat`/`lon` rounded to 2 decimals (about 1 km), plus the typed text, the city box
   and `lang` (`default` = the local Greek names, `en` in the English app unless the query has Greek letters; TEL-309, TEL-303).
@@ -208,7 +208,7 @@ look and its rules: `docs/DESIGN.md` §4 and §10, `docs/UI-PROTOCOL.md`.
 (`mountPlacesRow`: Σπίτι, Δουλειά, up to 3 own places, "+") and the recents (mid ends 20% into the 2nd). Up: favourites with
 their next arrival live (`mountFavoritesLive`, polls only while the sheet is up). `js/home-view.js` + `css/home.css`;
 `mountHome` in `app.js` lays them out. A set place opens the stops around it (`#/pin`), an empty one and "+" open
-`#/place?id=…` (`place-view.js`, TEL-239); touch & hold on a set place opens «Διαδρομή / Αλλαγή / Διαγραφή». `mountNearby` is not mounted on the home.
+`#/place?id=…` (`place-view.js`, TEL-239); touch & hold on a set place opens «Διαδρομή / Αλλαγή / Διαγραφή». The old «near you» card (`nearby.js`) was removed in TEL-447.
 
 **UI kit (TEL-268): `web/css/ui-kit.css`.** The shared pieces of the locked stop card style (`docs/DESIGN.md` §10,
 rules in `docs/UI-PROTOCOL.md`): `.g-circle`, `.g-pill`, `.card-head` + `.card-title`, `.sheet-inset`, each with its plain
