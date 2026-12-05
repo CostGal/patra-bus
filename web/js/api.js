@@ -19,9 +19,11 @@ const here = typeof location !== 'undefined' ? location : null;
 const params = new URLSearchParams(here ? here.search : '');
 export const DEMO = params.has('demo');
 const DEMO_MODE = params.get('demo') || ''; // ?demo=nosvc | ?demo=error | ?demo=stale (answers 90 s old, every poll) exercise those states
+// TEL-435: the Worker's custom domain, where its 15 s cache works. The old patra-bus.patra-bus.workers.dev stays on
+// for app versions installed before v0.9.5 (docs/WORKER.md section 1).
 export const API_BASE = here && ['localhost', '127.0.0.1'].includes(here.hostname)
   ? 'http://localhost:8787'
-  : 'https://patra-bus.patra-bus.workers.dev';
+  : 'https://api.projectcodehq.com';
 
 // The worker routes are always city-prefixed (Patras too): /api/{city}/live/:code, /api/{city}/stats/:route/:stop.
 export const liveUrl = (code, city = cityId()) => `${API_BASE}/api/${city}/live/${encodeURIComponent(code)}`;
