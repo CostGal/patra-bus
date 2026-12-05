@@ -75,7 +75,7 @@ test('route detours: the list holds only string stop codes, no duplicates', () =
 // The arrow TEL-439 is about: Corfu 247 (Mon Repos, 2A to Kanoni), 75° (east) while 3/94 had it out of place. It
 // becomes a check once neither route is listed in DETOUR any more (until then it is skipped, saying so). 193° is the
 // direction from the stop before (246) to the stop after (248), ± TOL.
-// Not here (card A, map-stops.js): the arrow of 209 across the road, and Patras 862 / Corfu 32381, whose routes keep
+// Not here (TEL-441, map-stops.js): the arrow of 209 across the road, and Patras 862 / Corfu 32381, whose routes keep
 // their order (the road disagrees with moving their stop), so their arrows are not about the stop order.
 const TOL = 35;
 const FIXED = { city: 'corfu', stop: '247', routes: ['3', '94'], deg: 193, opposite: '209' };
@@ -89,7 +89,7 @@ test(`stop arrow (${FIXED.city} ${FIXED.stop}) points ~${FIXED.deg}° ± ${TOL}`
   assert.ok(angle(a, FIXED.deg) <= TOL, `${FIXED.stop} points ${a}°, expected ${FIXED.deg}° ± ${TOL}`);
 });
 
-test(`stop arrow (${FIXED.city} ${FIXED.stop}) points the other way from ${FIXED.opposite} across the road`, { skip: 'το βέλος της 209 είναι θέμα του map-stops.js, κάρτα Α' }, () => {
+test(`stop arrow (${FIXED.city} ${FIXED.stop}) points the other way from ${FIXED.opposite} across the road`, { skip: 'το βέλος της 209 είναι θέμα του map-stops.js, TEL-441' }, () => {
   const b = bearingsOf(FIXED.city);
   const a = b.get(FIXED.stop), o = b.get(FIXED.opposite);
   assert.ok(a != null && o != null && angle(a, o) >= 120, `${FIXED.stop} ${a}° and ${FIXED.opposite} ${o}° do not point opposite ways`);
