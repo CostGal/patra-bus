@@ -97,7 +97,7 @@ const PAIRS = [
   ['Ρυθμίσεις', 'Settings'],
   ['Γλώσσα', 'Language'],
   ['Πόλη', 'City'],
-  ['Αλλάζουν οι στάσεις, οι γραμμές και τα δεδομένα. Κάθε πόλη έχει τα δικά της αγαπημένα, μέρη και υπενθυμίσεις.', 'Changes the stops, lines and data. Each city has its own favorites, places and reminders.'],
+  ['Αλλάζουν οι στάσεις, οι γραμμές και τα δεδομένα. Κάθε πόλη έχει τα δικά της αγαπημένα και μέρη.', 'Changes the stops, lines and data. Each city has its own favorites and places.'],
   ['Αλλαγή πόλης', 'Change city'],
   ['Αυτόματα', 'Auto'],
   ['Εμφάνιση και περπάτημα', 'Display & walking'],
@@ -134,7 +134,7 @@ const PAIRS = [
   ['Διαγραφή όλων των δεδομένων', 'Delete all data'],
   ['Σίγουρα; Πάτα ξανά για διαγραφή', 'Sure? Tap again to delete'],
   ['Τα δεδομένα της εφαρμογής διαγράφηκαν από αυτή τη συσκευή', 'App data deleted from this device'],
-  ['Η διαγραφή αφορά αγαπημένα, πρόσφατα, ρυθμίσεις και υπενθυμίσεις αυτής της συσκευής.', 'Deletes favourites, recents, settings and reminders on this device.'],
+  ['Η διαγραφή αφορά αγαπημένα, πρόσφατα και ρυθμίσεις αυτής της συσκευής.', 'Deletes favourites, recents and settings on this device.'],
 
   // ---- settings: about ----
   ['Σχετικά', 'About'],

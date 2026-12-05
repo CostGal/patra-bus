@@ -156,7 +156,7 @@ function build(container, ctx, keep) {
   cityRow.paint(cityId());
   const citySeg = cityRow.bar;
   const language = h('section', { class: 'set-lang' },
-    row(idCity, t('Πόλη'), t('Αλλάζουν οι στάσεις, οι γραμμές και τα δεδομένα. Κάθε πόλη έχει τα δικά της αγαπημένα, μέρη και υπενθυμίσεις.'), citySeg),
+    row(idCity, t('Πόλη'), t('Αλλάζουν οι στάσεις, οι γραμμές και τα δεδομένα. Κάθε πόλη έχει τα δικά της αγαπημένα και μέρη.'), citySeg),
     row(idLang, t('Γλώσσα'), null, langSeg));
 
   // ---------- display & walking ----------
@@ -237,7 +237,7 @@ function build(container, ctx, keep) {
     segmented('usageStats', idUsage, [[true, t('Ναι')], [false, t('Όχι')]]));
   const data = sec('data', t('Δεδομένα'), freshness, usageRow,
     h('div', { class: 'set-line' }, h('div', { class: 'set-actions' }, clearRecentsBtn, wipeBtn),
-      ...info(t('Η διαγραφή αφορά αγαπημένα, πρόσφατα, ρυθμίσεις και υπενθυμίσεις αυτής της συσκευής.'))));
+      ...info(t('Η διαγραφή αφορά αγαπημένα, πρόσφατα και ρυθμίσεις αυτής της συσκευής.'))));
 
   // ---------- version (TEL-406): the last line of Settings, outside the folded sections, to check which release is live ----------
   // App: stamped from the release tag at deploy. Server: what GET /version says (asked once after boot, js/app-update.js).

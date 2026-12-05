@@ -98,7 +98,7 @@ Every access is wrapped so a blocked or full storage falls back to memory (a blo
 The old `favs` key is migrated and removed (`store.js:128-132`). The inline head script of `index.html` reads the theme
 and the language from the blob before first paint.
 
-Favourites, recents, places and reminders each carry a `city`; an item without one is Patras. Lists show only the active city.
+Favourites, recents and places each carry a `city`; an item without one is Patras. Lists show only the active city.
 
 Flags inside the blob's `settings` (`store.js:19-32`):
 | Setting | Meaning | Set when |
@@ -110,8 +110,8 @@ Flags inside the blob's `settings` (`store.js:19-32`):
 | `usageDay` | Athens day of the last `open` count sent | after a successful POST (`usage.js:46-47`) |
 | `usageInstall` | the `install` count was sent | after a successful POST (`usage.js:51-52`) |
 
-"Διαγραφή όλων των δεδομένων" (`settings-view.js:222`) calls `clearAll()` (removes the whole blob, flags included) and cancels
-the pending reminders. It leaves `patra-bus:places` and `patra-bus:loc-granted`. `resetSettings()` in `store.js:220` keeps `city`, the flags and
+"Διαγραφή όλων των δεδομένων" (`settings-view.js:222`) calls `clearAll()` (removes the whole blob, flags included).
+It leaves `patra-bus:places` and `patra-bus:loc-granted`. `resetSettings()` in `store.js:220` keeps `city`, the flags and
 the usage keys (`KEEP_ON_RESET`, line 35), but no screen calls it today.
 
 ## 6. Live polling
