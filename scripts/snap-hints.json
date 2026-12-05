@@ -1,0 +1,9 @@
+{
+  "corfu": {
+    "247": {
+      "bearing": 215,
+      "range": 35,
+      "why": "TEL-439: 8 m from the main road to Villa Kalavretzou (223°) and 5 m from a side road (entered at 144°). OSRM snapped it to the side road and routes 3/94 looped around a block (Lygeri -> 247: 293 s instead of ~104 s)."
+    }
+  }
+}
