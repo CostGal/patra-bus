@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { rateLimited, rateMemoryKeys } from '../worker/src/index.js';
+import worker, { rateLimited, rateBlocked, rateMemoryKeys } from '../worker/src/index.js';
 
 const ALLOWED_ORIGIN = 'https://costgal.github.io,http://localhost:8080,https://patra-bus-dev.patra-bus.workers.dev,https://*-patra-bus-dev.patra-bus.workers.dev';
 const PROD = 'https://costgal.github.io';
@@ -150,4 +150,30 @@ test('in-memory limiter: an IP with no request in the last 10 minutes is dropped
   for (let i = 0; i < 3; i++) assert.equal(rateLimited('report:198.51.100.5', T + 31 * MIN, 3), false);
   assert.equal(rateLimited('report:198.51.100.5', T + 32 * MIN, 3), true);
   assert.ok(rateMemoryKeys().includes('report:198.51.100.5'));
+});
+
+test('rateBlocked: checks without recording; an IP not in memory is not added (TEL-403, rule 4)', () => {
+  const T = 1_950_000_000_000;
+  for (let i = 0; i < 10; i++) assert.equal(rateBlocked('admin:198.51.100.9', T, 3), false);
+  assert.ok(!rateMemoryKeys().includes('admin:198.51.100.9'));
+  for (let i = 0; i < 3; i++) rateLimited('admin:198.51.100.9', T, 3);
+  assert.equal(rateBlocked('admin:198.51.100.9', T + 1, 3), true);
+  assert.equal(rateBlocked('admin:198.51.100.9', T + 10 * 60_000, 3), false, '10 minutes after the last wrong try');
+});
+
+test('stats: the right token never runs into the limit; 3 wrong tokens block even the right one (TEL-403)', async () => {
+  const STATS_TOKEN = 'stats-test-token-0123456789';
+  const env = {
+    ALLOWED_ORIGIN,
+    STATS_TOKEN,
+    COUNTERS: { idFromName: (n) => n, get: () => ({ fetch: async () => new Response('{"rows":[]}') }) },
+  };
+  const ip = '10.8.8.8';
+  const req = (token) =>
+    new Request('https://w.example/api/admin/counts', { headers: { Authorization: `Bearer ${token}`, 'CF-Connecting-IP': ip } });
+  for (let i = 0; i < 6; i++) assert.equal((await worker.fetch(req(STATS_TOKEN), env, ctx)).status, 200);
+  assert.ok(!rateMemoryKeys().includes(`admin:${ip}`), 'a right token leaves no IP in memory');
+  for (let i = 0; i < 3; i++) assert.equal((await worker.fetch(req('wrong'), env, ctx)).status, 401);
+  assert.equal((await worker.fetch(req(STATS_TOKEN), env, ctx)).status, 429);
+  assert.equal((await worker.fetch(req('wrong'), env, ctx)).status, 429);
 });
