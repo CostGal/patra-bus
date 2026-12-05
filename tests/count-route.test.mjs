@@ -30,14 +30,15 @@ const post = (body, { origin = PROD, type = 'application/json', ip = '10.9.9.9' 
 
 const ctx = { waitUntil() {} };
 
-test('count: open and install from the app add 1 with the city, answer 204', async () => {
+test('count: every app metric adds 1 with the city, answer 204', async () => {
   const { env, sent, ip } = setup();
-  for (const metric of ['open', 'install']) {
+  const metrics = ['open', 'install', 'new_device', 'active_week', 'active_month'];
+  for (const metric of metrics) {
     const res = await worker.fetch(post({ metric, city: 'corfu' }, { ip }), env, ctx);
     assert.equal(res.status, 204);
     assert.equal(res.headers.get('Access-Control-Allow-Origin'), PROD);
   }
-  assert.deepEqual(sent.map(({ metric, city }) => [metric, city]), [['open', 'corfu'], ['install', 'corfu']]);
+  assert.deepEqual(sent.map(({ metric, city }) => [metric, city]), metrics.map((m) => [m, 'corfu']));
 });
 
 test('count: only city and metric are kept, extra fields are ignored', async () => {

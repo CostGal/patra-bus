@@ -28,11 +28,14 @@ const VALID = {
   usageStats: (v) => typeof v === 'boolean',
   usageDay: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v), // Athens day of the last "open" sent; stays on the device
   usageInstall: (v) => typeof v === 'boolean', // true once the "install" count was sent from this device
+  usageWeek: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v), // TEL-397: Monday (Athens) of the week of the last "active_week" sent
+  usageMonth: (v) => typeof v === 'string' && /^\d{4}-\d{2}$/.test(v), // TEL-397: Athens month of the last "active_month" sent
+  usageNew: (v) => typeof v === 'boolean', // TEL-397: true once "new_device" was sent, or the device was already counted before it existed
   installHintDismissed: (v) => typeof v === 'boolean', // TEL-409: the home's install card was closed with ✕
 };
 // Settings that survive "reset settings": the city is a place, the flags only record first-run hints already shown.
 // The usage choice and markers survive too: a reset must not switch counting back on or count this device again.
-const KEEP_ON_RESET = ['city', 'welcomeSeen', 'setupDone', 'usageStats', 'usageDay', 'usageInstall', 'installHintDismissed'];
+const KEEP_ON_RESET = ['city', 'welcomeSeen', 'setupDone', 'usageStats', 'usageDay', 'usageInstall', 'usageWeek', 'usageMonth', 'usageNew', 'installHintDismissed'];
 const NUMERIC = new Set(['bufferMin']);
 
 const defaultStorage = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };

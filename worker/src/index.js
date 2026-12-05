@@ -339,7 +339,7 @@ async function reportRoute(request, env, cors) {
 }
 
 // The only metrics the app may report; `feedback` and `push` are counted by the worker itself.
-export const APP_METRICS = ['open', 'install'];
+export const APP_METRICS = ['open', 'install', 'new_device', 'active_week', 'active_month'];
 const MAX_COUNT_BYTES = 200;
 const COUNT_RATE_MAX = 20;
 const DEV_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;

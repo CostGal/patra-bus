@@ -1,15 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { reportUsage, usageAllowed, PROD_ORIGIN } from '../web/js/usage.js';
+import { reportUsage, usageAllowed, weekOf, PROD_ORIGIN } from '../web/js/usage.js';
 import { DEFAULT_SETTINGS } from '../web/js/store.js';
 
 const NOW = Date.UTC(2026, 9, 26, 9, 0); // 2026-10-26 in Athens
 const DAY = 86400 * 1000;
 
 // Runs reportUsage with an in-memory settings object and a recording post().
-function run({ settings = {}, ok = true, ...opts } = {}) {
-  const s = { ...DEFAULT_SETTINGS, ...settings };
+// `fresh: true` starts as a brand-new device; otherwise new_device / week / month count as already sent, so the older
+// tests stay about open and install.
+const SENT_BEFORE = { usageNew: true, usageWeek: '2026-10-26', usageMonth: '2026-10' };
+function run({ settings = {}, ok = true, fresh = false, ...opts } = {}) {
+  const s = { ...DEFAULT_SETTINGS, ...(fresh ? {} : SENT_BEFORE), ...settings };
   const posted = [];
   const p = reportUsage({
     settings: s,
@@ -45,6 +48,7 @@ test('open: sent once per Athens day, again the next day', async () => {
   assert.deepEqual(again.posted, []);
   const tomorrow = await run({ settings: first.settings, now: NOW + DAY });
   assert.deepEqual(tomorrow.sent, ['open']);
+  assert.equal(tomorrow.settings.usageWeek, '2026-10-26', 'same week, no active_week');
   assert.equal(tomorrow.settings.usageDay, '2026-10-27');
 });
 
@@ -81,6 +85,51 @@ test('a failed send is not marked and is retried on the next launch', async () =
   assert.equal(failed.settings.usageInstall, undefined);
   const retry = await run({ installed: true, settings: failed.settings });
   assert.deepEqual(retry.sent, ['open', 'install']);
+});
+
+test('weekOf: the Monday of the week, Monday to Sunday', () => {
+  assert.equal(weekOf('2026-10-26'), '2026-10-26'); // Monday
+  assert.equal(weekOf('2026-11-01'), '2026-10-26'); // Sunday
+  assert.equal(weekOf('2026-11-02'), '2026-11-02'); // next Monday
+  assert.equal(weekOf('2027-01-01'), '2026-12-28'); // across the year
+});
+
+test('a brand-new device sends new_device once, then open, active_week, active_month', async () => {
+  const first = await run({ fresh: true });
+  assert.deepEqual(first.sent, ['new_device', 'open', 'active_week', 'active_month']);
+  assert.equal(first.settings.usageNew, true);
+  assert.equal(first.settings.usageWeek, '2026-10-26');
+  assert.equal(first.settings.usageMonth, '2026-10');
+  const sameDay = await run({ settings: first.settings });
+  assert.deepEqual(sameDay.posted, []);
+  // Saturday 31/10: same week, same month -> only open.
+  assert.deepEqual((await run({ settings: first.settings, now: NOW + 5 * DAY })).sent, ['open']);
+  // Sunday 1/11: same week, new month.
+  assert.deepEqual((await run({ settings: first.settings, now: NOW + 6 * DAY })).sent, ['open', 'active_month']);
+  // Monday 2/11 after the month was sent on 1/11: new week only.
+  const s = { ...first.settings, usageMonth: '2026-11' };
+  assert.deepEqual((await run({ settings: s, now: NOW + 7 * DAY })).sent, ['open', 'active_week']);
+});
+
+test('new_device: a device that already sent open before is not new, and is only marked', async () => {
+  const { sent, settings } = await run({ settings: { usageDay: '2026-10-20', usageNew: undefined } });
+  assert.ok(!sent.includes('new_device'));
+  assert.equal(settings.usageNew, true);
+});
+
+test('new_device, week and month: nothing with the switch off or GPC; a failure is retried', async () => {
+  assert.deepEqual((await run({ fresh: true, settings: { usageStats: false } })).posted, []);
+  assert.deepEqual((await run({ fresh: true, gpc: true })).posted, []);
+  const failed = await run({ fresh: true, ok: false });
+  assert.equal(failed.settings.usageNew, undefined);
+  assert.equal(failed.settings.usageWeek, undefined);
+  assert.equal(failed.settings.usageMonth, undefined);
+  assert.deepEqual((await run({ fresh: true, settings: failed.settings })).sent, ['new_device', 'open', 'active_week', 'active_month']);
+});
+
+test('the body is still only { metric, city } for the new metrics', async () => {
+  const { posted } = await run({ fresh: true, city: 'corfu' });
+  for (const b of posted) assert.deepEqual(Object.keys(b).sort(), ['city', 'metric']);
 });
 
 test('never throws, even when post() throws', async () => {
