@@ -19,6 +19,9 @@ const NEAR_M = 35; // a stop further than this from its route's road is not on i
 const CHORD_M = 18; // the road's direction is measured this far before and after the stop
 const AGREE_DEG = 30;
 const AGREE_SHARE = 0.7; // near a junction the routes disagree: no arrow, the plain icon
+// TEL-441: a route's reading of a stop is left out when it is not reliable (the card hides, it does not correct):
+const UTURN_DEG = 120; // the road turns back on the stop
+const RIGHT_M = 4; // the road passes the stop twice, another way: kept only with the stop at least this far on its right
 
 const angleBetween = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
 const bearingOf = (dx, dy) => (Math.atan2(dx, dy) / DEG + 360) % 360;
@@ -33,6 +36,8 @@ function pointAlong(shape, cum, m) {
 }
 
 // Walks the route's stops in order along its road, so a road that passes a stop twice is read the right way.
+// Left out (TEL-441): the first and last stop (terminus), a stop where the road turns back (U-turn), and a stop the
+// road passes again going another way, unless the stop is on the right of the pass read (we drive on the right).
 function routeBearings(route, shape, stopByCode, add) {
   const first = stopByCode.get(route.stops[0]);
   if (!first || shape.length < 2) return;
@@ -42,12 +47,15 @@ function routeBearings(route, shape, stopByCode, add) {
     const b = toXY(shape[i], first);
     cum.push(cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
   }
+  const last = route.stops.length - 1;
   let from = 0;
-  for (const code of route.stops) {
+  route.stops.forEach((code, n) => {
     const s = stopByCode.get(code);
-    if (!s) continue;
+    if (!s) return;
     let best = null;
-    for (let i = from; i < shape.length - 1; i++) {
+    let done = false;
+    const near = []; // every place the road comes within NEAR_M of the stop: where along it, which way
+    for (let i = 0; i < shape.length - 1; i++) {
       const a = toXY(shape[i], s);
       const b = toXY(shape[i + 1], s);
       const dx = b[0] - a[0];
@@ -56,15 +64,30 @@ function routeBearings(route, shape, stopByCode, add) {
       if (!len2) continue;
       const k = Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / len2));
       const d = Math.hypot(a[0] + k * dx, a[1] + k * dy);
-      if (d <= NEAR_M && (!best || d < best.d - 0.5)) best = { d, i, m: cum[i] + k * Math.sqrt(len2) };
-      else if (best && cum[i] - best.m > 150) break;
+      const m = cum[i] + k * Math.sqrt(len2);
+      if (d <= NEAR_M) near.push({ m, deg: bearingOf(dx, dy) });
+      if (i < from || done) continue;
+      if (d <= NEAR_M && (!best || d < best.d - 0.5)) best = { d, i, m };
+      else if (best && cum[i] - best.m > 150) done = true;
     }
-    if (!best) continue;
+    if (!best) return;
     from = best.i;
+    if (n === 0 || n === last) return; // terminus
     const p = toXY(pointAlong(shape, cum, best.m - CHORD_M), s);
+    const c = toXY(pointAlong(shape, cum, best.m), s);
     const q = toXY(pointAlong(shape, cum, best.m + CHORD_M), s);
-    if (Math.hypot(q[0] - p[0], q[1] - p[1]) >= 8) add(code, bearingOf(q[0] - p[0], q[1] - p[1]));
-  }
+    const chord = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (chord < 8) return;
+    const deg = bearingOf(q[0] - p[0], q[1] - p[1]);
+    if (Math.hypot(c[0] - p[0], c[1] - p[1]) > 3 && Math.hypot(q[0] - c[0], q[1] - c[1]) > 3
+      && angleBetween(bearingOf(c[0] - p[0], c[1] - p[1]), bearingOf(q[0] - c[0], q[1] - c[1])) > UTURN_DEG) return; // U-turn
+    const twice = near.some((h) => Math.abs(h.m - best.m) > 2 * CHORD_M && angleBetween(h.deg, deg) > AGREE_DEG);
+    if (twice) {
+      const right = ((q[1] - p[1]) * -p[0] - (q[0] - p[0]) * -p[1]) / chord; // the stop (0, 0) right of p→q, in m
+      if (right < RIGHT_M) return;
+    }
+    add(code, deg);
+  });
 }
 
 // Map(stop code -> degrees from north). A stop is left out when its direction is unclear.
