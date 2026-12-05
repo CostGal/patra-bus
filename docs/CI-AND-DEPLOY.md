@@ -55,7 +55,7 @@ All files are in `.github/workflows/`.
 
 The only way the API worker is deployed is the Action "Worker deploy". Nobody runs `wrangler deploy` from a computer, not even for staging. (The comment in the root `wrangler.jsonc` that says "deployed by hand" is out of date.)
 
-- Staging: it deploys by itself after a push to `main` that changes one of these paths: `worker/**`, `web/js/arrivals.js`, `web/js/cities.js`, `web/js/report.js`, `web/js/route.js`. So staging follows `main`. By hand: Actions, Worker deploy, Run workflow, pick any branch, target `staging`. Anyone with write access may do it. A merge to `main` overwrites a branch that someone put on staging by hand, so say it in the team chat when you test there. It goes to the worker `patra-bus-staging` (https://patra-bus-staging.patra-bus.workers.dev) with its own KV, Durable Objects and secrets (`[env.staging]` in `worker/wrangler.toml`).
+- Staging: it deploys by itself after a push to `main` that changes one of these paths: `worker/**`, `web/js/arrivals.js`, `web/js/cities.js`, `web/js/report.js`, `web/js/route.js`. So staging follows `main`. By hand: Actions, Worker deploy, Run workflow, pick any branch, target `staging`. Anyone with write access may do it. A merge to `main` overwrites a branch that someone put on staging by hand, so say it in the team chat when you test there. It goes to the worker `patra-bus-staging` (https://staging-api.projectcodehq.com, and still https://patra-bus-staging.patra-bus.workers.dev) with its own KV, Durable Objects and secrets (`[env.staging]` in `worker/wrangler.toml`).
 - Production: only from a published Release (section 9). The `check` job refuses a production run that is not on a tag like `v0.9.1`, or whose commit is not in `main`. A merge to `main` does not reach production. By hand it runs only from such a tag (the rollback in section 9).
 - Then it waits for approval in the GitHub Environment `production`. Kostas approves. Without the approval, the worker stays behind the site.
 - The deploy step needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the matching GitHub Environment. It fails with a clear message if the token is missing. `wrangler deploy` does not change the worker's own secrets.
@@ -92,7 +92,7 @@ What happens next:
 - `worker-deploy.yml` waits in the Environment `production`. Kostas opens the run in Actions, "Review deployments", approves. Until then the site is ahead of the worker.
 - Both run on every release, also when only one of the two changed.
 - In both, the `check` job runs first. It fails, and nothing is deployed, when the tag is not `v` and three numbers or its commit is not in `main`.
-- Check after: https://costgal.github.io/patra-bus/ and https://patra-bus.patra-bus.workers.dev/health.
+- Check after: https://costgal.github.io/patra-bus/ and https://api.projectcodehq.com/health (the old https://patra-bus.patra-bus.workers.dev/health still answers; TEL-435). The custom domain `api.projectcodehq.com` comes with the first Release after TEL-435.
 - Each of the two posts one line to Slack #deploys (Telematica Bot, repository secret `SLACK_DEPLOY_WEBHOOK`) when it ends: ✅ uploaded or ❌ not, with links to the run and the release (TEL-434). Staging deploys post nothing. A run waiting for approval posts nothing until it is approved.
 - Editing or deleting a release later deploys nothing and undoes nothing.
 

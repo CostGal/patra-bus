@@ -107,6 +107,10 @@ My words:
 Where it shows up in Telematica: git on Windows checks files out with CRLF, so a test that searches for text across two lines must ignore the `\r` (`read()` in `tests/setup.test.mjs`, TEL-194).
 My words:
 
+**Custom domain**: our own web address (like `api.projectcodehq.com`) pointed at a Cloudflare Worker, instead of the free `….workers.dev` address Cloudflare gives every Worker; like a shop moving from a stall number in a market to its own street address.
+Where it shows up in Telematica: the API worker answers on `api.projectcodehq.com` (staging: `staging-api.projectcodehq.com`) because the Cache API only works there, not on `workers.dev` (TEL-435, `routes` in `worker/wrangler.toml`, `docs/WORKER.md` section 1).
+My words:
+
 **Deduplication**: finding two entries that are really the same thing and keeping only one, like crossing out a name written twice on a guest list.
 Where it shows up in Telematica: a scheduled row that is the same bus as a live row is dropped, so only the live one shows (`dropScheduledDuplicates` in `web/js/arrivals.js`).
 My words:
