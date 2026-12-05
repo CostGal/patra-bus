@@ -107,7 +107,7 @@ Favourites, recents and places each carry a `city`; an item without one is Patra
 Flags inside the blob's `settings` (`store.js:19-32`):
 | Setting | Meaning | Set when |
 |---|---|---|
-| `city`, `lang`, `theme`, `bufferMin` | preferences | user changes them |
+| `city`, `lang`, `theme` | preferences | user changes them (`bufferMin` dropped in TEL-446) |
 | `setupDone` | first-run setup was shown | when it opens (`setup.js:50`) |
 | `welcomeSeen` | testers' welcome was shown | when it opens (`welcome.js:21`) |
 | `usageStats` | counting on (default) or off | Settings → Data |

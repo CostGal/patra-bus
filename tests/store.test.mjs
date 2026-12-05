@@ -21,7 +21,7 @@ test('defaults', () => {
   assert.deepEqual(s.getFavorites(), []);
   assert.deepEqual(s.getRecents('stop'), []);
   assert.deepEqual(s.getRecents('place'), []);
-  assert.deepEqual(s.getSettings(), { theme: 'auto', bufferMin: 2, lang: 'el', usageStats: true });
+  assert.deepEqual(s.getSettings(), { theme: 'auto', lang: 'el', usageStats: true });
   assert.deepEqual(s.getSettings(), { ...DEFAULT_SETTINGS });
   assert.equal(s.isFavorite('1011'), false);
 });
@@ -119,20 +119,17 @@ test('recents: remove and clear; null items ignored', () => {
   assert.equal(s.getRecents('place').length, 0);
 });
 
-test('settings: set, validate, coerce numeric strings, reject unknown', () => {
+test('settings: set, validate, reject unknown', () => {
   const { s, ls } = make();
   assert.equal(s.setSetting('theme', 'dark'), true);
   assert.equal(s.setSetting('walkSpeed', 'fast'), false); // dropped in TEL-280
-  assert.equal(s.setSetting('bufferMin', '5'), true); // from a <select>
-  assert.deepEqual(s.getSettings(), { theme: 'dark', bufferMin: 5, lang: 'el', usageStats: true });
+  assert.equal(s.setSetting('bufferMin', 5), false); // dropped in TEL-446
+  assert.deepEqual(s.getSettings(), { theme: 'dark', lang: 'el', usageStats: true });
   assert.equal(s.setSetting('theme', 'blue'), false);
-  assert.equal(s.setSetting('bufferMin', -1), false);
-  assert.equal(s.setSetting('bufferMin', 2.5), false);
-  assert.equal(s.setSetting('bufferMin', 'abc'), false);
   assert.equal(s.setSetting('nope', 1), false);
   assert.equal(s.getSettings().theme, 'dark');
   assert.equal(s.getSettings().nope, undefined);
-  assert.deepEqual(JSON.parse(ls.getItem(KEY)).settings, { theme: 'dark', bufferMin: 5 });
+  assert.deepEqual(JSON.parse(ls.getItem(KEY)).settings, { theme: 'dark' });
   s.resetSettings();
   assert.deepEqual(s.getSettings(), { ...DEFAULT_SETTINGS });
 });
@@ -172,7 +169,7 @@ test('corrupt or foreign data falls back to defaults / is sanitised', () => {
   assert.deepEqual(s.getFavorites(), ['1', '5']);
   assert.deepEqual(s.getRecents('stop'), []);
   assert.equal(s.getRecents('place').length, 1);
-  assert.deepEqual(s.getSettings(), { ...DEFAULT_SETTINGS, bufferMin: 4 });
+  assert.deepEqual(s.getSettings(), { ...DEFAULT_SETTINGS }); // bufferMin (TEL-446) is dropped like junk
 });
 
 test('storage unavailable: works in memory', () => {
@@ -332,7 +329,7 @@ test('first-run flags: survive resetSettings together with city, other settings 
   const ls = fakeStorage();
   const { s } = make(ls);
   s.setSetting('city', 'patra');
-  s.setSetting('theme', 'dark'); s.setSetting('bufferMin', 5);
+  s.setSetting('theme', 'dark');
   s.setSetting('welcomeSeen', true); s.setSetting('setupDone', true);
   s.resetSettings();
   assert.deepEqual(s.getSettings(), { ...DEFAULT_SETTINGS, city: 'patra', welcomeSeen: true, setupDone: true });
