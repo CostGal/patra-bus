@@ -181,7 +181,7 @@ Where it shows up in Telematica: it serves the `web/` folder at costgal.github.i
 My words:
 
 **GITHUB_TOKEN**: a temporary key GitHub hands to each Action run, which opens only what the workflow's `permissions:` list allows, like a one-day visitor pass limited to certain rooms.
-Where it shows up in Telematica: `.github/workflows/watch-same-bus.yml` uses it (permission `issues: write`) to comment on the watch issue; nothing is stored.
+Where it shows up in Telematica: `.github/workflows/merge-window.yml` uses it (permission `statuses: write`) to set the `merge-window` check; nothing is stored.
 My words:
 
 **GraphQL Analytics API**: Cloudflare's way to ask for usage numbers with one written question that lists exactly which numbers you want, like filling in an order form instead of browsing the whole shop.
@@ -353,7 +353,7 @@ Where it shows up in Telematica: `main` needs a PR, the `test` and `merge-window
 My words:
 
 **Scheduled workflow** (cron): a GitHub Action that starts by itself on a timetable, like an alarm clock that rings every 30 minutes. It only runs from the `main` branch.
-Where it shows up in Telematica: `.github/workflows/watch-same-bus.yml` (`schedule:` with `cron: '7,37 5-17 * * *'`).
+Where it shows up in Telematica: `.github/workflows/health-check.yml` (`schedule:` with a `cron:` line, every 10 minutes).
 My words:
 
 **Secret** (Cloudflare secret): a private value stored on the server and hidden from the code in git, like a safe's combination.
