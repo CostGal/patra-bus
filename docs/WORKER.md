@@ -101,7 +101,7 @@ Code: `reportRoute()` in `index.js` (line 268), `worker/src/report.js`. Checks r
 10. Daily cap of 100 reports for all clients, key `report-day/{date}` in KV. The date is the UTC day. Over the cap gives `429`. If KV fails, the cap is skipped.
 11. One page is created in the Notion database (8 s timeout). A failure gives `502 forward_failed`, and the log has the status only.
 
-The page has the title `{Category}: {first line}`, with `[preview] ` in front when the origin matched the `*` pattern. It also has Category, Status `New`, Received, City and Email, the message text, and the diagnostics as a JSON block. The worker stores nothing itself, and the IP is never forwarded. Without the Notion secrets the endpoint answers `503` and the app says the form is unavailable.
+The page has the title `{Category}: {first line}`, with `[preview] ` in front when the origin matched the `*` pattern. It also has Category, Status `New`, Received, City and Email, the message text, and the diagnostics as a JSON block: the app's version (`v`) and commit (`build`), and under `worker` the release and commit of the worker that took the report (from its own `APP_RELEASE`/`APP_BUILD`, `null` when the deploy did not set them; TEL-214). The worker stores nothing itself, and the IP is never forwarded. Without the Notion secrets the endpoint answers `503` and the app says the form is unavailable.
 
 ### Rate Limiting binding (TEL-402)
 

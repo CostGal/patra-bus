@@ -32,12 +32,12 @@ test('validateReport: category, message length and email', () => {
 
 test('cleanDiag: whitelist only, wrong shapes dropped, nothing free-form survives', () => {
   const d = cleanDiag({
-    v: '2.0.0', city: 'corfu', lang: 'en', view: 'stop', ref: '0015', os: 'ios', browser: 'safari', mode: 'app', vw: 390, vh: 700,
+    v: '2.0.0', build: 'a1b2c3d4', city: 'corfu', lang: 'en', view: 'stop', ref: '0015', os: 'ios', browser: 'safari', mode: 'app', vw: 390, vh: 700,
     online: true, theme: 'dark', sw: false, demo: false,
     lat: 38.2, userAgent: 'Mozilla/5.0', ip: '1.2.3.4', query: 'lat=38.2&lng=21.7',
   });
-  assert.deepEqual(Object.keys(d).sort(), ['browser', 'city', 'demo', 'lang', 'mode', 'online', 'os', 'ref', 'sw', 'theme', 'v', 'vh', 'view', 'vw']);
-  assert.deepEqual(cleanDiag({ city: 'Patra!', view: 'stop?lat=1', ref: '38.2,21.7', vw: 1.5, vh: -1, online: 'yes', os: 'windows' }), {});
+  assert.deepEqual(Object.keys(d).sort(), ['browser', 'build', 'city', 'demo', 'lang', 'mode', 'online', 'os', 'ref', 'sw', 'theme', 'v', 'vh', 'view', 'vw']);
+  assert.deepEqual(cleanDiag({ build: 'abc def', city: 'Patra!', view: 'stop?lat=1', ref: '38.2,21.7', vw: 1.5, vh: -1, online: 'yes', os: 'windows' }), {});
   assert.deepEqual(cleanDiag('x'), {});
   assert.deepEqual(cleanDiag([1]), {});
   assert.deepEqual(cleanDiag(undefined), {});
@@ -45,10 +45,10 @@ test('cleanDiag: whitelist only, wrong shapes dropped, nothing free-form survive
 
 test('collectDiagnostics: from plain inputs, empty context is left out', () => {
   const d = collectDiagnostics({
-    version: '2.0.0', city: 'patra', lang: 'el', context: { view: 'home', ref: '' }, platform: { os: 'android', mode: 'browser', browser: 'chrome', canPrompt: true },
+    version: '2.0.0', build: 'dev', city: 'patra', lang: 'el', context: { view: 'home', ref: '' }, platform: { os: 'android', mode: 'browser', browser: 'chrome', canPrompt: true },
     viewport: { w: 411.4, h: 800 }, online: true, theme: 'auto', sw: true, demo: false,
   });
-  assert.deepEqual(d, { v: '2.0.0', city: 'patra', lang: 'el', view: 'home', os: 'android', browser: 'chrome', mode: 'browser', vw: 411, vh: 800, online: true, theme: 'auto', sw: true, demo: false });
+  assert.deepEqual(d, { v: '2.0.0', build: 'dev', city: 'patra', lang: 'el', view: 'home', os: 'android', browser: 'chrome', mode: 'browser', vw: 411, vh: 800, online: true, theme: 'auto', sw: true, demo: false });
   assert.deepEqual(collectDiagnostics({}), {});
 });
 
@@ -88,7 +88,10 @@ test('notionPage: schema, title, diagnostics block, email only when given', () =
   assert.deepEqual(page.properties.Email, { email: 'a@b.gr' });
   assert.equal(page.properties.Received.date.start, '2026-10-11T12:00:00.000Z');
   assert.equal(page.children[0].paragraph.rich_text[0].text.content, v.message);
-  assert.deepEqual(JSON.parse(page.children[2].code.rich_text[0].text.content), v.diag);
+  // TEL-214: the worker's own release and commit go next to the app's (null when the deploy did not set them).
+  assert.deepEqual(JSON.parse(page.children[2].code.rich_text[0].text.content), { ...v.diag, worker: { app: null, build: null } });
+  const deployed = notionPage(v, { dbId: 'DB1', now: 0, worker: { app: 'v0.9.4', build: 'a1b2c3d4' } });
+  assert.deepEqual(JSON.parse(deployed.children[2].code.rich_text[0].text.content).worker, { app: 'v0.9.4', build: 'a1b2c3d4' });
   const pv = notionPage(v, { dbId: 'DB1', now: 0, preview: true });
   assert.equal(pv.properties.Name.title[0].text.content, `[preview] Data: ${MSG}`);
   const bare = notionPage({ category: 'idea', message: 'x'.repeat(200), diag: {} }, { dbId: 'DB1', now: 0 });
@@ -97,7 +100,7 @@ test('notionPage: schema, title, diagnostics block, email only when given', () =
   // TEL-402: a city we do not serve stays in Diagnostics but never becomes a Notion select option.
   const odd = notionPage({ ...v, diag: { city: 'athens' } }, { dbId: 'DB1', now: 0 });
   assert.equal('City' in odd.properties, false);
-  assert.deepEqual(JSON.parse(odd.children[2].code.rich_text[0].text.content), { city: 'athens' });
+  assert.deepEqual(JSON.parse(odd.children[2].code.rich_text[0].text.content), { city: 'athens', worker: { app: null, build: null } });
   assert.equal('City' in notionPage({ ...v, diag: { city: 'constructor' } }, { dbId: 'DB1', now: 0 }).properties, false);
   assert.ok(Array.from(bare.properties.Name.title[0].text.content).length <= 'Suggestion: '.length + 70);
   assert.ok(bare.properties.Name.title[0].text.content.endsWith('…'));

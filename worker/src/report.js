@@ -7,6 +7,7 @@
 // Secrets (wrangler secret put / worker/.dev.vars): NOTION_TOKEN (internal integration, shared with the database), NOTION_DB_ID.
 
 import { isCity } from '../../web/js/cities.js';
+import { versionBody } from './version.js';
 
 const NOTION_PAGES = 'https://api.notion.com/v1/pages';
 const NOTION_VERSION = '2022-06-28';
@@ -27,7 +28,8 @@ function headline(message, max = 70) {
 const text = (content) => [{ type: 'text', text: { content } }];
 
 // Body of POST /v1/pages for a validated report (see validateReport).
-export function notionPage(v, { dbId, now, preview = false }) {
+// `worker`: which release and commit of this worker took the report (TEL-214); from its own env, never from the device.
+export function notionPage(v, { dbId, now, preview = false, worker = versionBody() }) {
   const properties = {
     Name: { title: text(`${preview ? '[preview] ' : ''}${CATEGORY[v.category]}: ${headline(v.message)}`) },
     Category: { select: { name: CATEGORY[v.category] } },
@@ -43,7 +45,7 @@ export function notionPage(v, { dbId, now, preview = false }) {
     children: [
       { object: 'block', type: 'paragraph', paragraph: { rich_text: text(v.message) } },
       { object: 'block', type: 'heading_3', heading_3: { rich_text: text('Diagnostics') } },
-      { object: 'block', type: 'code', code: { language: 'json', rich_text: text(JSON.stringify(v.diag, null, 2)) } },
+      { object: 'block', type: 'code', code: { language: 'json', rich_text: text(JSON.stringify({ ...v.diag, worker: { app: worker.app, build: worker.build } }, null, 2)) } },
     ],
   };
 }
@@ -63,7 +65,7 @@ export async function forwardReport(env, v, now, fetchFn = (...a) => fetch(...a)
     res = await fetchFn(NOTION_PAGES, {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.NOTION_TOKEN}`, 'Notion-Version': NOTION_VERSION, 'Content-Type': 'application/json' },
-      body: JSON.stringify(notionPage(v, { dbId: env.NOTION_DB_ID, now, preview })),
+      body: JSON.stringify(notionPage(v, { dbId: env.NOTION_DB_ID, now, preview, worker: versionBody(env) })),
       signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(FORWARD_MS) : undefined,
     });
   } catch {

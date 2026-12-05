@@ -21,6 +21,7 @@ const bool = (v) => typeof v === 'boolean';
 // `view`/`ref` are only the screen name and a public stop/line code (never the query, so never coordinates).
 const DIAG = {
   v: re(/^[\w.-]{1,16}$/),
+  build: re(/^[\w.-]{1,16}$/), // TEL-214: the app's commit (APP_BUILD), 'dev' locally
   city: re(/^[a-z]{1,12}$/),
   lang: re(/^(el|en)$/),
   view: re(/^[a-z-]{1,16}$/),
@@ -69,7 +70,7 @@ export const isHoneypot = (raw) => raw !== null && typeof raw === 'object' && ty
 export function collectDiagnostics(i = {}) {
   const p = i.platform || {};
   return cleanDiag({
-    v: i.version, city: i.city, lang: i.lang, view: i.context?.view || undefined, ref: i.context?.ref || undefined,
+    v: i.version, build: i.build, city: i.city, lang: i.lang, view: i.context?.view || undefined, ref: i.context?.ref || undefined,
     os: p.os, browser: p.browser, mode: p.mode,
     vw: Math.round(Number(i.viewport?.w)), vh: Math.round(Number(i.viewport?.h)),
     online: i.online, theme: i.theme, sw: i.sw, demo: i.demo,
