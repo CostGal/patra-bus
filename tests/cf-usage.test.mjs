@@ -43,7 +43,7 @@ test('KV metrics pick their own action type', () => {
 });
 
 test('Durable Objects duration: microseconds to GB-s at 128 MB', () => {
-  const rows = [{ sum: { activeTime: 8_000_000 }, dimensions: { date: '2026-11-05', scriptName: 'patra-bus' } }];
+  const rows = [{ sum: { activeTime: 8_000_000 }, dimensions: { date: '2026-11-05' } }];
   assert.equal(summarize(m('do_gbs'), rows).worst, 1);
 });
 
