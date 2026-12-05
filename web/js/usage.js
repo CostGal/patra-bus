@@ -51,9 +51,9 @@ export async function reportUsage({
   try {
     if (!usageAllowed({ settings, origin, demo, gpc })) return sent;
     const today = DAY_FORMAT.format(now);
-    // new_device: a device that already sent "open" before TEL-397 was counted then, so it is not new now.
+    // new_device: a device that already sent "open" or "install" before TEL-397 was counted then, so it is not new now.
     if (settings.usageNew !== true) {
-      if (settings.usageDay) set('usageNew', true);
+      if (settings.usageDay || settings.usageInstall) set('usageNew', true);
       else if (await post({ metric: 'new_device', city })) {
         set('usageNew', true);
         sent.push('new_device');

@@ -115,6 +115,9 @@ test('new_device: a device that already sent open before is not new, and is only
   const { sent, settings } = await run({ settings: { usageDay: '2026-10-20', usageNew: undefined } });
   assert.ok(!sent.includes('new_device'));
   assert.equal(settings.usageNew, true);
+  const installedBefore = await run({ settings: { usageInstall: true, usageNew: undefined } });
+  assert.ok(!installedBefore.sent.includes('new_device'));
+  assert.equal(installedBefore.settings.usageNew, true);
 });
 
 test('new_device, week and month: nothing with the switch off or GPC; a failure is retried', async () => {
