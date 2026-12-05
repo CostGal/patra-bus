@@ -280,6 +280,29 @@ function originAllowed(env, request) {
   return !origin || isAllowedOrigin(env, origin);
 }
 
+// TEL-415: read the body as text but stop once it passes `max` bytes, so a chunked upload with no Content-Length is not
+// read in full before the size check. Returns null when too large.
+export async function readBodyCapped(request, max) {
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      try { await reader.cancel(); } catch { /* already closed */ }
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) { all.set(c, at); at += c.byteLength; }
+  return new TextDecoder().decode(all);
+}
+
 // POST /api/report: problem report -> Notion. Order matters: cheap refusals first, the honeypot answers like a success.
 async function reportRoute(request, env, cors) {
   if (request.method !== 'POST') return json(cors, { error: 'not_found' }, 404);
@@ -293,8 +316,8 @@ async function reportRoute(request, env, cors) {
     return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '600' });
   }
   if (await edgeLimited(env.REPORT_LIMIT, `report:${ipOf(request)}`)) return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '60' });
-  const body = await request.text();
-  if (new TextEncoder().encode(body).length > MAX_REPORT_BYTES) return json(cors, { error: 'too_large' }, 413);
+  const body = await readBodyCapped(request, MAX_REPORT_BYTES);
+  if (body === null) return json(cors, { error: 'too_large' }, 413);
   let raw;
   try {
     raw = JSON.parse(body);
@@ -333,8 +356,8 @@ async function countRoute(request, env, cors) {
     return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '600' });
   }
   if (await edgeLimited(env.COUNT_LIMIT, `count:${ipOf(request)}`)) return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '60' });
-  const body = await request.text();
-  if (new TextEncoder().encode(body).length > MAX_COUNT_BYTES) return json(cors, { error: 'too_large' }, 413);
+  const body = await readBodyCapped(request, MAX_COUNT_BYTES);
+  if (body === null) return json(cors, { error: 'too_large' }, 413);
   let raw;
   try {
     raw = JSON.parse(body);

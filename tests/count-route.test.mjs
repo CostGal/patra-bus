@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { rateLimited, rateBlocked, rateMemoryKeys } from '../worker/src/index.js';
+import worker, { rateLimited, rateBlocked, rateMemoryKeys, readBodyCapped } from '../worker/src/index.js';
 
 const ALLOWED_ORIGIN = 'https://costgal.github.io,http://localhost:8080,https://patra-bus-dev.patra-bus.workers.dev,https://*-patra-bus-dev.patra-bus.workers.dev';
 const PROD = 'https://costgal.github.io';
@@ -88,6 +88,40 @@ test('count: a too large Content-Length is 413 before the rate limit, nothing co
   // the 413s used no rate-limit slots: a normal call from the same IP still counts
   assert.equal((await worker.fetch(post({ metric: 'open', city: 'patra' }, { ip }), env, ctx)).status, 204);
   assert.equal(sent.length, 1);
+});
+
+// TEL-415: a body sent in chunks, with no Content-Length, that never ends unless someone stops reading it.
+const endless = () => {
+  let pulled = 0, cancelled = false;
+  const stream = new ReadableStream({
+    pull(c) { pulled++; c.enqueue(new TextEncoder().encode('x'.repeat(100))); },
+    cancel() { cancelled = true; },
+  });
+  return { stream, state: () => ({ pulled, cancelled }) };
+};
+
+test('readBodyCapped: stops reading past the limit and cancels the stream (TEL-415)', async () => {
+  const { stream, state } = endless();
+  const req = new Request('https://w.example/x', { method: 'POST', body: stream, duplex: 'half' });
+  assert.equal(req.headers.get('Content-Length'), null);
+  assert.equal(await readBodyCapped(req, 200), null);
+  assert.ok(state().pulled <= 4, `read ${state().pulled} chunks`);
+  assert.equal(state().cancelled, true);
+  assert.equal(await readBodyCapped(new Request('https://w.example/x', { method: 'POST', body: 'αβγ' }), 200), 'αβγ');
+  assert.equal(await readBodyCapped(new Request('https://w.example/x', { method: 'POST', body: 'x'.repeat(200) }), 200), 'x'.repeat(200));
+  assert.equal(await readBodyCapped(new Request('https://w.example/x', { method: 'POST', body: 'x'.repeat(201) }), 200), null);
+});
+
+test('count: a chunked body with no Content-Length is cut at the limit, 413, nothing counted (TEL-415)', async () => {
+  const { env, sent, ip } = setup();
+  const { stream, state } = endless();
+  const req = new Request('https://w.example/api/count', {
+    method: 'POST', body: stream, duplex: 'half',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, Origin: PROD },
+  });
+  assert.equal((await worker.fetch(req, env, ctx)).status, 413);
+  assert.equal(state().cancelled, true);
+  assert.equal(sent.length, 0);
 });
 
 // A fake Workers Rate Limiting binding (TEL-402): remembers the keys it saw, answers `success` or throws.
