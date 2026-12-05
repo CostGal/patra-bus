@@ -2,7 +2,7 @@ name = "patra-bus"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
 
-# Deployed with `wrangler deploy`. KV "patra-bus-token" holds only the scraped tokens (one key per city: token/{city}).
+# Deployed only by the GitHub Action "Worker deploy" (docs/CI-AND-DEPLOY.md), never from a computer. KV "patra-bus-token" holds only the scraped tokens (one key per city: token/{city}).
 # `wrangler dev --local` keeps using local KV storage, not this namespace.
 [[kv_namespaces]]
 binding = "KV"
@@ -37,6 +37,18 @@ new_sqlite_classes = ["Counters"]
 tag = "v4"
 deleted_classes = ["Reminder", "Routine"]
 
+# TEL-402: Workers Rate Limiting binding, per IP and per Cloudflare location, approximate. period is 10 or 60 only.
+# namespace_id is ours (unique in the account): production 4021/4022, staging 4023/4024, so the two never share counts.
+[[ratelimits]]
+name = "REPORT_LIMIT"
+namespace_id = "4021"
+simple = { limit = 3, period = 60 }
+
+[[ratelimits]]
+name = "COUNT_LIMIT"
+namespace_id = "4022"
+simple = { limit = 30, period = 60 }
+
 # --- Staging (TEL setup-safe-collab) -------------------------------------------------------------------------------
 # A separate worker "patra-bus-staging" with its own KV, Durable Objects and secrets: nothing here touches production
 # or its users. Deployed only by the GitHub Action "Worker deploy" (target: staging), from any branch.
@@ -54,6 +66,18 @@ binding = "KV"
 
 [env.staging.vars]
 ALLOWED_ORIGIN = "http://localhost:8080,https://patra-bus-dev.patra-bus.workers.dev,https://*-patra-bus-dev.patra-bus.workers.dev"
+
+# TEL-402: Workers Rate Limiting binding, per IP and per Cloudflare location, approximate. period is 10 or 60 only.
+# namespace_id is ours (unique in the account): production 4021/4022, staging 4023/4024, so the two never share counts.
+[[env.staging.ratelimits]]
+name = "REPORT_LIMIT"
+namespace_id = "4023"
+simple = { limit = 3, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "COUNT_LIMIT"
+namespace_id = "4024"
+simple = { limit = 30, period = 60 }
 
 [[env.staging.durable_objects.bindings]]
 name = "STATS"

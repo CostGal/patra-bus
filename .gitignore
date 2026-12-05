@@ -9,3 +9,4 @@ shots/
 
 # Claude Code: ρυθμίσεις ανά χρήστη (π.χ. άδειες για τον Notion connector του tel-sprint)
 .claude/settings.local.json
+.health/

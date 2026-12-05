@@ -217,6 +217,19 @@ html.glass .stop-menu-list { background: color-mix(in srgb, var(--card) 76%, tra
 .in-done { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-md); font-weight: 600; }
 .in-note { margin-top: var(--space-2); }
 .in-go .icon { width: 20px; height: 20px; }
+/* TEL-433: Safari's ☰ is in the browser's bar, just under the page, about a quarter in from the left. The tag sits at the
+   page's bottom edge over that spot; the arrow bobs (transform only, not tied to the sheet). Reduced motion: still. */
+.in-point { position: fixed; z-index: 30; left: max(12px, calc(28% - 22px)); bottom: calc(var(--safe-bottom, 0px) + 6px);
+  display: grid; justify-items: start; gap: 2px; pointer-events: none; }
+.in-point-tag { display: inline-flex; align-items: center; gap: var(--space-2); padding: 6px 12px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--border); color: var(--foreground); font-size: .875rem; font-weight: 600;
+  box-shadow: var(--shadow-sheet); transform: translateX(-12px); }
+.in-point-tag .icon { width: 18px; height: 18px; color: var(--primary); }
+.in-point-arrow { display: grid; place-items: center; width: 44px; color: var(--primary); animation: in-bob 1.4s ease-in-out infinite; }
+.in-point-arrow .icon { width: 28px; height: 28px; stroke-width: 2.6; }
+@keyframes in-bob { 0%, 100% { transform: translateY(0); opacity: .75; } 50% { transform: translateY(6px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .in-point-arrow { animation: none; } }
+.in-body.has-point { padding-bottom: 96px; }
 
 /* ---- the install card on home (TEL-409): glass (css/glass.css), just above the sheet, left of the map buttons ----
    z 19 under the sheet (20), like .fabs-bottom: app.js moves it with the sheet on every frame up to mid (no transition,

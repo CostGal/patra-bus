@@ -99,3 +99,20 @@ jobs:
           else
             npx wrangler deploy --config worker/wrangler.toml --env staging --var "APP_RELEASE:staging-$GITHUB_REF_NAME" --var "APP_BUILD:$build"
           fi
+      # TEL-434: one line in Slack #deploys (Telematica Bot) when a release reaches users, or fails to. Never fails the job;
+      # without the secret SLACK_DEPLOY_WEBHOOK it only prints. The hook is never printed.
+      - name: Tell Slack #deploys
+        if: always() && env.TARGET == 'production'
+        env:
+          SLACK_DEPLOY_WEBHOOK: ${{ secrets.SLACK_DEPLOY_WEBHOOK }}
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RELEASE_URL: ${{ github.event.release.html_url || '' }}
+        run: |
+          if [ "$JOB_STATUS" = success ]; then icon='✅'; word='ανέβηκε'; else icon='❌'; word='ΔΕΝ ανέβηκε'; fi
+          text="$icon Server $GITHUB_REF_NAME: $word · <$RUN_URL|run>${RELEASE_URL:+ · <$RELEASE_URL|release>}"
+          echo "$text"
+          if [ -z "$SLACK_DEPLOY_WEBHOOK" ]; then echo "(no SLACK_DEPLOY_WEBHOOK: not posted)"; exit 0; fi
+          jq -n --arg text "$text" '{text: $text}' \
+            | curl -sS -o /dev/null -w '%{http_code}\n' --max-time 15 -H 'Content-Type: application/json' --data @- "$SLACK_DEPLOY_WEBHOOK" \
+            || echo "::warning::Slack did not accept the message"

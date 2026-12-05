@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import worker from '../worker/src/index.js';
+import worker, { rateLimited, rateMemoryKeys } from '../worker/src/index.js';
 
 const ALLOWED_ORIGIN = 'https://costgal.github.io,http://localhost:8080,https://patra-bus-dev.patra-bus.workers.dev,https://*-patra-bus-dev.patra-bus.workers.dev';
 const PROD = 'https://costgal.github.io';
@@ -86,6 +86,48 @@ test('count: foreign origin 403, wrong content type 415, GET 404, too large 413'
   assert.equal(sent.length, 0);
 });
 
+test('count: a too large Content-Length is 413 before the rate limit, nothing counted (TEL-402)', async () => {
+  const { env, sent, ip } = setup();
+  const declared = (big) => {
+    const r = post({ metric: 'open', city: 'patra' }, { ip });
+    const h = new Headers(r.headers);
+    h.set('Content-Length', String(big));
+    return new Request(r.url, { method: 'POST', headers: h, body: JSON.stringify({ metric: 'open', city: 'patra' }) });
+  };
+  const probe = declared(1_000_000);
+  assert.equal(probe.headers.get('Content-Length'), '1000000'); // the runtime keeps the header, so the test means something
+  for (let i = 0; i < 25; i++) assert.equal((await worker.fetch(declared(1_000_000), env, ctx)).status, 413);
+  assert.equal(sent.length, 0);
+  // the 413s used no rate-limit slots: a normal call from the same IP still counts
+  assert.equal((await worker.fetch(post({ metric: 'open', city: 'patra' }, { ip }), env, ctx)).status, 204);
+  assert.equal(sent.length, 1);
+});
+
+// A fake Workers Rate Limiting binding (TEL-402): remembers the keys it saw, answers `success` or throws.
+const fakeLimit = (answer) => {
+  const keys = [];
+  return { keys, limit: async ({ key }) => { keys.push(key); if (answer === 'throw') throw new Error('down'); return { success: answer }; } };
+};
+
+test('count: the edge rate limit (COUNT_LIMIT) is keyed by route + IP; over it is 429 and not counted', async () => {
+  const { env, sent, ip } = setup();
+  env.COUNT_LIMIT = fakeLimit(false);
+  const res = await worker.fetch(post({ metric: 'open', city: 'patra' }, { ip }), env, ctx);
+  assert.equal(res.status, 429);
+  assert.equal(res.headers.get('Retry-After'), '60');
+  assert.deepEqual(env.COUNT_LIMIT.keys, [`count:${ip}`]);
+  assert.equal(sent.length, 0);
+});
+
+test('count: under the edge limit, or with the binding failing, the call is counted', async () => {
+  for (const answer of [true, 'throw']) {
+    const { env, sent, ip } = setup();
+    env.COUNT_LIMIT = fakeLimit(answer);
+    assert.equal((await worker.fetch(post({ metric: 'open', city: 'patra' }, { ip }), env, ctx)).status, 204, String(answer));
+    assert.equal(sent.length, 1);
+  }
+});
+
 test('count: previews and localhost answer 204 but are not counted', async () => {
   const { env, sent, ip } = setup();
   for (const origin of ['https://claude-tel-1-x-patra-bus-dev.patra-bus.workers.dev', 'http://localhost:8080']) {
@@ -105,4 +147,20 @@ test('count: more than 20 calls in 10 minutes from one IP get 429 and are not co
   for (let i = 0; i < 20; i++) await worker.fetch(post({ metric: 'open', city: 'patra' }, { ip }), env, ctx);
   assert.equal((await worker.fetch(post({ metric: 'open', city: 'patra' }, { ip }), env, ctx)).status, 429);
   assert.equal(sent.length, 20);
+});
+
+test('in-memory limiter: an IP with no request in the last 10 minutes is dropped at the next check (TEL-402, rule 4)', () => {
+  const T = 1_900_000_000_000; // far after the other tests' Date.now(), so their entries are swept too
+  const MIN = 60_000;
+  rateLimited('count:198.51.100.1', T);
+  rateLimited('count:198.51.100.2', T + 5 * MIN);
+  assert.ok(rateMemoryKeys().includes('count:198.51.100.1'));
+  rateLimited('count:198.51.100.3', T + 10 * MIN); // .1 is now 10 min old: gone; .2 is 5 min old: kept
+  assert.deepEqual(rateMemoryKeys().sort(), ['count:198.51.100.2', 'count:198.51.100.3']);
+  rateLimited('admin:198.51.100.4', T + 30 * MIN); // the sweep covers every bucket
+  assert.deepEqual(rateMemoryKeys(), ['admin:198.51.100.4']);
+  // limiting still works: 3 in the window, the 4th is refused, and an over-limit IP is kept while it is in the window
+  for (let i = 0; i < 3; i++) assert.equal(rateLimited('report:198.51.100.5', T + 31 * MIN, 3), false);
+  assert.equal(rateLimited('report:198.51.100.5', T + 32 * MIN, 3), true);
+  assert.ok(rateMemoryKeys().includes('report:198.51.100.5'));
 });

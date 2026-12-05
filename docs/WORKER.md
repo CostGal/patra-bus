@@ -32,7 +32,7 @@ Other behaviour:
 
 - `OPTIONS` answers `204` with the CORS headers (`GET, POST, DELETE, OPTIONS`, preflight cached 24 h).
 - Any other method on a read route, and any unknown path, gives `404 {error: 'not_found'}`.
-- An unknown city gives `404`. A failed upstream call gives `{error: 'upstream', status}` with the upstream status or `502`.
+- An unknown city gives `404`. A failed upstream call gives `{error: 'upstream', status}` with the upstream status or `502`. A failed stats Durable Object gives `503 {error: 'stats_unavailable'}` and is not cached. Any other error is our own bug: `500 {error: 'internal'}` (TEL-404). All of them carry `Cache-Control: no-store`.
 - `/stats` and `/api/admin/counts` send no CORS header on purpose, so no other site can read them.
 
 ## 3. Caching
@@ -81,8 +81,8 @@ Migrations in `worker/wrangler.toml`: `v1` adds `Reminder`, `v2` adds `Routine` 
 ## 6. CORS
 
 - `ALLOWED_ORIGIN` in `worker/wrangler.toml` is a comma-separated list. Production: `https://costgal.github.io`, `http://localhost:8080`, `https://patra-bus-dev.patra-bus.workers.dev`, `https://*-patra-bus-dev.patra-bus.workers.dev`. Staging has the same list without the first entry.
-- An entry is an exact origin, or one with a single `*` inside the first host label. `*` stands for one or more of `a-z`, `0-9`, `-`. That matches preview URLs of one project and nothing else. Any other use of `*` matches nothing. If the variable is missing, the default is `*`. Code: `worker/src/origin.js`.
-- An allowed origin is echoed back in `Access-Control-Allow-Origin`. An unknown origin gets the first exact entry of the list instead, so the browser blocks the answer.
+- An entry is an exact origin, or one with a single `*` inside the first host label. `*` stands for one or more of `a-z`, `0-9`, `-`. That matches preview URLs of one project and nothing else. Any other use of `*` matches nothing. If the variable is missing or empty, no origin is allowed (TEL-404; it used to mean `*`); `*` must be written out. Code: `worker/src/origin.js`.
+- An allowed origin is echoed back in `Access-Control-Allow-Origin`. An unknown origin, a missing one and `Origin: null` get no `Access-Control-Allow-Origin` at all, also on `OPTIONS`, so the browser blocks the answer (TEL-404). The worker never sends the word `null`: it would match `Origin: null` (sandboxed iframes, `file://`, `data:`).
 - This only stops browsers running other sites. A script or `curl` can still call GET routes. `POST /api/report` and `POST /api/count` also refuse a request whose `Origin` is not allowed (`403`). A request with no `Origin` passes.
 
 ## 7. Problem reports (`POST /api/report`)
@@ -94,7 +94,7 @@ Code: `reportRoute()` in `index.js` (line 268), `worker/src/report.js`. Checks r
 3. `Content-Type: application/json`, else `415`.
 4. `NOTION_TOKEN` and `NOTION_DB_ID` exist, else `503`.
 5. `Content-Length` and the real body size at most 8192 bytes, else `413`.
-6. At most 3 reports per IP per 10 minutes, else `429`. The count lives in memory of one isolate (a running copy of the worker), so it is not global.
+6. At most 3 reports per IP per 10 minutes, else `429`. The count lives in memory of one isolate (a running copy of the worker), so it is not global. Then at most 3 per IP per 60 s through the Rate Limiting binding `REPORT_LIMIT`, else `429` with `Retry-After: 60` (TEL-402, see below).
 7. Body is valid JSON, else `400`.
 8. Honeypot field `hp` non-empty: answers `200 {ok: true}` and sends nothing.
 9. `validateReport()` from `web/js/report.js` (category, message 10-2000 characters, optional email, whitelisted diagnostics), else `400` with the field name.
@@ -102,6 +102,15 @@ Code: `reportRoute()` in `index.js` (line 268), `worker/src/report.js`. Checks r
 11. One page is created in the Notion database (8 s timeout). A failure gives `502 forward_failed`, and the log has the status only.
 
 The page has the title `{Category}: {first line}`, with `[preview] ` in front when the origin matched the `*` pattern. It also has Category, Status `New`, Received, City and Email, the message text, and the diagnostics as a JSON block. The worker stores nothing itself, and the IP is never forwarded. Without the Notion secrets the endpoint answers `503` and the app says the form is unavailable.
+
+### Rate Limiting binding (TEL-402)
+
+- `[[ratelimits]]` in `worker/wrangler.toml`: `REPORT_LIMIT` (3 / 60 s) and `COUNT_LIMIT` (30 / 60 s). `namespace_id` production `4021`/`4022`, staging `4023`/`4024`, so the two never share counts. `period` can only be 10 or 60 s. Works on the Free plan (Kostas, 2026-11-30). A WAF rule would not apply to `workers.dev`.
+- Key: `report:<IP>` or `count:<IP>` (`CF-Connecting-IP`). Cloudflare keeps the count; we never store or log the IP (CLAUDE.md rule 4).
+- The in-memory limiter (`recent` in `index.js`, also used by `/api/admin/counts`) drops, at every check, each IP with no request in the last 10 minutes. An IP stays only while it has one, until the next check after that, or until the isolate stops (CLAUDE.md rule 4).
+- The count is approximate and separate per Cloudflare location, but shared by all isolates there. It adds to the in-memory limit and the daily cap, it does not replace them.
+- No binding (unit tests, `node`) or an error from `limit()`: the request passes and the log says only `ratelimit failed`.
+- The count limit allows CGNAT (many phones behind one mobile IP). TEL-397 adds `new_device`, `active_week`, `active_month` (up to 5 calls on a device's first open): look at 30 / 60 s again there.
 
 ## 8. Anonymous counters
 
@@ -117,10 +126,11 @@ The rule is CLAUDE.md rule 4. This is the mechanics (`worker/src/counters.js`, `
   - One Durable Object request per MISS: `recordCounts(env, city, {upstream: 1, live_arr, sched_arr})`, or `{upstream: 1, upstream_fail: 1}`, always through `ctx.waitUntil`, never on the response path. Zero amounts are left out. The object adds every amount in one transaction; an amount must be an integer 0…1000 (`MAX_ADD`), else the whole request is refused with `400`.
   - Cost on the free plan (limits shared by staging and production, reset 00:00 UTC; over a limit, further operations of that type fail): Durable Objects 100,000 requests/day, SQLite 100,000 rows written/day (Cloudflare docs source, `cloudflare/cloudflare-docs`, branch `production`, `src/content/partials/durable-objects/durable-objects-pricing.mdx`, read 2026-11-30). These counters add 1 request and 1–3 upserts per MISS (a new row of the day may also write its primary-key index; D1's pricing FAQ says writing an indexed column adds at least one row written). `upstream` itself is the number of MISSes, so the page shows what the counters cost. The delay stats (`recordStats`) already add 1 request per tracked route per MISS.
 - The app sends only `{metric, city}`. `open` goes at most once per device per Athens day, `install` once, on the first launch as an installed app. Nothing is sent with the Settings switch off, with Global Privacy Control, in `?demo`, or from any site other than `https://costgal.github.io`. Client code: `web/js/usage.js`.
-- `POST /api/count` checks: origin (`403`), JSON content type (`415`), 20 per IP per 10 minutes (`429`), body at most 200 bytes (`413`), valid metric and city (`400`). It answers `204`.
+- `POST /api/count` checks: origin (`403`), JSON content type (`415`), `Content-Length` at most 200 bytes (`413`, before the body is read), 20 per IP per 10 minutes in memory and 30 per IP per 60 s through `COUNT_LIMIT` (`429`), real body at most 200 bytes (`413`), valid metric and city (`400`). It answers `204`.
 - Requests from `*`-pattern preview origins and from `localhost` or `127.0.0.1` get the same `204` but are not counted. A request with no `Origin` header is counted.
 - A row is one number per (Athens day, metric, city), kept in the `Counters` object. An increment (1 from the app, an amount from the worker) is added inside the object, so it is safe against two requests at once. A counting error is logged and never breaks the request.
-- Reading: `GET /stats` serves a page with a password field. The page calls `GET /api/admin/counts` with the token in a header, never in a URL. The answer has today's date, totals for today, 7 days, 30 days and all time, and the last 30 days per day. A wrong token gives `401`; after 3 wrong tries in 10 minutes per IP it gives `429`; no `STATS_TOKEN` gives `503`.
+- Reading: `GET /stats` serves a page with a password field. The page calls `GET /api/admin/counts` with the token in a header, never in a URL. The answer has today's date, totals for today, 7 days, 30 days and all time, and the last 30 days per day. For the page it also has, worked out from the same rows (nothing new is counted): `days60` (the last 60 days, oldest first) and per metric and city `prev7` and `prev30` (the 7 / 30 days before the last 7 / 30) and `series` (one number per day of `days60`, 0 for a missing day). The page is `worker/src/stats-page.js` (TEL-392): on the tab «Usage», a card per metric with the period's total against the period before, coloured by what a rise means (`LABELS.up`: opens and installs up = green, feedback up = orange), then a bar chart per day of the chosen metric (stacked by city), the details of a picked day, and the raw tables closed at the bottom; a period switch (7 / 30 days) and a city switch (All / Patras / Corfu); `push` is hidden. Until the «Data quality» tab (TEL-396, PR B), the four data-quality metrics show there as grey cards under their code. A new tab is one entry in `TABS`. `/stats#demo` shows made-up numbers made in the page (`makeDemo`), with a DEMO badge and banner; it never calls `/api/admin/counts`, the token form is gone, and leaving the demo empties the page, so fake and real numbers never mix. Only the `/stats` page has `img-src data:` in its CSP, for its favicon (Kostas, 2026-11-30); `/api/admin/counts` and every other route keep their headers. A wrong token gives `401`; after 3 wrong tries in 10 minutes per IP it gives `429`; no `STATS_TOKEN` gives `503`.
+- The /stats page is English only (Kostas, 2026-11-27); CLAUDE.md rule 3 is for the app, not this private page.
 
 ## 9. Delay statistics (`Stats`)
 

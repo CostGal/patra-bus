@@ -77,8 +77,16 @@ const SHARE_STEPS = [
   [N_('Διάλεξε «Προσθήκη στην οθόνη Αφετηρίας»'), 'add-square'],
   [N_('Πάτα «Προσθήκη»'), null],
 ];
+// Safari on iOS 26: the address bar sits at the bottom and «Κοινοποίηση» is inside its ☰ menu (TEL-433).
+const SAFARI_STEPS = [
+  [N_('Πάτα το κουμπί ☰ στη μπάρα κάτω'), 'menu'],
+  [N_('Πάτα «Κοινοποίηση»'), 'share'],
+  [N_('Πάτα «Περισσότερα»'), 'chevron-down'],
+  [N_('Διάλεξε «Προσθήκη στην οθόνη Αφετηρίας»'), 'add-square'],
+  [N_('Πάτα «Προσθήκη»'), null],
+];
 const STEPS = {
-  'ios-safari': SHARE_STEPS,
+  'ios-safari': SAFARI_STEPS,
   'ios-other': SHARE_STEPS,
   'android-chrome': [[N_('Πάτα το μενού ⋮ πάνω δεξιά'), 'dots-v'], [N_('Διάλεξε «Εγκατάσταση εφαρμογής» ή «Προσθήκη στην αρχική οθόνη»'), 'install'], [N_('Πάτα «Εγκατάσταση»'), null]],
   'android-samsung': [[N_('Πάτα το μενού ☰ κάτω δεξιά'), 'menu'], [N_('Διάλεξε «Προσθήκη σελίδας σε» και μετά «Αρχική οθόνη»'), 'add-square'], [N_('Πάτα «Προσθήκη»'), null]],
@@ -86,9 +94,15 @@ const STEPS = {
   'android-other': [[N_('Άνοιξε το μενού του browser'), 'dots-v'], [N_('Διάλεξε «Προσθήκη στην αρχική οθόνη»'), 'add-square']],
 };
 const NOTES = {
-  'ios-safari': N_('Στο iPhone η «Κοινοποίηση» είναι κάτω, ή μέσα στο μενού «⋯». Αν δεν βλέπεις την «Προσθήκη», σύρε τη λίστα προς τα πάνω.'),
+  'ios-safari': N_('Σε παλιότερο iPhone η «Κοινοποίηση» είναι κατευθείαν στη μπάρα. Αν δεν βλέπεις την «Προσθήκη στην οθόνη Αφετηρίας», σύρε τη λίστα προς τα πάνω.'),
   'ios-other': N_('Η «Κοινοποίηση» είναι συνήθως δίπλα στη διεύθυνση. Αν δεν τη βρίσκεις, άνοιξε τη σελίδα στο Safari.'),
 };
+
+// Safari only: a small glass tag at the bottom left, with an arrow that gently points down to Safari's ☰ button
+// (it sits just under the page, in the browser's own bar). Reduced motion: the arrow stays still. Styles: in-point.
+const menuPointer = () => h('div', { class: 'in-point', 'aria-hidden': 'true' },
+  h('span', { class: 'in-point-tag' }, icon('menu'), h('span', {}, t('Το κουμπί είναι εδώ κάτω'))),
+  h('span', { class: 'in-point-arrow' }, icon('chevron-down')));
 
 function stepList(steps) {
   return h('ol', { class: 'in-steps' }, steps.map(([text, ico], i) => h('li', { class: 'in-step' },
@@ -103,6 +117,7 @@ export function mountInstall(container, ctx) {
   const lead = (text) => h('p', { class: 'set-p in-lead' }, text);
   const done = (text) => h('p', { class: 'in-done' }, h('span', { class: 'in-glyph is-ok', 'aria-hidden': 'true' }, icon('check')), h('span', {}, text));
 
+  let pointer = null;
   async function runPrompt(btn) {
     btn.disabled = true;
     await promptInstall(); // repaints: accepted = done; dismissed = the manual steps
@@ -128,10 +143,14 @@ export function mountInstall(container, ctx) {
       kids = [why, stepList(STEPS[kind]), NOTES[kind] ? h('p', { class: 'ex-sub in-note' }, t(NOTES[kind])) : null];
     }
     body.replaceChildren(...kids.filter(Boolean));
+    // The pointer lives on <body>: the sheet has a transform, so position: fixed inside it would follow the sheet.
+    if (kind === 'ios-safari' && !pointer) document.body.append(pointer = menuPointer());
+    else if (kind !== 'ios-safari' && pointer) { pointer.remove(); pointer = null; }
+    body.classList.toggle('has-point', !!pointer);
   }
 
   listeners.add(paint);
   paint();
   container.replaceChildren(h('div', { class: 'ex-view in sheet-inset' }, head.el, body));
-  return { destroy() { listeners.delete(paint); head.destroy(); } };
+  return { destroy() { listeners.delete(paint); pointer?.remove(); pointer = null; head.destroy(); } };
 }
