@@ -280,6 +280,10 @@ My words:
 Where it shows up in Telematica: the CI runs it, and the SessionStart hook (`scripts/session-start.mjs`) runs it when a session starts without `node_modules`.
 My words:
 
+**Or-opt** (moving one stop): a repair for an ordered list: take one item out and put it where the total path is shortest, like noticing one letter in the wrong pile and moving just that one.
+Where it shows up in Telematica: `scripts/build-routes.mjs` (`repairOrder`, TEL-439) moves a stop the OSRM trip put in the wrong place, but only if the road gets shorter too; `tests/route-detour.test.mjs` lists the routes that still have one.
+My words:
+
 **OSRM**: a free service that works out walking or driving routes, like asking a local for directions.
 Where it shows up in Telematica: walking time to a stop (`web/js/walk.js`), via the FOSSGIS server.
 My words:

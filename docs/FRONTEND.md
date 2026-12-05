@@ -78,6 +78,8 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
 - `routes.json` has `version`, `generatedAt` and `routes`. Each route has `code`, `lineCode`, `direction`, `stops` (ordered
   codes), `legSec` (seconds per leg) and `confidence` (0 to 1). **The stop order is inferred**, not official. In Patras 10 of 80 routes
   have `confidence < 0.5`; in Corfu 0 of 55 (counted in the files). `data.js:15-30` drops unknown stops and rebuilds a bad `legSec`.
+  A stop the OSRM trip puts in the wrong place is moved back when the road agrees (`repairOrder`, TEL-439); the
+  routes that still have one are listed in `tests/route-detour.test.mjs`.
 - `shapes.json` (drawn line geometry) is loaded on demand by `loadShapes()`; a city without it just has no drawn lines.
 - `web/fixtures/live-1011.json` is one real upstream answer, used by `?demo` as a fallback.
 - Codes are strings and keep leading zeros (Corfu route `093` is not `93`). Never turn a code into a number. Stop codes repeat

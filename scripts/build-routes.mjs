@@ -8,6 +8,10 @@
 //                           right of the travel direction, so a route whose stops are mostly on its left is reversed
 //                           (re-trip with swapped ends);
 //   5. legs + geometry    = one OSRM *route* call over the ordered stops.
+//   6. repair (TEL-439)   = the trip can put one stop in the wrong place, and the road then goes to it and back. A stop
+//                           that saves >= REORDER_GAIN_M of straight line in another place is moved there; the new order
+//                           is kept only if one more OSRM *route* call says the road is shorter too (a one-way street
+//                           can make the long way the right one) and the side test is not worse.
 // No citybus call happens here. OSRM = public FOSSGIS server (fallback: router.project-osrm.org), >= 1.1 s between
 // requests, responses cached in scripts/.cache/osrm/ (needs a `scripts/.cache/` line in .gitignore).
 //
@@ -37,6 +41,9 @@ export const K = {
   DP_TOL_M: 8,       // Douglas-Peucker tolerance for shapes
   JUMP_M: 1500,      // consecutive stops further apart than this are flagged
   SIDE_MIN_OFF_M: 2, // stops closer than this to the road centre line say nothing about the side
+  REORDER_GAIN_M: 250,      // a stop that saves this much straight line elsewhere in the order is out of order (TEL-439)
+  REORDER_ROAD_GAIN_M: 200, // ...and the road over the repaired order must be at least this much shorter
+  REORDER_MAX: 3,           // at most this many stops moved per route; more means the order is wrong as a whole
   CENTER: city().center, // the "ΚΕΝΤΡΟ" of the route names
   UA: 'patra-bus/2 (github.com/CostGal/patra-bus)',
   MIN_GAP_MS: 1100,
@@ -207,6 +214,42 @@ export function bestOpenPath(pts, { first = -1, last = -1 } = {}) {
 }
 // Pure helper used by the fixed-end offline fallback and the tests.
 export const nnTwoOpt = (pts, first, last) => bestOpenPath(pts, { first, last });
+
+// TEL-439: moves single stops of a finished order (indices into pts) while one move saves >= gainM of straight line,
+// best move first, at most `max` moves. The first and last stop stay where they are (the route's ends). On a road both
+// sides of which the route uses (a loop, an out-and-back) a stop sits between its neighbours, so nothing moves there.
+// -> { order, moves: [{ stop (index into pts), from, to (positions), gain (m) }] }
+export function repairOrder(pts, order, { gainM = K.REORDER_GAIN_M, max = K.REORDER_MAX } = {}) {
+  const o = order.slice();
+  const moves = [];
+  const d = (a, b) => haversine(pts[a], pts[b]);
+  while (moves.length < max && o.length > 3) {
+    let best = null;
+    for (let i = 1; i < o.length - 1; i++) {
+      const s = o[i];
+      const saved = d(o[i - 1], s) + d(s, o[i + 1]) - d(o[i - 1], o[i + 1]);
+      if (saved < gainM) continue;
+      const rest = o.filter((_, k) => k !== i);
+      for (let j = 0; j < rest.length - 1; j++) {
+        if (j === i - 1) continue; // its own place
+        const gain = saved - (d(rest[j], s) + d(s, rest[j + 1]) - d(rest[j], rest[j + 1]));
+        if (gain >= gainM && (!best || gain > best.gain + 1e-6)) best = { i, j, gain };
+      }
+    }
+    if (!best) break;
+    const s = o[best.i];
+    o.splice(best.i, 1);
+    o.splice(best.j + 1, 0, s);
+    moves.push({ stop: s, from: best.i, to: best.j + 1, gain: Math.round(best.gain) });
+  }
+  return { order: o, moves };
+}
+
+// TEL-439: keep a repaired order only when the road agrees. `a` / `b`: OSRM route results (distance in metres) over the
+// old / repaired order; sideA / sideB: sideTest on each. A one-way street can make the straight-line repair longer by road.
+export function acceptReorder(a, b, sideA, sideB, minGain = K.REORDER_ROAD_GAIN_M) {
+  return a.distance - b.distance >= minGain && sideB.right - sideB.left >= sideA.right - sideA.left;
+}
 
 // ---------------------------------------------------------------- names: tokens, locations, orientation evidence
 const LAT2GR = { a: 'α', b: 'β', e: 'ε', h: 'η', i: 'ι', k: 'κ', m: 'μ', n: 'ν', o: 'ο', p: 'ρ', t: 'τ', x: 'χ', y: 'υ', z: 'ζ' };
@@ -473,7 +516,20 @@ export async function processRoute(rt, pts, ctx) {
     // 5. legs + geometry over the final order
     let legCar, geometry, dist;
     try {
-      const rr = await osrm.route(order.map((i) => pts[i]));
+      let rr = await osrm.route(order.map((i) => pts[i]));
+      // 6. one stop in the wrong place: try it where it fits, keep that only if the road agrees (TEL-439)
+      const fix = repairOrder(pts, order);
+      if (fix.moves.length) {
+        const codes = fix.moves.map((m) => pts[m.stop].code).join(',');
+        const sideOf = (x, ord) => sideTest(x.geometry, x.legs.map((l) => l.distance), x.waypoints.map((w) => w.location), ord.map((i) => pts[i]));
+        let alt = null;
+        try { alt = await osrm.route(fix.order.map((i) => pts[i])); } catch (e) { log(`  repair route call failed (${e.message}); order kept`); }
+        if (alt && acceptReorder(rr, alt, sideOf(rr, order), sideOf(alt, fix.order))) {
+          diag.reordered = fix.moves.map((m) => ({ code: pts[m.stop].code, from: m.from, to: m.to, gain: m.gain }));
+          diag.flags.push(`reordered ${codes} (road -${Math.round(rr.distance - alt.distance)} m)`);
+          order = fix.order; rr = alt;
+        } else diag.flags.push(`out-of-order kept ${codes}`);
+      }
       legCar = rr.legs.map((x) => x.duration); geometry = rr.geometry; dist = rr.distance;
       diag.snapMax = Math.round(Math.max(...rr.waypoints.map((w) => w.distance)));
     } catch (e) {
@@ -552,6 +608,17 @@ export function consistency(routes, stopByCode, near = 120) {
   return res;
 }
 
+// Consistency of `results` against each other and, read only, against `siblings`: the routes of routes.json that this
+// run does not rebuild (an --only run, TEL-439), so a partial rebuild scores like a full one. Siblings with the code of
+// a result are ignored (the result replaces them) and their unknown stop codes are dropped.
+export function consistencyFor(results, siblings, stopByCode) {
+  const own = new Set(results.map((r) => r.code));
+  const others = (siblings || [])
+    .filter((r) => !own.has(String(r.code)))
+    .map((r) => ({ code: String(r.code), name: r.name || '', stops: (r.stops || []).map(String).filter((c) => stopByCode.has(c)) }));
+  return consistency([...results, ...others], stopByCode);
+}
+
 // ---------------------------------------------------------------- main
 export async function loadInputs() {
   const rawStops = JSON.parse(await readFile(new URL('stops.json', DATA), 'utf8'));
@@ -606,7 +673,12 @@ export async function main(argv = process.argv.slice(2)) {
     results.push(await processRoute(rt, pts, { index, osrm, log }));
   }
 
-  const cons = consistency(results, stopByCode);
+  // --only: the routes not rebuilt are siblings for the consistency score (read only); without routes.json, none
+  let siblings = [];
+  if (opt.only.length) {
+    try { siblings = Object.values(JSON.parse(await readFile(new URL('routes.json', DATA), 'utf8')).routes || {}); } catch { /* none */ }
+  }
+  const cons = consistencyFor(results, siblings, stopByCode);
   for (const r of results) {
     const c = cons.get(r.code);
     r.diag.consistency = c.value == null ? null : +c.value.toFixed(2);
