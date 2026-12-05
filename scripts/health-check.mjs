@@ -2,8 +2,9 @@
 // Checks the live app and worker from outside, like a user would, and posts to Slack (#alerts) only when a check
 // changes: one message when it breaks (after 2 failed runs in a row, so a deploy in progress does not alert), one when
 // it is fixed. What each check means and what to do: docs/CI-AND-DEPLOY.md, «Health check».
-// Calls: the site, the worker (/health, /version, one live stop through the worker, so citybus.gr is called at most
-// once per run and only on a worker cache miss), Google Safe Browsing (only with SAFE_BROWSING_KEY), TLS of both hosts.
+// Calls: the site, the worker at its custom domain (/health, /version, one live stop through the worker, so citybus.gr
+// is called at most once per run and only on a worker cache miss), the old workers.dev address (/health only, still
+// used by older app versions), Google Safe Browsing (only with SAFE_BROWSING_KEY), TLS of all hosts.
 // Env: SLACK_ALERTS_WEBHOOK (optional: without it, it only prints), SAFE_BROWSING_KEY (optional), STATE_FILE.
 // Usage: node scripts/health-check.mjs [--dry | --test]   (--dry: print, never post; --test: one test message per webhook)
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -12,7 +13,9 @@ import { connect } from 'node:tls';
 import { pathToFileURL } from 'node:url';
 
 export const SITE = 'https://costgal.github.io/patra-bus/';
-export const WORKER = 'https://patra-bus.patra-bus.workers.dev';
+// TEL-435: the app calls the custom domain since v0.9.5; workers.dev stays on for older installed versions.
+export const WORKER = 'https://api.projectcodehq.com';
+export const OLD_WORKER = 'https://patra-bus.patra-bus.workers.dev';
 const ORIGIN = 'https://costgal.github.io'; // the worker answers the app's own origin (ALLOWED_ORIGIN)
 const TEST_STOP = '1011'; // the smoke-test stop (CLAUDE.md)
 export const FAILS_TO_ALERT = 2;
@@ -26,11 +29,28 @@ export async function checkSite() {
   return r.ok ? { ok: true } : { ok: false, why: `η σελίδα απαντά ${r.status}` };
 }
 
-export async function checkWorker() {
-  const r = await get(`${WORKER}/health`);
-  if (!r.ok) return { ok: false, why: `/health απαντά ${r.status}` };
+async function workerHealth(base) {
+  const host = new URL(base).host;
+  const r = await get(`${base}/health`);
+  if (!r.ok) return `${host}/health απαντά ${r.status}`;
   const b = await r.json().catch(() => null);
-  return b?.ok === true ? { ok: true } : { ok: false, why: '/health δεν λέει ok' };
+  return b?.ok === true ? null : `${host}/health δεν λέει ok`;
+}
+
+export async function checkWorker() {
+  const errs = (await Promise.all([WORKER, OLD_WORKER].map(workerHealth))).filter(Boolean);
+  return errs.length ? { ok: false, why: errs.join(', ') } : { ok: true };
+}
+
+// CLAUDE.md rule 4 (no beacons): Cloudflare's Network Error Logging, a zone setting, adds NEL / Report-To headers that
+// make the browser send network-error reports to Cloudflare. Kostas turned it off for projectcodehq.com (2026-12-06);
+// this check says so if it comes back. Pure on a Headers-like object, so the unit test covers it.
+export const beaconHeaders = (headers) => ['nel', 'report-to'].filter((h) => headers.get(h) != null);
+
+export async function checkNoBeacon() {
+  const r = await get(`${WORKER}/health`);
+  const found = beaconHeaders(r.headers);
+  return found.length ? { ok: false, why: `το ${new URL(WORKER).host} στέλνει ${found.join(' + ')} (Cloudflare → Network → Network Error Logging: Off)` } : { ok: true };
 }
 
 // The deployed i18n.js is stamped at deploy (scripts/stamp-cache.mjs); the worker gets the same values as vars.
@@ -93,7 +113,7 @@ const certDays = (host) => new Promise((resolve, reject) => {
 
 export async function checkCerts() {
   const out = [];
-  for (const host of [new URL(SITE).host, new URL(WORKER).host]) {
+  for (const host of [new URL(SITE).host, new URL(WORKER).host, new URL(OLD_WORKER).host]) {
     const d = await certDays(host);
     if (!(d >= CERT_MIN_DAYS)) out.push(`${host}: λήγει σε ${Math.floor(d)} μέρες`);
   }
@@ -103,6 +123,7 @@ export async function checkCerts() {
 export const CHECKS = {
   site: ['Το site', checkSite],
   worker: ['Ο worker', checkWorker],
+  nobeacon: ['Χωρίς NEL / Report-To (κανόνας 4)', checkNoBeacon],
   versions: ['Ίδια έκδοση site και worker', checkVersions],
   citybus: ['Δεδομένα citybus μέσω worker', checkCitybus],
   google: ['Google Safe Browsing', checkSafeBrowsing],
