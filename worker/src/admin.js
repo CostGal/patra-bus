@@ -83,16 +83,19 @@ const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), { status, headers: { ...PRIVATE_HEADERS, 'Content-Type': 'application/json; charset=utf-8', ...extra } });
 
 // -> Response for /stats and /api/admin/counts, or null for any other path.
-// `limited()` is called only after a wrong token and says whether this caller has had too many (index.js rate limiter).
-export async function adminRoute(request, env, { limited = () => false, now = Date.now() } = {}) {
+// TEL-403 (index.js rate limiter): `blocked()` says, recording nothing, whether this caller already has too many wrong
+// tokens; it is asked before the token is compared, so a blocked caller gets 429 without a comparison, even with the right
+// token. `failed()` records one wrong token. A right token and a 429 record nothing, so loading the page often is fine.
+export async function adminRoute(request, env, { blocked = () => false, failed = () => {}, now = Date.now() } = {}) {
   const { pathname } = new URL(request.url);
   if (pathname !== '/stats' && pathname !== '/api/admin/counts') return null;
   if (request.method !== 'GET') return json({ error: 'not_found' }, 404);
   if (pathname === '/stats') return new Response(STATS_HTML, { headers: PAGE_HEADERS });
 
   if (!env.STATS_TOKEN || !env.COUNTERS) return json({ error: 'stats_unavailable' }, 503);
+  if (blocked()) return json({ error: 'rate_limited' }, 429, { 'Retry-After': '600' });
   if (!(await tokenMatches(bearer(request), env.STATS_TOKEN))) {
-    if (limited()) return json({ error: 'rate_limited' }, 429, { 'Retry-After': '600' });
+    failed();
     return json({ error: 'unauthorized' }, 401, { 'WWW-Authenticate': 'Bearer' });
   }
   return json(summarizeCounts(await readCounts(env), now));
