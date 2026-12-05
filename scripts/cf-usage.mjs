@@ -24,7 +24,7 @@ export const METRICS = [
   { id: 'kv_list', label: 'KV λίστες', limit: 1_000, dataset: 'kvOperationsAdaptiveGroups', fields: 'sum { requests } dimensions { date actionType }', value: (r) => (r.dimensions.actionType === 'list' ? r.sum.requests : 0) },
   { id: 'do_req', label: 'Αιτήματα Durable Objects', limit: 100_000, dataset: 'durableObjectsInvocationsAdaptiveGroups', fields: 'sum { requests } dimensions { date scriptName }', value: (r) => r.sum.requests },
   // activeTime is in microseconds; Cloudflare bills 128 MB per active object, so GB-s = seconds × 0.125.
-  { id: 'do_gbs', label: 'Durable Objects διάρκεια (GB-s)', limit: 13_000, dataset: 'durableObjectsPeriodicGroups', fields: 'sum { activeTime } dimensions { date scriptName }', value: (r) => (r.sum.activeTime / 1e6) * 0.125 },
+  { id: 'do_gbs', label: 'Durable Objects διάρκεια (GB-s)', limit: 13_000, dataset: 'durableObjectsPeriodicGroups', fields: 'sum { activeTime } dimensions { date }', value: (r) => (r.sum.activeTime / 1e6) * 0.125 },
 ];
 
 const iso = (d) => d.toISOString().slice(0, 10);
