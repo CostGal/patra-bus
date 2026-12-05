@@ -237,7 +237,14 @@ const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX = 12;
 const REPORT_RATE_MAX = 3; // problem reports are rare and each one lands in a human's inbox
 const recent = new Map(); // bucket:ip -> timestamps (memory only, never forwarded anywhere)
-function rateLimited(ip, now, max = RATE_MAX) {
+// TEL-402 (CLAUDE.md rule 4): every check first drops the IPs with no request in the last 10 minutes, so an IP stays in
+// memory only while it has one, until the next check after that, or until this isolate stops. Timestamps are pushed in
+// order, so the last one is the newest.
+function sweep(now) {
+  for (const [k, list] of recent) if (!list.length || now - list[list.length - 1] >= RATE_WINDOW_MS) recent.delete(k);
+}
+export function rateLimited(ip, now, max = RATE_MAX) {
+  sweep(now);
   const list = (recent.get(ip) || []).filter((t) => now - t < RATE_WINDOW_MS);
   if (list.length >= max) { recent.set(ip, list); return true; }
   list.push(now);
@@ -245,6 +252,21 @@ function rateLimited(ip, now, max = RATE_MAX) {
   if (recent.size > 5000) recent.delete(recent.keys().next().value);
   return false;
 }
+// TEL-402: Cloudflare's Rate Limiting binding (wrangler.toml [[ratelimits]]): approximate, per Cloudflare location, but
+// shared by every isolate there, unlike `recent` above. Key = route + IP, never stored or logged by us. No binding (tests,
+// local) or an error -> the request passes: the in-memory limit and the daily cap still apply.
+async function edgeLimited(binding, key) {
+  if (!binding) return false;
+  try {
+    return !(await binding.limit({ key })).success;
+  } catch {
+    console.error('ratelimit failed');
+    return false;
+  }
+}
+export const rateMemoryKeys = () => [...recent.keys()]; // for tests: what the in-memory limiter holds right now
+const ipOf = (request) => request.headers.get('CF-Connecting-IP') || 'local';
+
 // A browser on another site can fire a POST at us (CORS only stops it reading the answer): refuse its Origin outright.
 // Requests without an Origin (curl, the app's own native webview) pass; the rate limit and daily cap cover those.
 function originAllowed(env, request) {
@@ -264,6 +286,7 @@ async function reportRoute(request, env, cors) {
   if (rateLimited(`report:${request.headers.get('CF-Connecting-IP') || 'local'}`, now, REPORT_RATE_MAX)) {
     return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '600' });
   }
+  if (await edgeLimited(env.REPORT_LIMIT, `report:${ipOf(request)}`)) return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '60' });
   const body = await request.text();
   if (new TextEncoder().encode(body).length > MAX_REPORT_BYTES) return json(cors, { error: 'too_large' }, 413);
   let raw;
@@ -298,9 +321,12 @@ async function countRoute(request, env, cors) {
   if (request.method !== 'POST') return json(cors, { error: 'not_found' }, 404);
   if (!originAllowed(env, request)) return json(cors, { error: 'forbidden' }, 403);
   if (!/^application\/json\b/i.test(request.headers.get('Content-Type') || '')) return json(cors, { error: 'bad_request', field: 'content-type' }, 415);
+  // TEL-402: a declared size too big is refused before the rate limit and before the body is read, like /api/report.
+  if (Number(request.headers.get('Content-Length')) > MAX_COUNT_BYTES) return json(cors, { error: 'too_large' }, 413);
   if (rateLimited(`count:${request.headers.get('CF-Connecting-IP') || 'local'}`, Date.now(), COUNT_RATE_MAX)) {
     return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '600' });
   }
+  if (await edgeLimited(env.COUNT_LIMIT, `count:${ipOf(request)}`)) return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '60' });
   const body = await request.text();
   if (new TextEncoder().encode(body).length > MAX_COUNT_BYTES) return json(cors, { error: 'too_large' }, 413);
   let raw;
