@@ -22,12 +22,16 @@ import { CITIES } from '../../web/js/cities.js';
 export const LABELS = {
   metric: {
     feedback: 'Feedback', open: 'Opens', install: 'Installs', push: 'Push',
+    new_device: 'New devices', active_week: 'Active this week', active_month: 'Active this month',
     live_share: 'Live share', upstream: 'Citybus calls', upstream_fail: 'Failed calls', live_arr: 'Live arrivals', sched_arr: 'Scheduled arrivals',
     fail_rate: 'Failure rate',
   },
   meaning: {
     open: 'Devices that opened the app, once a day each; a device used every day counts 7 times.',
     install: 'First launch as an installed app, once per device.',
+    new_device: 'Devices that opened the app for the first time ever, once per device.',
+    active_week: 'Devices counted on their first open of each week (Monday to Sunday): a week of days adds up to that week\'s active devices.',
+    active_month: 'Devices counted on their first open of each calendar month: a month of days adds up to that month\'s active devices.',
     feedback: 'Problem reports sent from the form. Up is a warning.',
     live_share: 'Of the arrivals the worker sent, the share with a real bus on the map. The rest were timetable only.',
     upstream: 'Real calls to citybus.gr for live arrivals (cache misses). Answers from the cache are not counted.',
@@ -35,8 +39,8 @@ export const LABELS = {
     live_arr: 'Arrivals sent as live. It counts answers, not buses: the same bus counts again in every fresh answer.',
     sched_arr: 'Arrivals sent from the timetable only, with no bus on the map.',
   },
-  up: { open: 'good', install: 'good', feedback: 'warn', live_share: 'good', upstream: 'neutral', upstream_fail: 'warn', live_arr: 'neutral', sched_arr: 'neutral', fail_rate: 'warn' },
-  order: ['open', 'install', 'feedback'],
+  up: { open: 'good', install: 'good', new_device: 'good', active_week: 'good', active_month: 'good', feedback: 'warn', live_share: 'good', upstream: 'neutral', upstream_fail: 'warn', live_arr: 'neutral', sched_arr: 'neutral', fail_rate: 'warn' },
+  order: ['open', 'active_week', 'active_month', 'new_device', 'install', 'feedback'],
   hidden: ['push'],
   groups: { quality: ['live_share', 'upstream', 'upstream_fail', 'live_arr', 'sched_arr'] },
   ratio: {
@@ -65,8 +69,14 @@ export function makeDemo(today, labels) {
   const series = {
     open: { [patra]: gen(48, 22, 1, 9), [corfu]: gen(6, 7, 1, 1) },
     install: { [patra]: gen(0.6, 2.4, 0.5, 0), [corfu]: gen(0.2, 1, 0.2, 0) },
+    new_device: { [patra]: gen(1, 4, 0.8, 2), [corfu]: gen(0.3, 1.5, 0.4, 0) },
     feedback: { [patra]: gen(0.4, 1.2, 0.25, 0.8), [corfu]: gen(0.2, 0.8, 0.1, 0), '': gen(0, 1, 0.05, 0) },
   };
+  // TEL-397: first open of the week / month peaks on Monday / the 1st and fades through the period.
+  const sinceStart = (day, kind) => (kind === 'week' ? (new Date(day + 'T00:00:00Z').getUTCDay() + 6) % 7 : Number(day.slice(8, 10)) - 1);
+  const active = (base, kind) => days60.map((day) => Math.round(base * (0.5 + 0.3 * rnd()) / (1 + sinceStart(day, kind))));
+  series.active_week = { [patra]: active(70, 'week'), [corfu]: active(9, 'week') };
+  series.active_month = { [patra]: active(110, 'month'), [corfu]: active(14, 'month') };
   series.feedback[patra].splice(53, 7, 1, 0, 2, 0, 1, 1, 0); // a busier week for reports, so the warning colour shows
   // Data quality (TEL-396): calls, failures (about 1-2 %, one bad day for citybus) and live / scheduled arrivals.
   const OUTAGE = 56;

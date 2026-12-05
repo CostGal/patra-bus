@@ -4,7 +4,7 @@
 // One Durable Object (SQLite) named `global` keeps the table; increments are atomic there, unlike a KV read-modify-write.
 import { isCity } from '../../web/js/cities.js';
 
-export const METRICS = ['feedback', 'open', 'install', 'push'];
+export const METRICS = ['feedback', 'open', 'install', 'push', 'new_device', 'active_week', 'active_month'];
 
 const DAY_FORMAT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Athens', year: 'numeric', month: '2-digit', day: '2-digit' });
 
