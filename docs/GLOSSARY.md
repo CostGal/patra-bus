@@ -139,6 +139,10 @@ My words:
 Where it shows up in Telematica: `tests/ui-protocol-exceptions.mjs` (TEL-269): what breaks the UI protocol today, per view and rule; empty = UI protocol v1.
 My words:
 
+**Failure rate**: of all the calls the worker made to citybus.gr, the share that failed (an error, an empty or broken answer, no token, or no answer in 8 s), like the share of phone calls that did not go through.
+Where it shows up in Telematica: next to «Failed calls» on the «Data quality» tab of `/stats`, and its chart per day: `upstream_fail / upstream` (TEL-396).
+My words:
+
 **Fallback**: a second way to do something when the first way doesn't work, like taking the stairs when the lift is broken.
 Where it shows up in Telematica: the same-bus check tries `vehicleCode` first, then same line + arrival within 60 s (`web/js/arrivals.js`).
 My words:
@@ -246,6 +250,10 @@ My words:
 
 **License**: a text that tells everyone what they may do with your code, like a sign in a park ("you may walk", "no picking flowers"). Permissive licenses (MIT, Apache-2.0) allow almost anything; copyleft ones (GPL) require sharing back; with no license, nobody has permission.
 Where it shows up in Telematica: the repo has none; MapLibre, OpenFreeMap and the other third-party parts keep their own licenses and credits.
+My words:
+
+**Live share**: of all the arrivals the worker sent to the app, the share with a real bus on the map (live); the rest came from the timetable only (scheduled). Like the share of trains on a station board that show their real position, not just the timetable.
+Where it shows up in Telematica: the first card of the «Data quality» tab on `/stats`: `live_arr / (live_arr + sched_arr)`, worked out in the page; 0 / 0 shows «—» (TEL-396).
 My words:
 
 **localStorage**: a small notebook the browser keeps on your device for a website, like a sticky note only you can read.
