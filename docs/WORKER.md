@@ -9,6 +9,19 @@ This doc covers the Cloudflare Worker `patra-bus` in `worker/`: a proxy and cach
 - It imports three files from `web/js/`, so app and worker use the same logic: `arrivals.js` (live vs scheduled), `cities.js` (city table), `report.js` (report validation).
 - A change to those files also redeploys the worker. The list of watched paths is in `.github/workflows/worker-deploy.yml` (see `docs/CI-AND-DEPLOY.md`).
 
+### Addresses (TEL-435)
+
+| Worker | Custom domain | workers.dev (kept) |
+|---|---|---|
+| production `patra-bus` | `https://api.projectcodehq.com` | `https://patra-bus.patra-bus.workers.dev` |
+| staging `patra-bus-staging` | `https://staging-api.projectcodehq.com` | `https://patra-bus-staging.patra-bus.workers.dev` |
+
+- Why a custom domain: the Cache API (`caches.default`, section 3) does nothing on `*.workers.dev`, so every request there is a `MISS` and goes to citybus.gr. On a custom domain it works. The domain `projectcodehq.com` is in the same Cloudflare account as the worker (Kostas, 2026-12-05).
+- Set in `worker/wrangler.toml` as `routes = [{ pattern = "…", custom_domain = true }]`, at the top level and again in `[env.staging]`. Cloudflare makes the DNS record and the certificate on deploy. Wrangler (4.149, `wrangler-dist/cli.js`): when `routes` exist, `workers_dev` defaults to off, so `workers_dev = true` is written out in both; and an environment without its own `routes` inherits the top-level ones, which would move the production domain to staging.
+- `workers.dev` stays on for app versions that still call it. The app moves to the new address through `API_BASE` in `web/js/api.js` (Kostas's area), after staging works.
+- Production gets its domain at the next Release, with Kostas's approval. The deploy token needs rights on the zone `projectcodehq.com`.
+- `ALLOWED_ORIGIN` (section 6) does not change: it lists the app's addresses, not the worker's.
+
 ## 2. Routes
 
 The router is `fetch()` in `worker/src/index.js` (lines 332-393). Path parsing for the read-only routes is `worker/src/routes.js`. `{city}` is `patra` or `corfu`. Without a city prefix the path means Patras, and these aliases are kept on purpose.
@@ -37,7 +50,9 @@ Other behaviour:
 
 ## 3. Caching
 
-- The helper is `cachedBody()` in `index.js` (line 115). It uses the Cloudflare Cache API (`caches.default`) with a key that always contains the city: `live/{city}/{code}`, `stats/{city}/{route}/{stop}`, `{city}/stops`, `{city}/lines`. Stop codes repeat between cities, so the city must be in the key.
+- The helper is `cachedBody()` in `index.js` (line 156). It uses the Cloudflare Cache API (`caches.default`) with a key that always contains the city: `live/{city}/{code}`, `stats/{city}/{route}/{stop}`, `{city}/stops`, `{city}/lines`. Stop codes repeat between cities, so the city must be in the key.
+- The Cache API works only on the custom domain, not on `workers.dev` (section 1, Addresses).
+- Namespace (TEL-435): every key goes through `cacheKey(env, key)` and becomes `https://patra-bus.cache/{CACHE_NS}/{key}`. `CACHE_NS` is a var in `worker/wrangler.toml`: `prod` at the top level, `staging` in `[env.staging]`; missing means `prod`. Both workers are on the same zone and share `caches.default`, so without it a staging build with a different answer shape would fill the cache that real users read.
 - Fallback: if the Cache API throws (a risk inside Durable Objects), a copy goes to KV as `memo/{key}` for 60 s. This path is not proven in production.
 - The browser always gets `Cache-Control: no-store`, except stats, which sends `public, max-age=600`.
 - Header `X-Cache: HIT|MISS` is on live, stats, stops and lines. On a HIT, `fetchedAt` in the body is the time of the original upstream fetch, not of this request. The app uses it to age the countdowns.
