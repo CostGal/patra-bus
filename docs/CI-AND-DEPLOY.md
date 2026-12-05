@@ -13,7 +13,6 @@ All files are in `.github/workflows/`.
 | `merge-window.yml` (Merge window) | PR opened/updated/reopened/ready, on a schedule, or by hand | Sets the commit status `merge-window` (section 3). | None. |
 | `pages.yml` (Pages) | a published Release with a tag like `v0.9.1`, or by hand from such a tag | Checks the tag, stamps the service worker cache, uploads `web/`, deploys GitHub Pages (section 9). | None. |
 | `worker-deploy.yml` (Worker deploy) | push to `main` that touches worker files (staging), a published Release (production), or by hand | Deploys the API worker (sections 6 and 9). | None. |
-| `watch-same-bus.yml` (Same-bus watch) | every 30 min in daytime, or by hand | Runs `scripts/watch-same-bus.mjs` (section 8). | Comments on one standing issue. |
 | `health-check.yml` (Health check) | every 10 min, or by hand | Runs `scripts/health-check.mjs` (section 11). | Posts to Slack #alerts only when a check breaks or is fixed. |
 
 ## 2. Required checks before a merge
@@ -70,9 +69,9 @@ The only way the API worker is deployed is the Action "Worker deploy". Nobody ru
 - It runs `npm ci` only if `node_modules` is missing (a new worktree). An existing checkout is never touched. If `npm ci` fails on a local machine, it prints a hint and goes on.
 - In a cloud session (`CLAUDE_CODE_REMOTE=true`) it also installs Chromium for Playwright. Locally, Playwright shares one Chromium.
 
-## 8. Same-bus watcher
+## 8. Same-bus watcher (removed)
 
-`watch-same-bus.yml` looks for a live and a scheduled row of the same line that could be one bus, and reports on the issue "Same-bus watch (TEL-145)". It makes a few live requests per run with a token scraped on the fly, and it runs only from `main`. To pause it, disable the workflow in the Actions tab. Details are in `docs/ARCHITECTURE.md`.
+The same-bus watcher was removed in TEL-277. The section number stays so other docs keep pointing at the right sections.
 
 ## 9. Releases: how users get a change
 
