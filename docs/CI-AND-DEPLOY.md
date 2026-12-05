@@ -15,6 +15,7 @@ All files are in `.github/workflows/`.
 | `worker-deploy.yml` (Worker deploy) | push to `main` that touches worker files (staging), a published Release (production), or by hand | Deploys the API worker (sections 6 and 9). | None. |
 | `watch-same-bus.yml` (Same-bus watch) | every 30 min in daytime, or by hand | Runs `scripts/watch-same-bus.mjs` (section 8). | Comments on one standing issue. |
 | `health-check.yml` (Health check) | every 10 min, or by hand | Runs `scripts/health-check.mjs` (section 11). | Posts to Slack #alerts only when a check breaks or is fixed. |
+| `cf-usage.yml` (Cloudflare usage) | the 1st of each month, or by hand | Runs `scripts/cf-usage.mjs` (section 12). Read-only. | Posts one message to Slack #alerts. |
 
 ## 2. Required checks before a merge
 
@@ -137,3 +138,21 @@ it works again, with how long it lasted. A problem that stays is not repeated.
 - Try it by hand: Actions → «Health check» → Run workflow (tick «Dry run» to post nothing, or «test» to send only one test message to #alerts and #deploys). Locally:
   `node scripts/health-check.mjs --dry`.
 - GitHub turns off scheduled workflows after 60 days without any commit in the repo; it emails the repo owner first.
+
+## 12. Cloudflare usage (TEL-25)
+
+`cf-usage.yml` runs `scripts/cf-usage.mjs` on the 1st of each month (and by hand). It reads the last 30 full days
+of usage from Cloudflare's GraphQL Analytics API and posts **one** message to Slack **#alerts**: one line per metric
+with the worst day against the free plan's daily limit, the daily average and, where Cloudflare splits it by worker,
+the staging share. 🟢 under 70%, 🟡 from 70%, 🔴 from 90%. ⚪ means that metric could not be read.
+
+- Free limits are per account and per UTC day, so production and staging count together.
+- Limits checked in the Cloudflare docs on 2026-12-05: Workers requests 100,000/day; KV reads 100,000/day; KV writes,
+  deletes and lists 1,000/day each; Durable Objects requests 100,000/day and duration 13,000 GB-s/day. If Cloudflare
+  changes them, change `METRICS` in the script.
+- Secrets (repository, Kostas): `CLOUDFLARE_USAGE_TOKEN` (an API token with only «Account Analytics: Read», nothing
+  else, so it can read numbers and change nothing) and `CLOUDFLARE_ACCOUNT_ID`. These are repository secrets, separate
+  from the deploy token in the `staging`/`production` Environments. `SLACK_ALERTS_WEBHOOK` as in section 11.
+- The run turns red only when no metric can be read (wrong token or account id).
+- Try it by hand: Actions → «Cloudflare usage» → Run workflow (tick «Dry run» to post nothing). Locally:
+  `CLOUDFLARE_USAGE_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… node scripts/cf-usage.mjs --dry`.

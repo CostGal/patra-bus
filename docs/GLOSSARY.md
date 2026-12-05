@@ -155,6 +155,10 @@ My words:
 Where it shows up in Telematica: after every page change `app.js` gives the focus to the sheet's body, so keyboard and screen-reader users start there. In TEL-366 the sheet took that as "show the focused thing" and went all the way up on the first swipe; `sheet.js` now ignores focus on its own body. The search field gets the focus only once the sheet is up (docs/FRONTEND.md).
 My words:
 
+**Free plan limits** (Cloudflare): how much the free Cloudflare plan lets the worker do each day (for example 100,000 requests, 1,000 KV writes); past that, those calls fail until the count resets at 00:00 UTC, like a daily data allowance on a phone.
+Where it shows up in Telematica: the monthly «Cloudflare usage» check posts how close we came to each limit to Slack #alerts (TEL-25, `docs/CI-AND-DEPLOY.md` section 12).
+My words:
+
 **Global Privacy Control (GPC)**: a setting some browsers have that tells every site "don't track me", like a "no junk mail" sticker on a letterbox.
 Where it shows up in Telematica: when the browser sends it (`navigator.globalPrivacyControl`), the app sends no anonymous counts at all (`web/js/usage.js`, TEL-197).
 My words:
@@ -178,6 +182,10 @@ My words:
 
 **GITHUB_TOKEN**: a temporary key GitHub hands to each Action run, which opens only what the workflow's `permissions:` list allows, like a one-day visitor pass limited to certain rooms.
 Where it shows up in Telematica: `.github/workflows/watch-same-bus.yml` uses it (permission `issues: write`) to comment on the watch issue; nothing is stored.
+My words:
+
+**GraphQL Analytics API**: Cloudflare's way to ask for usage numbers with one written question that lists exactly which numbers you want, like filling in an order form instead of browsing the whole shop.
+Where it shows up in Telematica: `scripts/cf-usage.mjs` asks it for the last 30 days of requests, KV and Durable Objects usage, with a read-only token (TEL-25).
 My words:
 
 **Glassmorphism** (backdrop blur): a see-through panel that blurs whatever lies behind it, like frosted glass in front of the map. The blur costs work from the phone's graphics chip, more so on cheap Android phones.
