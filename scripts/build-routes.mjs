@@ -30,6 +30,7 @@ import { city, cityId, dataDir, setActiveCity, DEFAULT_CITY } from '../web/js/ci
 const dataUrl = () => new URL(`../web/${dataDir().slice(2)}`, import.meta.url);
 let DATA = dataUrl();
 const CACHE = new URL('./.cache/osrm/', import.meta.url);
+const SNAP_HINTS = new URL('./snap-hints.json', import.meta.url);
 
 // Tunable constants (see docs/FRONTEND.md, section 4: bus legSec = car seconds x BUS_FACTOR + DWELL_SEC).
 export const K = {
@@ -440,13 +441,26 @@ export function createOsrm({ cacheDir = CACHE, servers = K.SERVERS, offline = fa
       if (new Set(order).size !== pts.length || order[0] !== 0 || order[order.length - 1] !== pts.length - 1) throw new Error('trip: bad permutation');
       return { order, geometry: t.geometry.coordinates, legs: t.legs, waypoints: order.map((i) => j.waypoints[i]), duration: t.duration, distance: t.distance };
     },
-    async route(pts) {
-      const j = await call('route', pts.map(ll).join(';'), 'overview=full&geometries=geojson&steps=false&continue_straight=false');
+    // hints: { [stop code]: { bearing, range } } (snap-hints.json); without a hinted stop the request is as before
+    async route(pts, hints) {
+      const j = await call('route', pts.map(ll).join(';'), 'overview=full&geometries=geojson&steps=false&continue_straight=false' + bearingsParam(pts, hints));
       const r = j.routes && j.routes[0];
       if (!r || r.legs.length !== pts.length - 1) throw new Error('route: malformed response');
       return { geometry: r.geometry.coordinates, legs: r.legs, waypoints: j.waypoints, duration: r.duration, distance: r.distance };
     },
   };
+}
+
+// ---------------------------------------------------------------- snap hints (TEL-439)
+// A stop between two roads can be snapped by OSRM to the wrong one, and the route then loops around a block to reach
+// it. scripts/snap-hints.json names such stops per city with the direction of the right road (OSRM `bearings`: only a
+// road travelled within bearing ± range qualifies), each with the reason. Used only in route calls, never in trips.
+export function bearingsParam(pts, hints) {
+  if (!hints || !pts.some((p) => hints[p.code])) return '';
+  return '&bearings=' + pts.map((p) => (hints[p.code] ? `${hints[p.code].bearing},${hints[p.code].range}` : '')).join(';');
+}
+export async function loadSnapHints(id = cityId(), url = SNAP_HINTS) {
+  try { return JSON.parse(await readFile(url, 'utf8'))[id] || {}; } catch (e) { if (e.code === 'ENOENT') return {}; throw e; }
 }
 
 // ---------------------------------------------------------------- one route
@@ -460,7 +474,7 @@ export function codeRanks(pts) {
 const tag = /ΤΕΡΜΑ|ΑΦΕΤΗΡΙΑ/;
 
 export async function processRoute(rt, pts, ctx) {
-  const { index, osrm, log } = ctx;
+  const { index, osrm, log, hints } = ctx;
   const n = pts.length;
   const diag = { flags: [] };
   const ranks = codeRanks(pts);
@@ -483,7 +497,7 @@ export async function processRoute(rt, pts, ctx) {
       const mid = pts.map((_, i) => i).filter((i) => i !== a && i !== b).sort((i, j) => sortByCode(pts[i], pts[j]));
       const idx = n === 2 ? [a, b] : [a, ...mid, b];
       if (n === 2) {
-        const r = await osrm.route(idx.map((i) => pts[i]));
+        const r = await osrm.route(idx.map((i) => pts[i]), hints);
         return { order: idx, geometry: r.geometry, legs: r.legs, waypoints: r.waypoints };
       }
       const t = await osrm.trip(idx.map((i) => pts[i]));
@@ -516,14 +530,14 @@ export async function processRoute(rt, pts, ctx) {
     // 5. legs + geometry over the final order
     let legCar, geometry, dist;
     try {
-      let rr = await osrm.route(order.map((i) => pts[i]));
+      let rr = await osrm.route(order.map((i) => pts[i]), hints);
       // 6. one stop in the wrong place: try it where it fits, keep that only if the road agrees (TEL-439)
       const fix = repairOrder(pts, order);
       if (fix.moves.length) {
         const codes = fix.moves.map((m) => pts[m.stop].code).join(',');
         const sideOf = (x, ord) => sideTest(x.geometry, x.legs.map((l) => l.distance), x.waypoints.map((w) => w.location), ord.map((i) => pts[i]));
         let alt = null;
-        try { alt = await osrm.route(fix.order.map((i) => pts[i])); } catch (e) { log(`  repair route call failed (${e.message}); order kept`); }
+        try { alt = await osrm.route(fix.order.map((i) => pts[i]), hints); } catch (e) { log(`  repair route call failed (${e.message}); order kept`); }
         if (alt && acceptReorder(rr, alt, sideOf(rr, order), sideOf(alt, fix.order))) {
           diag.reordered = fix.moves.map((m) => ({ code: pts[m.stop].code, from: m.from, to: m.to, gain: m.gain }));
           diag.flags.push(`reordered ${codes} (road -${Math.round(rr.distance - alt.distance)} m)`);
@@ -664,13 +678,14 @@ export async function main(argv = process.argv.slice(2)) {
   const stopByCode = new Map(stops.map((s) => [s.code, s]));
   const index = buildNameIndex(stops);
   const osrm = createOsrm({ offline: opt.offline, log });
+  const hints = await loadSnapHints();
   const todo = routes.filter((r) => !opt.only.length || opt.only.includes(r.code));
 
   const results = [];
   for (const rt of todo) {
     const pts = (stopsOf.get(rt.code) || []).slice().sort(sortByCode);
     log(`[${results.length + 1}/${todo.length}] ${rt.code} ${rt.name} (${pts.length} stops)`);
-    results.push(await processRoute(rt, pts, { index, osrm, log }));
+    results.push(await processRoute(rt, pts, { index, osrm, log, hints }));
   }
 
   // --only: the routes not rebuilt are siblings for the consistency score (read only); without routes.json, none

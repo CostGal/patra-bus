@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as B from '../scripts/build-routes.mjs';
+import { readFileSync } from 'node:fs';
+import { isCity } from '../web/js/cities.js';
 
 const lat0 = 38.2, lng0 = 21.7;
 const P = (i, j = 0, extra = {}) => ({ code: String(100 + i), name: `S${i}`, lat: lat0 + i * 0.001, lng: lng0 + j * 0.001, ...extra });
@@ -548,4 +550,71 @@ test('consistencyFor: routes not rebuilt count as siblings, read only; a rebuilt
   // a sibling with the rebuilt route's own code (its old copy, reversed) is ignored
   const old = { code: 'A', name: 'A', stops: ids.slice().reverse() };
   assert.equal(B.consistencyFor([rebuilt], [old], byCode).get('A').value, null);
+});
+
+// ---------------------------------------------------------------- TEL-439: snap hints (OSRM bearings for named stops)
+const HINT = { 101: { bearing: 215, range: 35 } };
+
+test('bearingsParam: only when a stop of the call has a hint, one entry per waypoint in call order', () => {
+  const pts = [P(0), P(1), P(2)];
+  assert.equal(B.bearingsParam(pts, undefined), '');
+  assert.equal(B.bearingsParam(pts, {}), '');
+  assert.equal(B.bearingsParam([P(0), P(2)], HINT), '', 'the hinted stop is not in this call');
+  assert.equal(B.bearingsParam(pts, HINT), '&bearings=;215,35;');
+  assert.equal(B.bearingsParam([P(1), P(2), P(0)], HINT), '&bearings=215,35;;');
+});
+
+test('createOsrm.route: bearings go into the request only with a hinted stop; otherwise the URL (and cache key) is as before', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'osrm-'));
+  try {
+    const urls = [];
+    const body = { code: 'Ok', routes: [{ geometry: { coordinates: [[21.7, 38.2], [21.71, 38.2]] }, legs: [{ duration: 30, distance: 200 }, { duration: 30, distance: 200 }], duration: 60, distance: 400 }], waypoints: [0, 1, 2].map(() => ({ location: [21.7, 38.2], distance: 3 })) };
+    const fetchImpl = async (url) => { urls.push(url); return fakeRes(200, body); };
+    const o = B.createOsrm({ cacheDir: pathToFileURL(dir + '/'), servers: ['https://osrm.example/routed-car'], fetchImpl, minGapMs: 0 });
+    const pts = [P(0), P(1), P(2)];
+    await o.route(pts);
+    await o.route(pts, { 999: { bearing: 10, range: 20 } });
+    assert.equal(urls.length, 1, 'a hint for another stop leaves the request as it was: served from the cache');
+    assert.ok(!urls[0].includes('bearings'));
+    assert.ok(urls[0].endsWith('continue_straight=false'));
+    await o.route(pts, HINT);
+    assert.equal(urls.length, 2);
+    assert.ok(urls[1].endsWith('continue_straight=false&bearings=;215,35;'), urls[1]);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('processRoute: the hints reach every route call and follow the final (repaired) order', async () => {
+  const pts = roadStops(12, -0.00005);
+  const sim = simMisplacing('208', 2);
+  const route = sim.route;
+  const seen = [];
+  sim.route = async (p, hints) => { seen.push(B.bearingsParam(p, hints).split(';')); return route(p); };
+  const hints = { 208: { bearing: 90, range: 30 } };
+  const r = await B.processRoute({ code: 'T11', lineCode: 'L', name: 'ΖΖΖ', direction: 1 }, shuffle(pts), { ...ctx(sim), hints });
+  assert.equal(seen.length, 2);
+  assert.ok(r.diag.reordered, 'the stop was moved back');
+  // first call: the trip's order (208 third); second: the repaired order (208 where it belongs)
+  assert.equal(seen[0].findIndex((x) => x.endsWith('90,30')), 2);
+  assert.equal(seen[1].findIndex((x) => x.endsWith('90,30')), r.stops.indexOf('208'));
+});
+
+test('loadSnapHints: the city\'s entry, {} for another city or without the file', async () => {
+  assert.deepEqual(await B.loadSnapHints('nowhere'), {});
+  assert.deepEqual(await B.loadSnapHints('corfu', new URL('file:///nonexistent/snap-hints.json')), {});
+  assert.ok((await B.loadSnapHints('corfu'))['247']);
+});
+
+test('snap-hints.json: known cities, existing stop codes, a sane bearing and range, and a reason for each', async () => {
+  const all = JSON.parse(readFileSync(new URL('../scripts/snap-hints.json', import.meta.url), 'utf8'));
+  for (const [cityKey, stops] of Object.entries(all)) {
+    assert.ok(isCity(cityKey), `unknown city ${cityKey}`);
+    const dir = cityKey === 'patra' ? 'web/data/' : `web/data/${cityKey}/`;
+    const codes = new Set(JSON.parse(readFileSync(new URL(`../${dir}stops.json`, import.meta.url), 'utf8')).map((s) => String(s.code)));
+    for (const [code, h] of Object.entries(stops)) {
+      assert.ok(codes.has(code), `${cityKey} ${code}: no such stop`);
+      assert.ok(Number.isInteger(h.bearing) && h.bearing >= 0 && h.bearing <= 359, `${code}: bearing`);
+      assert.ok(Number.isInteger(h.range) && h.range >= 1 && h.range <= 90, `${code}: range`);
+      assert.ok(typeof h.why === 'string' && h.why.length > 20, `${code}: why`);
+    }
+  }
 });

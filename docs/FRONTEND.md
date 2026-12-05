@@ -80,6 +80,8 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   have `confidence < 0.5`; in Corfu 0 of 55 (counted in the files). `data.js:15-30` drops unknown stops and rebuilds a bad `legSec`.
   A stop the OSRM trip puts in the wrong place is moved back when the road agrees (`repairOrder`, TEL-439); the
   routes that still have one are listed in `tests/route-detour.test.mjs`.
+  A stop OSRM snaps to the wrong one of two roads gets the right road's direction in `scripts/snap-hints.json` (OSRM
+  `bearings`, route calls only), with the reason next to it.
 - `shapes.json` (drawn line geometry) is loaded on demand by `loadShapes()`; a city without it just has no drawn lines.
 - `web/fixtures/live-1011.json` is one real upstream answer, used by `?demo` as a fallback.
 - Codes are strings and keep leading zeros (Corfu route `093` is not `93`). Never turn a code into a number. Stop codes repeat
