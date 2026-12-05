@@ -16,13 +16,20 @@ import { stopBearings } from '../web/js/map-stops.js';
 const ARROWS = 0.5; // map-stops.js stopBearings() reads only routes at or above this confidence
 
 // Starting list: 2026-12-05, routes.json on main (route code -> the stops out of place). Codes are strings.
+// 2026-12-05 (TEL-439 rebuild): Corfu 3, 94 and Patras 7025, 7026, 8032 repaired and removed. The routes below were
+// rebuilt in a dry run too and kept their order, because the road (OSRM route) disagrees with the straight-line move:
 const DETOUR = {
   patra: {
-    7021: ['125'], 7025: ['921'], 7026: ['921'], 8032: ['4512'], 8033: ['852'],
-    '018': ['279', '400', '269', '420', '429'],
+    7021: ['125'],                              // road 256 m shorter, but the side test gets worse (8/6 -> 7/7)
+    8033: ['852'],                              // road only 18 m shorter
+    '018': ['279', '400', '269', '420', '429'], // road 168 m longer (the 3 moves tried); conf 0.54, order ratio 1.66
   },
   corfu: {
-    2: ['2858'], 3: ['247'], 5: ['228', '224'], 6: ['230'], 86: ['422', '470'], 94: ['247'], 210: ['265'],
+    2: ['2858'],          // road 441 m longer
+    5: ['228', '224'],    // road 1163 m longer
+    6: ['230'],           // road 137 m longer, side test worse (9/2 -> 7/4)
+    86: ['422', '470'],   // road 858 m longer
+    210: ['265'],         // road 604 m longer
   },
 };
 const DIR = { patra: '../web/data/', corfu: '../web/data/corfu/' };
