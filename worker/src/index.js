@@ -252,6 +252,12 @@ export function rateLimited(ip, now, max = RATE_MAX) {
   if (recent.size > 5000) recent.delete(recent.keys().next().value);
   return false;
 }
+// TEL-403: the same check as rateLimited(), but it records nothing: an IP that is not in memory is not added. For the
+// stats page, which asks this before it compares the token and records only wrong tokens (with rateLimited()).
+export function rateBlocked(ip, now, max = RATE_MAX) {
+  sweep(now);
+  return (recent.get(ip) || []).filter((t) => now - t < RATE_WINDOW_MS).length >= max;
+}
 // TEL-402: Cloudflare's Rate Limiting binding (wrangler.toml [[ratelimits]]): approximate, per Cloudflare location, but
 // shared by every isolate there, unlike `recent` above. Key = route + IP, never stored or logged by us. No binding (tests,
 // local) or an error -> the request passes: the in-memory limit and the daily cap still apply.
@@ -363,8 +369,10 @@ export default {
       if (pathname === '/api/report') return await reportRoute(request, env, cors);
       if (pathname === '/api/count') return await countRoute(request, env, cors);
       // Private stats: no CORS headers on purpose, so no other site can read the answer.
+      const adminKey = `admin:${request.headers.get('CF-Connecting-IP') || 'local'}`;
       const admin = await adminRoute(request, env, {
-        limited: () => rateLimited(`admin:${request.headers.get('CF-Connecting-IP') || 'local'}`, Date.now(), REPORT_RATE_MAX),
+        blocked: () => rateBlocked(adminKey, Date.now(), REPORT_RATE_MAX),
+        failed: () => { rateLimited(adminKey, Date.now(), REPORT_RATE_MAX); },
       });
       if (admin) return admin;
       // TEL-256: push is removed (v4 migration). Every /api/push/* answers 404 with CORS, so old installs empty
