@@ -111,7 +111,20 @@ export function makeDemo(today, labels) {
 }
 
 // Everything the page does in the browser. LABELS and makeDemo come in as arguments.
-function page(LABELS, makeDemo) {
+// TEL-430: the line under the token form when /api/admin/counts did not give the numbers. `status` is the HTTP status,
+// or 0 when the server did not answer at all; `body` is the parsed JSON answer, or null. It reads the answer's `error`
+// field first, then the status. It never shows the token: it gets only these two.
+export function loginError(status, body) {
+  const code = body && typeof body.error === 'string' ? body.error : '';
+  if (status === 0) return 'Could not reach the server. Check your connection and try again.';
+  if (code === 'stats_unavailable') return 'Stats are not set up on this server yet (no stats token). Your token was not checked. Ask whoever runs the server to set it up.';
+  if (code === 'unauthorized' || status === 401) return 'Wrong token. Check it and try again.';
+  if (code === 'rate_limited' || status === 429) return 'Too many wrong tokens. Wait 10 minutes and try again.';
+  if (status >= 500) return 'The server had a problem (HTTP ' + status + '). Try again in a few minutes.';
+  return 'Unexpected answer from the server (HTTP ' + status + ').';
+}
+
+function page(LABELS, makeDemo, loginError) {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const name = (kind, v) => esc(LABELS[kind][v] ?? v);
@@ -484,17 +497,25 @@ function page(LABELS, makeDemo) {
     e.preventDefault();
     const err = $('err');
     err.textContent = '';
+    // TEL-430: a clear line for each way this can fail (loginError above). The token is only in the header.
+    let res;
     try {
-      const res = await fetch('/api/admin/counts', { headers: { Authorization: 'Bearer ' + $('t').value }, cache: 'no-store' });
-      if (!res.ok) throw new Error(res.status === 401 ? 'Wrong token' : res.status === 429 ? 'Too many tries, wait 10 min' : 'HTTP ' + res.status);
-      const d = await res.json();
-      tokenShown(false);
-      delete d.demo;
-      setData(d);
-    } catch (ex) {
+      res = await fetch('/api/admin/counts', { headers: { Authorization: 'Bearer ' + $('t').value }, cache: 'no-store' });
+    } catch {
       setData(null);
-      err.textContent = ex.message;
+      err.textContent = loginError(0, null);
+      return;
     }
+    let d = null;
+    try { d = await res.json(); } catch { d = null; }
+    if (!res.ok || !d || typeof d !== 'object' || d.error) {
+      setData(null);
+      err.textContent = loginError(res.status, d);
+      return;
+    }
+    tokenShown(false);
+    delete d.demo;
+    try { setData(d); } catch { setData(null); err.textContent = loginError(res.status, null); }
   });
 
   route();
@@ -627,7 +648,7 @@ export const STATS_HTML = `<!doctype html>
 </div>
 <script>
 var __name = (f) => f;
-(${page.toString()})(${JSON.stringify(LABELS)}, ${makeDemo.toString()});
+(${page.toString()})(${JSON.stringify(LABELS)}, ${makeDemo.toString()}, ${loginError.toString()});
 </script>
 </body>
 </html>
