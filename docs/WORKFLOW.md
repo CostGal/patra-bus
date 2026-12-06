@@ -50,7 +50,7 @@ issues και PRs με **έναν κοινό** μετρητή (#74 issue, #75 PR
 - Με το TEL-id στο branch ή στον τίτλο, το Notion βάζει μόνο του το link της κάρτας στο PR και δείχνει το PR στην κάρτα.
 
 **Τι αλλάζει ο Claude στο Notion χωρίς να ρωτήσει** (μόνιμη άδεια του Kostas, 2026-10-17):
-- νέες κάρτες στη βάση Code Tasks (Project = Telematica, `Owner` = Kostas, πάντα με Block· findings: Block = Backlog)·
+- νέες κάρτες στη βάση Code Tasks (Project = Telematica, `Owner` = Kostas, `Μέγεθος`, πάντα με Block· findings: Block = Backlog)·
 - νέο Group (γραμμή στη βάση Groups, με Block = Backlog) μόνο όταν στο Backlog δεν ταιριάζει υπάρχον·
 - σε υπάρχουσες κάρτες: `Task status`, `Block` (μόνο μετά από απόφαση στο weekly/planning, ή το τρέχον block σε κάρτα
   που μόλις έφτιαξε το `/quick-task`), `PR`, `Agent-ready`, `Owner`, σύντομο κείμενο στο σώμα της κάρτας. Τα
@@ -98,6 +98,10 @@ issues και PRs με **έναν κοινό** μετρητή (#74 issue, #75 PR
    Αν αλλάξει ο αριθμός των εγκρίσεων στο ruleset (TEL-263), αλλάζει και αυτό.
 6. **Κλείσιμο.** Κάρτα → Done (το `Completed on` το βάζει το Notion), findings → κάρτες, σύνοψη: τι έγινε, τι μένει, πρόταση για το
    επόμενο task.
+   Πριν το Done: σωστός `Owner` και `Μέγεθος` (Μικρό / Μεσαίο / Μεγάλο). **Credit = ο `Owner`**, αυτός που έκανε τη
+   δουλειά (έγραψε τον κώδικα ή το κείμενο). Review και merge δεν δίνουν credit. Κάρτα που έκανε ο Claude σε session
+   κάποιου = εκείνου. Το Slack #9-done δείχνει κάθε πρωί τα χθεσινά Done και τη Δευτέρα την κατάταξη (TEL-454,
+   `docs/CI-AND-DEPLOY.md` §13).
 
 Ένα task = ένα branch = ένα PR. Αν το task βγαίνει μεγάλο (> ~3 αρχεία ή δύο θέματα), ο Claude προτείνει να σπάσει πριν
 ξεκινήσει.

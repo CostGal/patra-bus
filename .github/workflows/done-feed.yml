@@ -1,0 +1,36 @@
+name: Done feed
+
+# TEL-454: every morning posts to Slack #9-done the Telematica cards that became Done yesterday, with who did them;
+# on Mondays also the ranking of the week before (points from «Μέγεθος»). Credit = the card's Owner.
+# Read-only on Notion. Details: docs/CI-AND-DEPLOY.md, «Done feed». Scheduled runs only start from main.
+on:
+  schedule:
+    - cron: '7 6 * * *' # every day 06:07 UTC (08:07 or 09:07 Athens): yesterday is complete by then
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'What to post'
+        type: choice
+        options: [auto, day, week]
+        default: auto
+      dry:
+        description: 'Dry run: print, do not post to Slack'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node scripts/done-feed.mjs --${{ inputs.mode || 'auto' }} ${{ inputs.dry && '--dry' || '' }}
+        env:
+          NOTION_TASKS_TOKEN: ${{ secrets.NOTION_TASKS_TOKEN }}
+          SLACK_DONE_WEBHOOK: ${{ secrets.SLACK_DONE_WEBHOOK }}
