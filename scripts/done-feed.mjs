@@ -157,7 +157,7 @@ export async function fetchDone(token, from) {
 
 async function postSlack(text, dry) {
   console.log(`${text}\n`);
-  if (dry) return;
+  if (dry) { if (process.env.GITHUB_ACTIONS) console.log(`::notice title=Dry run::${text.replace(/\n/g, '%0A')}`); return; }
   const hook = process.env.SLACK_DONE_WEBHOOK;
   if (!hook) return console.log('(no SLACK_DONE_WEBHOOK: not posted)');
   const r = await fetch(hook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }), signal: AbortSignal.timeout(15000) }).catch(() => null);
