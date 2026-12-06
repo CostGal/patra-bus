@@ -34,7 +34,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node scripts/done-feed.mjs --${{ inputs.mode || 'auto' }} ${{ inputs.dry && '--dry' || '' }} ${{ github.event_name == 'schedule' && '--scheduled' || '' }} ${{ github.event_name == 'push' && '--week --dry' || '' }}
+      - run: node scripts/done-feed.mjs --${{ inputs.mode || 'auto' }} ${{ inputs.dry && '--dry' || '' }} ${{ github.event_name == 'schedule' && '--scheduled' || '' }} ${{ github.event_name == 'push' && '--day --test' || '' }}
         env:
           NOTION_TASKS_TOKEN: ${{ secrets.NOTION_TASKS_TOKEN }}
           SLACK_DONE_WEBHOOK: ${{ secrets.SLACK_DONE_WEBHOOK }}

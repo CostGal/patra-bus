@@ -172,12 +172,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const mode = args.includes('--day') ? 'day' : args.includes('--week') ? 'week' : 'auto';
   if (args.includes('--scheduled') && athensHour(new Date()) !== 21) { console.log('Not 21:xx in Athens: nothing to do.'); process.exit(0); }
   const r = ranges();
+  if (args.includes('--test')) { // first test (TEL-454): from yesterday 00:00 Athens until now
+    const today = athensDate(new Date());
+    r.day = { from: athensTime(addDays(today, -1), 0), to: Date.now(), label: today, test: true };
+  }
   const doDay = mode !== 'week';
   const doWeek = mode === 'week' || (mode === 'auto' && r.isSunday);
-  const cards = await fetchDone(token, doWeek ? r.week.from : r.day.from);
-  if (doDay) {
-    const msg = dayMessage(cards.filter((c) => inRange(c, r.day)), r.day);
-    if (msg) await postSlack(msg, dry); else console.log(`Nothing became Done on ${r.day.label}.`);
+  try {
+    const cards = await fetchDone(token, doWeek ? r.week.from : r.day.from);
+    console.log(`Read ${cards.length} Done cards from Notion.`);
+    if (doDay) {
+      let msg = dayMessage(cards.filter((c) => inRange(c, r.day)), r.day);
+      if (msg && r.day.test) msg = msg.replace(/^✅ Έκλεισαν σήμερα \([^)]*\)/, '🧪 Πρώτη δοκιμή · Done από χθες ως τώρα');
+      if (msg) await postSlack(msg, dry); else console.log('::notice::Nothing became Done in this window.');
+    }
+    if (doWeek) await postSlack(weekMessage(cards.filter((c) => inRange(c, r.week)), r.week), dry);
+  } catch (err) {
+    console.log(`::error::${String(err?.message || err).slice(0, 300)}`);
+    process.exitCode = 1;
   }
-  if (doWeek) await postSlack(weekMessage(cards.filter((c) => inRange(c, r.week)), r.week), dry);
 }
