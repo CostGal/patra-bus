@@ -1,7 +1,7 @@
 name: Done feed
 
 # TEL-454: every day at 21:00 Athens posts to Slack #9-done the Telematica cards that became Done since 21:00 the day
-# before, with who did them; on Sundays also the week's ranking (points from «Μέγεθος»). Credit = the card's Owner.
+# before, with who did them; on Sundays also the week's ranking (points from the size of each card's PR). Credit = the card's Owner.
 # Read-only on Notion. Details: docs/CI-AND-DEPLOY.md, «Done feed». Scheduled runs only start from main.
 on:
   schedule:
@@ -36,3 +36,4 @@ jobs:
         env:
           NOTION_TASKS_TOKEN: ${{ secrets.NOTION_TASKS_TOKEN }}
           SLACK_DONE_WEBHOOK: ${{ secrets.SLACK_DONE_WEBHOOK }}
+          GITHUB_TOKEN: ${{ github.token }} # read-only: PR sizes for the points
