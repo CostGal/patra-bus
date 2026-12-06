@@ -164,8 +164,10 @@ the staging share. 🟢 under 70%, 🟡 from 70%, 🔴 from 90%. ⚪ means that 
 winter time; the script skips the one that is not 21:xx in Athens) and by hand. It reads the Telematica cards of Code
 Tasks in Notion that are **Done** and posts to Slack **#9-done**:
 
-- every evening, the cards that became Done since 21:00 the day before: card, one line on what it was, who did it, size;
-- on **Sundays**, also the **ranking** of the week (the 7 days up to 21:00 Sunday). Points come from the card's
+- every evening, if any card became Done since 21:00 the day before: one short line per person, ✅ cards closed and
+  🔄 cards still open (In progress or In review), and a link to Code Tasks. No card list: it is meant to be read at a glance;
+- on **Sundays**, also the **ranking** of the week (the 7 days up to 21:00 Sunday), one line per person with ✅, ⭐ points
+  and 🔄. Points come from the card's
   `Μέγεθος`: Μικρό 1, Μεσαίο 2, Μεγάλο 3. A card without a size counts 1 and is named; a card without an Owner counts
   for nobody and is named.
 - **Credit = the card's `Owner`**, the person who did the work. Review and merge give no credit. Rule: `docs/WORKFLOW.md`.

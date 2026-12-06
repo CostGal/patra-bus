@@ -82,51 +82,60 @@ export function closedAt(completed, edited) {
 }
 
 export const inRange = (c, w) => c.at > w.from && c.at <= w.to;
-const cut = (s, n = 110) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const LIST = 'https://www.notion.so/bd2280668f61461982284b30d13d581c'; // Code Tasks
 
-export function dayMessage(cards, { label: d }) {
-  if (!cards.length) return null;
-  const lines = cards
-    .sort((a, b) => a.tel.localeCompare(b.tel, 'en', { numeric: true }))
-    .map((c) => `• <${c.url}|${c.tel}> · ${cut(c.text)} — *${c.who || 'χωρίς Owner'}* · ${c.size || 'χωρίς μέγεθος'}`);
-  return [`✅ Έκλεισαν σήμερα (${short(d)}): ${cards.length} ${cards.length === 1 ? 'κάρτα' : 'κάρτες'}`, ...lines].join('\n');
+// Per person: cards closed (and points) and cards still open (In progress or In review). Everyone is always listed.
+export function tally(done, open) {
+  const by = {};
+  for (const name of Object.values(PEOPLE)) by[name] = { done: 0, points: 0, open: 0 };
+  const row = (c) => (c.who ? (by[c.who] ??= { done: 0, points: 0, open: 0 }) : null);
+  for (const c of done) { const r = row(c); if (r) { r.done += 1; r.points += c.points; } }
+  for (const c of open) { const r = row(c); if (r) r.open += 1; }
+  return Object.entries(by).sort((a, b) => b[1].points - a[1].points || b[1].done - a[1].done || a[0].localeCompare(b[0]));
 }
 
-export function weekMessage(cards, { label: [from, to] }) {
-  const by = {};
-  for (const name of Object.values(PEOPLE)) by[name] = { points: 0, count: 0 };
-  for (const c of cards) {
-    if (!c.who) continue;
-    by[c.who] ??= { points: 0, count: 0 };
-    by[c.who].points += c.points;
-    by[c.who].count += 1;
-  }
-  const rows = Object.entries(by).sort((a, b) => b[1].points - a[1].points || b[1].count - a[1].count || a[0].localeCompare(b[0]));
+function footer(done) {
+  const out = [];
+  const noOwner = done.filter((c) => !c.who).length;
+  const noSize = done.filter((c) => c.who && !c.size).length;
+  if (noOwner) out.push(`⚠️ ${noOwner} χωρίς Owner (δεν μετράνε)`);
+  if (noSize) out.push(`⚠️ ${noSize} χωρίς μέγεθος (μετράνε 1 πόντο)`);
+  out.push(`<${LIST}|Οι κάρτες στο Notion>`);
+  return out.join(' · ');
+}
+
+// Short on purpose (Kostas, 2026-12-06): one line per person, numbers only. Nothing closed → no message.
+export function dayMessage(done, open, { label: d }) {
+  if (!done.length) return null;
+  const lines = tally(done, open).map(([name, s]) => `*${name}*   ✅ ${s.done}   🔄 ${s.open}`);
+  return [`📊 *Σήμερα ${short(d)}*`, ...lines, `_✅ έκλεισαν σήμερα · 🔄 ανοιχτές τώρα_`, footer(done)].join('\n');
+}
+
+export function weekMessage(done, open, { label: [from, to] }) {
   const medal = ['🥇', '🥈', '🥉'];
   let place = 0, last = null;
-  const lines = rows.map(([name, s], i) => {
-    if (!last || s.points !== last.points || s.count !== last.count) place = i;
+  const lines = tally(done, open).map(([name, s], i) => {
+    if (!last || s.points !== last.points || s.done !== last.done) place = i;
     last = s;
-    const icon = s.points ? medal[place] || '▫️' : '▫️';
-    return `${icon} *${name}*: ${s.points} ${s.points === 1 ? 'πόντος' : 'πόντοι'} (${s.count} ${s.count === 1 ? 'κάρτα' : 'κάρτες'})`;
+    return `${s.points ? medal[place] || '▫️' : '▫️'} *${name}*   ✅ ${s.done}   ⭐ ${s.points}   🔄 ${s.open}`;
   });
-  const notes = [];
-  const noOwner = cards.filter((c) => !c.who).map((c) => c.tel);
-  const noSize = cards.filter((c) => c.who && !c.size).map((c) => c.tel);
-  const many = cards.filter((c) => c.manyOwners).map((c) => c.tel);
-  if (noOwner.length) notes.push(`Χωρίς Owner, δεν μέτρησαν: ${noOwner.join(', ')}`);
-  if (noSize.length) notes.push(`Χωρίς μέγεθος, μέτρησαν 1 πόντο: ${noSize.join(', ')}`);
-  if (many.length) notes.push(`Πάνω από έναν Owner, μέτρησε ο πρώτος: ${many.join(', ')}`);
-  return [
-    `🏆 Κατάταξη εβδομάδας ${short(from)}–${short(to)}: ${cards.length} ${cards.length === 1 ? 'κάρτα' : 'κάρτες'} Done`,
-    ...lines,
-    ...notes,
-    'Πόντοι: Μικρό 1 · Μεσαίο 2 · Μεγάλο 3. Credit = ο Owner, αυτός που έκανε τη δουλειά. Review και merge δεν μετράνε.',
-  ].join('\n');
+  return [`🏆 *Εβδομάδα ${short(from)}–${short(to)}*`, ...lines, `_✅ έκλεισαν · ⭐ πόντοι (Μικρό 1, Μεσαίο 2, Μεγάλο 3) · 🔄 ανοιχτές τώρα_`, footer(done)].join('\n');
 }
 
 // Done Telematica cards that may have closed after `from` (ms): completed since the day before, or no date and edited since.
 export async function fetchDone(token, from) {
+  return query(token, doneFilter(from));
+}
+
+// Telematica cards started but not finished: In progress or In review.
+export async function fetchOpen(token) {
+  return query(token, { and: [
+    { property: 'Project', relation: { contains: PROJECT } },
+    { or: [{ property: 'Task status', status: { equals: 'In progress' } }, { property: 'Task status', status: { equals: 'In review' } }] },
+  ] });
+}
+
+function doneFilter(from) {
   const day = addDays(athensDate(from), -1);
   const filter = {
     and: [
@@ -139,6 +148,10 @@ export async function fetchDone(token, from) {
       ] },
     ],
   };
+  return filter;
+}
+
+async function query(token, filter) {
   const out = [];
   let cursor;
   do {
@@ -181,13 +194,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const doWeek = mode === 'week' || (mode === 'auto' && r.isSunday);
   try {
     const cards = await fetchDone(token, doWeek ? r.week.from : r.day.from);
-    console.log(`Read ${cards.length} Done cards from Notion.`);
+    const open = await fetchOpen(token);
+    console.log(`Read ${cards.length} Done and ${open.length} open cards from Notion.`);
     if (doDay) {
-      let msg = dayMessage(cards.filter((c) => inRange(c, r.day)), r.day);
-      if (msg && r.day.test) msg = msg.replace(/^✅ Έκλεισαν σήμερα \([^)]*\)/, '🧪 Πρώτη δοκιμή · Done από χθες ως τώρα');
+      let msg = dayMessage(cards.filter((c) => inRange(c, r.day)), open, r.day);
+      if (msg && r.day.test) msg = msg.replace(/^📊 \*Σήμερα [^*]*\*/, '🧪 *Δοκιμή · από χθες ως τώρα*');
       if (msg) await postSlack(msg, dry); else console.log('::notice::Nothing became Done in this window.');
     }
-    if (doWeek) await postSlack(weekMessage(cards.filter((c) => inRange(c, r.week)), r.week), dry);
+    if (doWeek) await postSlack(weekMessage(cards.filter((c) => inRange(c, r.week)), open, r.week), dry);
   } catch (err) {
     console.log(`::error::${String(err?.message || err).replace(/\n/g, ' ').slice(0, 500)}`);
     process.exitCode = 1;
