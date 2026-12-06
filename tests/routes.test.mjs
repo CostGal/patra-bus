@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as B from '../scripts/build-routes.mjs';
+import { readFileSync } from 'node:fs';
+import { isCity } from '../web/js/cities.js';
 
 const lat0 = 38.2, lng0 = 21.7;
 const P = (i, j = 0, extra = {}) => ({ code: String(100 + i), name: `S${i}`, lat: lat0 + i * 0.001, lng: lng0 + j * 0.001, ...extra });
@@ -425,4 +427,194 @@ test('processRoute: one-stop and two-stop routes', async () => {
   const two = await B.processRoute({ code: 'T7', lineCode: 'L', name: 'X', direction: 1 }, [P(0), P(1)], ctx(simOsrm()));
   assert.equal(two.stops.length, 2);
   assert.equal(two.legSec.length, 1);
+});
+
+// ---------------------------------------------------------------- TEL-439: one stop in the wrong place
+// A straight road north: stops every ~111 m. `misplace` puts stop k at position p (as an OSRM trip sometimes does).
+const lineStops = (n) => Array.from({ length: n }, (_, i) => P(i));
+const misplace = (n, k, p) => { const o = [...Array(n).keys()].filter((i) => i !== k); o.splice(p, 0, k); return o; };
+
+test('repairOrder: a stop 5 places too early goes back where it belongs; the move is reported', () => {
+  const pts = lineStops(12);
+  const bad = misplace(12, 8, 3);
+  const r = B.repairOrder(pts, bad);
+  assert.deepEqual(r.order, [...Array(12).keys()]);
+  assert.equal(r.moves.length, 1);
+  assert.deepEqual([r.moves[0].stop, r.moves[0].from, r.moves[0].to], [8, 3, 8]);
+  assert.ok(r.moves[0].gain >= B.K.REORDER_GAIN_M);
+  assert.deepEqual(bad, misplace(12, 8, 3), 'input order not changed');
+});
+
+test('repairOrder: a good order, a small slip below the threshold and tiny routes stay as they are', () => {
+  const pts = lineStops(12);
+  const id = [...Array(12).keys()];
+  assert.deepEqual(B.repairOrder(pts, id), { order: id, moves: [] });
+  const slip = misplace(12, 5, 4);            // one place off: ~220 m of straight line, under 250
+  assert.deepEqual(B.repairOrder(pts, slip).order, slip);
+  assert.deepEqual(B.repairOrder(pts.slice(0, 3), [0, 2, 1]).moves, []);
+});
+
+test('repairOrder: the ends never move, and at most REORDER_MAX stops are moved', () => {
+  const pts = lineStops(12);
+  const endFirst = [8, ...[...Array(12).keys()].filter((i) => i !== 8)];   // the wrong first stop: kept first
+  assert.equal(B.repairOrder(pts, endFirst).order[0], 8);
+  const many = [0, 9, 1, 10, 2, 3, 4, 5, 6, 7, 8, 11];
+  const r = B.repairOrder(pts, many, { max: 1 });
+  assert.equal(r.moves.length, 1);
+  assert.equal(r.order[0], 0);
+  assert.equal(r.order[11], 11);
+});
+
+test('repairOrder: a loop that uses both sides of one road (out and back, 13 m apart) is left alone', () => {
+  const out = Array.from({ length: 8 }, (_, i) => P(i));
+  const back = Array.from({ length: 8 }, (_, i) => ({ ...P(7 - i, 0.15), code: String(300 + i) }));  // ~13 m east
+  const pts = [...out, ...back];
+  const id = [...pts.keys()];
+  assert.deepEqual(B.repairOrder(pts, id).moves, []);
+});
+
+test('acceptReorder: the road must be shorter by REORDER_ROAD_GAIN_M and the side test not worse', () => {
+  const side = (right, left) => ({ right, left });
+  assert.equal(B.acceptReorder({ distance: 3000 }, { distance: 2000 }, side(8, 2), side(9, 1)), true);
+  assert.equal(B.acceptReorder({ distance: 3000 }, { distance: 2900 }, side(8, 2), side(9, 1)), false, 'road gain too small');
+  assert.equal(B.acceptReorder({ distance: 2000 }, { distance: 3000 }, side(8, 2), side(9, 1)), false, 'one-way: longer by road');
+  assert.equal(B.acceptReorder({ distance: 3000 }, { distance: 2000 }, side(8, 2), side(7, 3)), false, 'side test worse');
+});
+
+// The simulated OSRM, but its trip puts stop `code` at position `at` (like the TEL-439 case, stop 247 on routes 3/94).
+function simMisplacing(code, at, { roadLonger = false } = {}) {
+  const sim = simOsrm();
+  const trip = sim.trip.bind(sim), route = sim.route.bind(sim);
+  sim.trip = async (pts) => {
+    const t = await trip(pts);
+    const k = t.order.findIndex((i) => pts[i].code === code);
+    const order = t.order.filter((_, x) => x !== k);
+    order.splice(at, 0, t.order[k]);
+    return { ...t, order };
+  };
+  // roadLonger: the road says the repaired order is longer (a one-way street), whatever the straight line says
+  sim.route = async (pts) => {
+    const r = await route(pts);
+    if (!roadLonger) return r;
+    const k = pts.findIndex((p) => p.code === code);
+    return { ...r, distance: k === at ? 1000 : 9000 };
+  };
+  return sim;
+}
+
+test('processRoute: a stop the trip put in the wrong place is moved back when the road agrees (one more route call)', async () => {
+  const pts = roadStops(12, -0.00005);
+  const sim = simMisplacing('208', 2);
+  const r = await B.processRoute({ code: 'T8', lineCode: 'L', name: 'ΖΖΖ', direction: 1 }, shuffle(pts), ctx(sim));
+  assert.ok(isMonotone(r.stops.map(Number)), r.stops.join(','));
+  assert.deepEqual(r.diag.reordered.map((m) => m.code), ['208']);
+  assert.ok(r.diag.flags.some((f) => f.startsWith('reordered 208')), r.diag.flags.join('; '));
+  assert.equal(sim.calls.route, 2);
+  assert.equal(r.legSec.length, 11);
+});
+
+test('processRoute: the order is kept, with a flag, when the road says the repair is longer', async () => {
+  const pts = roadStops(12, -0.00005);
+  const sim = simMisplacing('208', 2, { roadLonger: true });
+  const r = await B.processRoute({ code: 'T9', lineCode: 'L', name: 'ΖΖΖ', direction: 1 }, shuffle(pts), ctx(sim));
+  assert.equal(r.stops[2], '208');
+  assert.equal(r.diag.reordered, undefined);
+  assert.ok(r.diag.flags.includes('out-of-order kept 208'), r.diag.flags.join('; '));
+  assert.equal(sim.calls.route, 2);
+});
+
+test('processRoute: the order is kept when the repair route call fails', async () => {
+  const pts = roadStops(12, -0.00005);
+  const sim = simMisplacing('208', 2);
+  const route = sim.route;
+  let n = 0;
+  sim.route = async (p) => { if (++n === 2) throw new Error('boom'); return route(p); };
+  const r = await B.processRoute({ code: 'T10', lineCode: 'L', name: 'ΖΖΖ', direction: 1 }, shuffle(pts), ctx(sim));
+  assert.equal(r.stops[2], '208');
+  assert.ok(r.diag.flags.includes('out-of-order kept 208'));
+  assert.match(r.method, /^osrm-trip/);
+});
+
+test('consistencyFor: routes not rebuilt count as siblings, read only; a rebuilt code replaces its old copy', () => {
+  const stops = Array.from({ length: 8 }, (_, i) => ({ code: String(i), lat: 38.2 + i * 0.001, lng: 21.7 }));
+  const byCode = new Map(stops.map((s) => [s.code, s]));
+  const ids = stops.map((s) => s.code);
+  const rebuilt = { code: 'A', name: 'A', stops: ids };
+  // alone it has nothing to compare with
+  assert.equal(B.consistencyFor([rebuilt], [], byCode).get('A').value, null);
+  // a sibling in the same direction agrees; an unknown stop code in it is dropped, not a crash
+  const sib = { code: 'B', name: 'B', stops: [...ids, 'nope'] };
+  const c = B.consistencyFor([rebuilt], [sib], byCode);
+  assert.equal(c.get('A').value, 1);
+  assert.equal(c.has('B'), true);
+  // a sibling with the rebuilt route's own code (its old copy, reversed) is ignored
+  const old = { code: 'A', name: 'A', stops: ids.slice().reverse() };
+  assert.equal(B.consistencyFor([rebuilt], [old], byCode).get('A').value, null);
+});
+
+// ---------------------------------------------------------------- TEL-439: snap hints (OSRM bearings for named stops)
+const HINT = { 101: { bearing: 215, range: 35 } };
+
+test('bearingsParam: only when a stop of the call has a hint, one entry per waypoint in call order', () => {
+  const pts = [P(0), P(1), P(2)];
+  assert.equal(B.bearingsParam(pts, undefined), '');
+  assert.equal(B.bearingsParam(pts, {}), '');
+  assert.equal(B.bearingsParam([P(0), P(2)], HINT), '', 'the hinted stop is not in this call');
+  assert.equal(B.bearingsParam(pts, HINT), '&bearings=;215,35;');
+  assert.equal(B.bearingsParam([P(1), P(2), P(0)], HINT), '&bearings=215,35;;');
+});
+
+test('createOsrm.route: bearings go into the request only with a hinted stop; otherwise the URL (and cache key) is as before', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'osrm-'));
+  try {
+    const urls = [];
+    const body = { code: 'Ok', routes: [{ geometry: { coordinates: [[21.7, 38.2], [21.71, 38.2]] }, legs: [{ duration: 30, distance: 200 }, { duration: 30, distance: 200 }], duration: 60, distance: 400 }], waypoints: [0, 1, 2].map(() => ({ location: [21.7, 38.2], distance: 3 })) };
+    const fetchImpl = async (url) => { urls.push(url); return fakeRes(200, body); };
+    const o = B.createOsrm({ cacheDir: pathToFileURL(dir + '/'), servers: ['https://osrm.example/routed-car'], fetchImpl, minGapMs: 0 });
+    const pts = [P(0), P(1), P(2)];
+    await o.route(pts);
+    await o.route(pts, { 999: { bearing: 10, range: 20 } });
+    assert.equal(urls.length, 1, 'a hint for another stop leaves the request as it was: served from the cache');
+    assert.ok(!urls[0].includes('bearings'));
+    assert.ok(urls[0].endsWith('continue_straight=false'));
+    await o.route(pts, HINT);
+    assert.equal(urls.length, 2);
+    assert.ok(urls[1].endsWith('continue_straight=false&bearings=;215,35;'), urls[1]);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('processRoute: the hints reach every route call and follow the final (repaired) order', async () => {
+  const pts = roadStops(12, -0.00005);
+  const sim = simMisplacing('208', 2);
+  const route = sim.route;
+  const seen = [];
+  sim.route = async (p, hints) => { seen.push(B.bearingsParam(p, hints).split(';')); return route(p); };
+  const hints = { 208: { bearing: 90, range: 30 } };
+  const r = await B.processRoute({ code: 'T11', lineCode: 'L', name: 'ΖΖΖ', direction: 1 }, shuffle(pts), { ...ctx(sim), hints });
+  assert.equal(seen.length, 2);
+  assert.ok(r.diag.reordered, 'the stop was moved back');
+  // first call: the trip's order (208 third); second: the repaired order (208 where it belongs)
+  assert.equal(seen[0].findIndex((x) => x.endsWith('90,30')), 2);
+  assert.equal(seen[1].findIndex((x) => x.endsWith('90,30')), r.stops.indexOf('208'));
+});
+
+test('loadSnapHints: the city\'s entry, {} for another city or without the file', async () => {
+  assert.deepEqual(await B.loadSnapHints('nowhere'), {});
+  assert.deepEqual(await B.loadSnapHints('corfu', new URL('file:///nonexistent/snap-hints.json')), {});
+  assert.ok((await B.loadSnapHints('corfu'))['247']);
+});
+
+test('snap-hints.json: known cities, existing stop codes, a sane bearing and range, and a reason for each', async () => {
+  const all = JSON.parse(readFileSync(new URL('../scripts/snap-hints.json', import.meta.url), 'utf8'));
+  for (const [cityKey, stops] of Object.entries(all)) {
+    assert.ok(isCity(cityKey), `unknown city ${cityKey}`);
+    const dir = cityKey === 'patra' ? 'web/data/' : `web/data/${cityKey}/`;
+    const codes = new Set(JSON.parse(readFileSync(new URL(`../${dir}stops.json`, import.meta.url), 'utf8')).map((s) => String(s.code)));
+    for (const [code, h] of Object.entries(stops)) {
+      assert.ok(codes.has(code), `${cityKey} ${code}: no such stop`);
+      assert.ok(Number.isInteger(h.bearing) && h.bearing >= 0 && h.bearing <= 359, `${code}: bearing`);
+      assert.ok(Number.isInteger(h.range) && h.range >= 1 && h.range <= 90, `${code}: range`);
+      assert.ok(typeof h.why === 'string' && h.why.length > 20, `${code}: why`);
+    }
+  }
 });

@@ -13,8 +13,9 @@ All files are in `.github/workflows/`.
 | `merge-window.yml` (Merge window) | PR opened/updated/reopened/ready, on a schedule, or by hand | Sets the commit status `merge-window` (section 3). | None. |
 | `pages.yml` (Pages) | a published Release with a tag like `v0.9.1`, or by hand from such a tag | Checks the tag, stamps the service worker cache, uploads `web/`, deploys GitHub Pages (section 9). | None. |
 | `worker-deploy.yml` (Worker deploy) | push to `main` that touches worker files (staging), a published Release (production), or by hand | Deploys the API worker (sections 6 and 9). | None. |
-| `watch-same-bus.yml` (Same-bus watch) | every 30 min in daytime, or by hand | Runs `scripts/watch-same-bus.mjs` (section 8). | Comments on one standing issue. |
 | `health-check.yml` (Health check) | every 10 min, or by hand | Runs `scripts/health-check.mjs` (section 11). | Posts to Slack #alerts only when a check breaks or is fixed. |
+| `cf-usage.yml` (Cloudflare usage) | the 1st of each month, or by hand | Runs `scripts/cf-usage.mjs` (section 12). Read-only. | Posts one message to Slack #alerts. |
+| `done-feed.yml` (Done feed) | every day at 21:00 Athens, or by hand | Runs `scripts/done-feed.mjs` (section 13). Read-only on Notion. | Posts to Slack #9-done: the day's Done cards; on Sundays also the week's ranking. |
 
 ## 2. Required checks before a merge
 
@@ -55,7 +56,7 @@ All files are in `.github/workflows/`.
 
 The only way the API worker is deployed is the Action "Worker deploy". Nobody runs `wrangler deploy` from a computer, not even for staging. (The comment in the root `wrangler.jsonc` that says "deployed by hand" is out of date.)
 
-- Staging: it deploys by itself after a push to `main` that changes one of these paths: `worker/**`, `web/js/arrivals.js`, `web/js/cities.js`, `web/js/report.js`, `web/js/route.js`. So staging follows `main`. By hand: Actions, Worker deploy, Run workflow, pick any branch, target `staging`. Anyone with write access may do it. A merge to `main` overwrites a branch that someone put on staging by hand, so say it in the team chat when you test there. It goes to the worker `patra-bus-staging` (https://patra-bus-staging.patra-bus.workers.dev) with its own KV, Durable Objects and secrets (`[env.staging]` in `worker/wrangler.toml`).
+- Staging: it deploys by itself after a push to `main` that changes one of these paths: `worker/**`, `web/js/arrivals.js`, `web/js/cities.js`, `web/js/report.js`, `web/js/route.js`. So staging follows `main`. By hand: Actions, Worker deploy, Run workflow, pick any branch, target `staging`. Anyone with write access may do it. A merge to `main` overwrites a branch that someone put on staging by hand, so say it in the team chat when you test there. It goes to the worker `patra-bus-staging` (https://staging-api.projectcodehq.com, and still https://patra-bus-staging.patra-bus.workers.dev) with its own KV, Durable Objects and secrets (`[env.staging]` in `worker/wrangler.toml`).
 - Production: only from a published Release (section 9). The `check` job refuses a production run that is not on a tag like `v0.9.1`, or whose commit is not in `main`. A merge to `main` does not reach production. By hand it runs only from such a tag (the rollback in section 9).
 - Then it waits for approval in the GitHub Environment `production`. Kostas approves. Without the approval, the worker stays behind the site.
 - The deploy step needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the matching GitHub Environment. It fails with a clear message if the token is missing. `wrangler deploy` does not change the worker's own secrets.
@@ -70,9 +71,9 @@ The only way the API worker is deployed is the Action "Worker deploy". Nobody ru
 - It runs `npm ci` only if `node_modules` is missing (a new worktree). An existing checkout is never touched. If `npm ci` fails on a local machine, it prints a hint and goes on.
 - In a cloud session (`CLAUDE_CODE_REMOTE=true`) it also installs Chromium for Playwright. Locally, Playwright shares one Chromium.
 
-## 8. Same-bus watcher
+## 8. Same-bus watcher (removed)
 
-`watch-same-bus.yml` looks for a live and a scheduled row of the same line that could be one bus, and reports on the issue "Same-bus watch (TEL-145)". It makes a few live requests per run with a token scraped on the fly, and it runs only from `main`. To pause it, disable the workflow in the Actions tab. Details are in `docs/ARCHITECTURE.md`.
+The same-bus watcher was removed in TEL-277. The section number stays so other docs keep pointing at the right sections.
 
 ## 9. Releases: how users get a change
 
@@ -92,7 +93,7 @@ What happens next:
 - `worker-deploy.yml` waits in the Environment `production`. Kostas opens the run in Actions, "Review deployments", approves. Until then the site is ahead of the worker.
 - Both run on every release, also when only one of the two changed.
 - In both, the `check` job runs first. It fails, and nothing is deployed, when the tag is not `v` and three numbers or its commit is not in `main`.
-- Check after: https://costgal.github.io/patra-bus/ and https://patra-bus.patra-bus.workers.dev/health.
+- Check after: https://costgal.github.io/patra-bus/ and https://api.projectcodehq.com/health (the old https://patra-bus.patra-bus.workers.dev/health still answers; TEL-435). The custom domain `api.projectcodehq.com` comes with the first Release after TEL-435.
 - Each of the two posts one line to Slack #deploys (Telematica Bot, repository secret `SLACK_DEPLOY_WEBHOOK`) when it ends: ✅ uploaded or ❌ not, with links to the run and the release (TEL-434). Staging deploys post nothing. A run waiting for approval posts nothing until it is approved.
 - Editing or deleting a release later deploys nothing and undoes nothing.
 
@@ -122,11 +123,12 @@ it works again, with how long it lasted. A problem that stays is not repeated.
 | Check | Fails when | First thing to look at |
 |---|---|---|
 | `site` | `https://costgal.github.io/patra-bus/` does not answer 200 | GitHub status, the last «Pages» run |
-| `worker` | the worker's `/health` does not say ok | Cloudflare dashboard, the last «Worker deploy» run |
+| `worker` | the worker's `/health` does not say ok, at `api.projectcodehq.com` or at the old `patra-bus.patra-bus.workers.dev` (TEL-435) | Cloudflare dashboard, the last «Worker deploy» run |
+| `nobeacon` | `api.projectcodehq.com` sends a `NEL` or `Report-To` header (CLAUDE.md rule 4) | Cloudflare dashboard → projectcodehq.com → Network → Network Error Logging: Off |
 | `versions` | `APP_VERSION`/`APP_BUILD` in the live `js/i18n.js` differ from `app`/`build` in the worker's `/version` | a Release where only one of «Pages» and «Worker deploy» finished: run the other one again from the tag |
 | `citybus` | the worker's live answer for stop 1011 is not 200 (citybus.gr down, token, or the worker) | `/stats` (`upstream_fail`), `docs/UPSTREAM-API.md` |
 | `google` | Google Safe Browsing lists the site or the worker (what makes Chrome and Safari show «Deceptive website») | Google Search Console → Security issues → request a review |
-| `certs` | an HTTPS certificate of either host expires in under 14 days | both hosts renew by themselves; this means their renewal broke |
+| `certs` | an HTTPS certificate of any of the three hosts (site, custom domain, workers.dev) expires in under 14 days | all renew by themselves; this means a renewal broke |
 
 - State between runs (what was already alerted) lives in the Actions cache (`.health/state.json`); if it is lost,
   the worst case is one repeated message.
@@ -137,3 +139,55 @@ it works again, with how long it lasted. A problem that stays is not repeated.
 - Try it by hand: Actions → «Health check» → Run workflow (tick «Dry run» to post nothing, or «test» to send only one test message to #alerts and #deploys). Locally:
   `node scripts/health-check.mjs --dry`.
 - GitHub turns off scheduled workflows after 60 days without any commit in the repo; it emails the repo owner first.
+
+## 12. Cloudflare usage (TEL-25)
+
+`cf-usage.yml` runs `scripts/cf-usage.mjs` on the 1st of each month (and by hand). It reads the last 30 full days
+of usage from Cloudflare's GraphQL Analytics API and posts **one** message to Slack **#alerts**: one line per metric
+with the worst day against the free plan's daily limit, the daily average and, where Cloudflare splits it by worker,
+the staging share. 🟢 under 70%, 🟡 from 70%, 🔴 from 90%. ⚪ means that metric could not be read.
+
+- Free limits are per account and per UTC day, so production and staging count together.
+- Limits checked in the Cloudflare docs on 2026-12-05: Workers requests 100,000/day; KV reads 100,000/day; KV writes,
+  deletes and lists 1,000/day each; Durable Objects requests 100,000/day and duration 13,000 GB-s/day. If Cloudflare
+  changes them, change `METRICS` in the script.
+- Secrets (repository, Kostas): `CLOUDFLARE_USAGE_TOKEN` (an API token with only «Account Analytics: Read», nothing
+  else, so it can read numbers and change nothing) and `CLOUDFLARE_ACCOUNT_ID`. These are repository secrets, separate
+  from the deploy token in the `staging`/`production` Environments. `SLACK_ALERTS_WEBHOOK` as in section 11.
+- The run turns red only when no metric can be read (wrong token or account id).
+- Try it by hand: Actions → «Cloudflare usage» → Run workflow (tick «Dry run» to post nothing). Locally:
+  `CLOUDFLARE_USAGE_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… node scripts/cf-usage.mjs --dry`.
+
+## 13. Done feed (TEL-454)
+
+`done-feed.yml` runs `scripts/done-feed.mjs` every day at 21:00 Athens (two crons, 18:03 and 19:03 UTC, for summer and
+winter time; the script skips the one that is not 21:xx in Athens) and by hand. It reads the Telematica cards of Code
+Tasks in Notion that are **Done** and posts to Slack **#9-done**:
+
+- every evening, if any card became Done since 21:00 the day before: one short line per person, ✅ cards closed and
+  🔄 cards still open (In progress or In review), and a link to Code Tasks. No card list: it is meant to be read at a glance;
+- on **Sundays**, also the **ranking** of the week (the 7 days up to 21:00 Sunday), one line per person with ✅, ⭐ points
+  and 🔄. Points come from the size of the card's PR (field `PR`), counted automatically: lines added + removed,
+  without generated data and lock files (`SKIP` in the script): up to 50 → 1, up to 300 → 2, more → 3. A card without a PR counts 1; a card without an
+  Owner counts for nobody. Both are named.
+- **Credit = the card's `Owner`**, the person who did the work. Review and merge give no credit. Rule: `docs/WORKFLOW.md`.
+- When a card closed: its last edit, if that was on its `Completed on` day (or it has none); otherwise 20:59 Athens on
+  its `Completed on` day, so a later edit does not post it again. A card closed after 21:00 goes in the next evening.
+- Nothing to post → no message. The run turns red only when Notion cannot be read or Slack refuses the message.
+- Secrets (repository, Kostas): `NOTION_TASKS_TOKEN` (a Notion integration with **read** access, connected to the Code
+  Tasks database only) and `SLACK_DONE_WEBHOOK` (an Incoming Webhook of the Slack app for #9-done).
+- Try it by hand: Actions → «Done feed» → Run workflow (choose day/week, tick «Dry run» to post nothing). Locally:
+  `NOTION_TASKS_TOKEN=… node scripts/done-feed.mjs --week --dry`.
+
+## 14. The `dev` branch for a big release (0.9.6)
+
+Kostas, 2026-12-06: a big release (0.9.6, the smart A→B planner, TEL-451) is built on a long-lived branch `dev`,
+the way the glass UI was built on its own branch before it went to `main` (TEL-83, PR 102).
+
+- `dev` started from `main` on 2026-12-06. It is protected like `main`: no direct push, no delete, PR with Kostas's review. Only Kostas merges into it.
+- Every card of the big release: branch `<who>/TEL-<id>-<slug>` from `dev`, PR with base `dev`. The usual checks (`test`, `merge-window`, Lighthouse, the Cloudflare preview) run on it as on any PR.
+- Only finished work goes into `dev` (or work hidden behind a switch). Half-done work stays on its own branch. Each PR is first tried on its own preview and needs `test` green; then Kostas merges. So two people can work on `dev` at the same time: one person's unfinished work never breaks the other's tests, and each tests their own changes on their own preview.
+- Small fixes for users still go to `main` as before. Whoever merges one also opens a PR `main` → `dev` (or merges `main` into `dev` in the next card's PR), so `dev` never falls behind.
+- Fixed test address: Cloudflare Workers Builds gives the branch its own preview alias, `https://dev-patra-bus-dev.patra-bus.workers.dev/` (`?demo` works there too). It updates after each merge into `dev`. Like every preview it calls the production worker (section 5).
+- Worker changes of the big release: test them on staging by hand (section 6: Actions, Worker deploy, Run workflow, branch `dev`, target `staging`). A merge to `main` puts staging back on `main`.
+- When `dev` is ready: one PR `dev` → `main`, Kostas says «merge», then the Release (section 9). After that `dev` is reset to `main` for the next big release, or deleted.

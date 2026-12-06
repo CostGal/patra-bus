@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { rateLimited, rateMemoryKeys } from '../worker/src/index.js';
+import worker, { rateLimited, rateBlocked, rateMemoryKeys, readBodyCapped } from '../worker/src/index.js';
 
 const ALLOWED_ORIGIN = 'https://costgal.github.io,http://localhost:8080,https://patra-bus-dev.patra-bus.workers.dev,https://*-patra-bus-dev.patra-bus.workers.dev';
 const PROD = 'https://costgal.github.io';
@@ -30,14 +30,15 @@ const post = (body, { origin = PROD, type = 'application/json', ip = '10.9.9.9' 
 
 const ctx = { waitUntil() {} };
 
-test('count: open and install from the app add 1 with the city, answer 204', async () => {
+test('count: every app metric adds 1 with the city, answer 204', async () => {
   const { env, sent, ip } = setup();
-  for (const metric of ['open', 'install']) {
+  const metrics = ['open', 'install', 'new_device', 'active_week', 'active_month'];
+  for (const metric of metrics) {
     const res = await worker.fetch(post({ metric, city: 'corfu' }, { ip }), env, ctx);
     assert.equal(res.status, 204);
     assert.equal(res.headers.get('Access-Control-Allow-Origin'), PROD);
   }
-  assert.deepEqual(sent.map(({ metric, city }) => [metric, city]), [['open', 'corfu'], ['install', 'corfu']]);
+  assert.deepEqual(sent.map(({ metric, city }) => [metric, city]), metrics.map((m) => [m, 'corfu']));
 });
 
 test('count: only city and metric are kept, extra fields are ignored', async () => {
@@ -103,6 +104,40 @@ test('count: a too large Content-Length is 413 before the rate limit, nothing co
   assert.equal(sent.length, 1);
 });
 
+// TEL-415: a body sent in chunks, with no Content-Length, that never ends unless someone stops reading it.
+const endless = () => {
+  let pulled = 0, cancelled = false;
+  const stream = new ReadableStream({
+    pull(c) { pulled++; c.enqueue(new TextEncoder().encode('x'.repeat(100))); },
+    cancel() { cancelled = true; },
+  });
+  return { stream, state: () => ({ pulled, cancelled }) };
+};
+
+test('readBodyCapped: stops reading past the limit and cancels the stream (TEL-415)', async () => {
+  const { stream, state } = endless();
+  const req = new Request('https://w.example/x', { method: 'POST', body: stream, duplex: 'half' });
+  assert.equal(req.headers.get('Content-Length'), null);
+  assert.equal(await readBodyCapped(req, 200), null);
+  assert.ok(state().pulled <= 4, `read ${state().pulled} chunks`);
+  assert.equal(state().cancelled, true);
+  assert.equal(await readBodyCapped(new Request('https://w.example/x', { method: 'POST', body: 'αβγ' }), 200), 'αβγ');
+  assert.equal(await readBodyCapped(new Request('https://w.example/x', { method: 'POST', body: 'x'.repeat(200) }), 200), 'x'.repeat(200));
+  assert.equal(await readBodyCapped(new Request('https://w.example/x', { method: 'POST', body: 'x'.repeat(201) }), 200), null);
+});
+
+test('count: a chunked body with no Content-Length is cut at the limit, 413, nothing counted (TEL-415)', async () => {
+  const { env, sent, ip } = setup();
+  const { stream, state } = endless();
+  const req = new Request('https://w.example/api/count', {
+    method: 'POST', body: stream, duplex: 'half',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, Origin: PROD },
+  });
+  assert.equal((await worker.fetch(req, env, ctx)).status, 413);
+  assert.equal(state().cancelled, true);
+  assert.equal(sent.length, 0);
+});
+
 // A fake Workers Rate Limiting binding (TEL-402): remembers the keys it saw, answers `success` or throws.
 const fakeLimit = (answer) => {
   const keys = [];
@@ -163,4 +198,30 @@ test('in-memory limiter: an IP with no request in the last 10 minutes is dropped
   for (let i = 0; i < 3; i++) assert.equal(rateLimited('report:198.51.100.5', T + 31 * MIN, 3), false);
   assert.equal(rateLimited('report:198.51.100.5', T + 32 * MIN, 3), true);
   assert.ok(rateMemoryKeys().includes('report:198.51.100.5'));
+});
+
+test('rateBlocked: checks without recording; an IP not in memory is not added (TEL-403, rule 4)', () => {
+  const T = 1_950_000_000_000;
+  for (let i = 0; i < 10; i++) assert.equal(rateBlocked('admin:198.51.100.9', T, 3), false);
+  assert.ok(!rateMemoryKeys().includes('admin:198.51.100.9'));
+  for (let i = 0; i < 3; i++) rateLimited('admin:198.51.100.9', T, 3);
+  assert.equal(rateBlocked('admin:198.51.100.9', T + 1, 3), true);
+  assert.equal(rateBlocked('admin:198.51.100.9', T + 10 * 60_000, 3), false, '10 minutes after the last wrong try');
+});
+
+test('stats: the right token never runs into the limit; 3 wrong tokens block even the right one (TEL-403)', async () => {
+  const STATS_TOKEN = 'stats-test-token-0123456789';
+  const env = {
+    ALLOWED_ORIGIN,
+    STATS_TOKEN,
+    COUNTERS: { idFromName: (n) => n, get: () => ({ fetch: async () => new Response('{"rows":[]}') }) },
+  };
+  const ip = '10.8.8.8';
+  const req = (token) =>
+    new Request('https://w.example/api/admin/counts', { headers: { Authorization: `Bearer ${token}`, 'CF-Connecting-IP': ip } });
+  for (let i = 0; i < 6; i++) assert.equal((await worker.fetch(req(STATS_TOKEN), env, ctx)).status, 200);
+  assert.ok(!rateMemoryKeys().includes(`admin:${ip}`), 'a right token leaves no IP in memory');
+  for (let i = 0; i < 3; i++) assert.equal((await worker.fetch(req('wrong'), env, ctx)).status, 401);
+  assert.equal((await worker.fetch(req(STATS_TOKEN), env, ctx)).status, 429);
+  assert.equal((await worker.fetch(req('wrong'), env, ctx)).status, 429);
 });

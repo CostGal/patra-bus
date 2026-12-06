@@ -143,14 +143,21 @@ function json(cors, data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), { status, headers: headers(cors, extra) });
 }
 
+// TEL-435: caches.default is shared by every worker on the same zone (staging-api and api.projectcodehq.com), so
+// each worker writes under its own namespace: var CACHE_NS in wrangler.toml, "prod" when it is not set.
+export function cacheKey(env, key) {
+  const ns = (env && env.CACHE_NS) || 'prod';
+  return new Request(`https://patra-bus.cache/${ns}/${key}`);
+}
+
 // Serves from caches.default or builds via produce() -> JSON string. Returns { body, hit }.
 // The cached copy carries max-age. If the Cache API is unusable (seen as a risk inside Durable
 // Objects) a short KV memo with the same TTL keeps the per-stop floor.
 async function cachedBody(env, ctx, key, ttl, produce) {
-  const cacheKey = new Request(`https://patra-bus.cache/${key}`);
+  const ck = cacheKey(env, key);
   let viaKv = false;
   try {
-    const hit = await caches.default.match(cacheKey);
+    const hit = await caches.default.match(ck);
     if (hit) return { body: await hit.text(), hit: true };
   } catch {
     viaKv = true;
@@ -162,7 +169,7 @@ async function cachedBody(env, ctx, key, ttl, produce) {
     viaKv
       ? env.KV.put(`memo/${key}`, JSON.stringify({ t: Date.now(), body }), { expirationTtl: 60 })
       : caches.default.put(
-          cacheKey,
+          ck,
           new Response(body, {
             headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${ttl}` },
           }),
@@ -217,7 +224,7 @@ export const answerCounts = (result) => {
 // timeout, no token), so a broken citybus gets fewer calls, not more. Same Cache API / KV fallback as cachedBody.
 async function failMarked(env, key) {
   try {
-    return Boolean(await caches.default.match(new Request(`https://patra-bus.cache/${key}`)));
+    return Boolean(await caches.default.match(cacheKey(env, key)));
   } catch {
     try {
       const t = await env.KV.get(`memo/${key}`, 'json');
@@ -231,7 +238,7 @@ async function failMarked(env, key) {
 async function markFail(env, key) {
   try {
     await caches.default.put(
-      new Request(`https://patra-bus.cache/${key}`),
+      cacheKey(env, key),
       new Response('1', { headers: { 'Cache-Control': `public, max-age=${FAIL_TTL_S}` } }),
     );
   } catch {
@@ -267,6 +274,12 @@ export function rateLimited(ip, now, max = RATE_MAX) {
   if (recent.size > 5000) recent.delete(recent.keys().next().value);
   return false;
 }
+// TEL-403: the same check as rateLimited(), but it records nothing: an IP that is not in memory is not added. For the
+// stats page, which asks this before it compares the token and records only wrong tokens (with rateLimited()).
+export function rateBlocked(ip, now, max = RATE_MAX) {
+  sweep(now);
+  return (recent.get(ip) || []).filter((t) => now - t < RATE_WINDOW_MS).length >= max;
+}
 // TEL-402: Cloudflare's Rate Limiting binding (wrangler.toml [[ratelimits]]): approximate, per Cloudflare location, but
 // shared by every isolate there, unlike `recent` above. Key = route + IP, never stored or logged by us. No binding (tests,
 // local) or an error -> the request passes: the in-memory limit and the daily cap still apply.
@@ -289,6 +302,29 @@ function originAllowed(env, request) {
   return !origin || isAllowedOrigin(env, origin);
 }
 
+// TEL-415: read the body as text but stop once it passes `max` bytes, so a chunked upload with no Content-Length is not
+// read in full before the size check. Returns null when too large.
+export async function readBodyCapped(request, max) {
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      try { await reader.cancel(); } catch { /* already closed */ }
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) { all.set(c, at); at += c.byteLength; }
+  return new TextDecoder().decode(all);
+}
+
 // POST /api/report: problem report -> Notion. Order matters: cheap refusals first, the honeypot answers like a success.
 async function reportRoute(request, env, cors) {
   if (request.method !== 'POST') return json(cors, { error: 'not_found' }, 404);
@@ -302,8 +338,8 @@ async function reportRoute(request, env, cors) {
     return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '600' });
   }
   if (await edgeLimited(env.REPORT_LIMIT, `report:${ipOf(request)}`)) return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '60' });
-  const body = await request.text();
-  if (new TextEncoder().encode(body).length > MAX_REPORT_BYTES) return json(cors, { error: 'too_large' }, 413);
+  const body = await readBodyCapped(request, MAX_REPORT_BYTES);
+  if (body === null) return json(cors, { error: 'too_large' }, 413);
   let raw;
   try {
     raw = JSON.parse(body);
@@ -325,7 +361,7 @@ async function reportRoute(request, env, cors) {
 }
 
 // The only metrics the app may report; every other metric is the worker's own (`feedback`, TEL-396 data quality).
-export const APP_METRICS = ['open', 'install'];
+export const APP_METRICS = ['open', 'install', 'new_device', 'active_week', 'active_month'];
 const MAX_COUNT_BYTES = 200;
 const COUNT_RATE_MAX = 20;
 const DEV_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
@@ -342,8 +378,8 @@ async function countRoute(request, env, cors) {
     return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '600' });
   }
   if (await edgeLimited(env.COUNT_LIMIT, `count:${ipOf(request)}`)) return json(cors, { error: 'rate_limited' }, 429, { 'Retry-After': '60' });
-  const body = await request.text();
-  if (new TextEncoder().encode(body).length > MAX_COUNT_BYTES) return json(cors, { error: 'too_large' }, 413);
+  const body = await readBodyCapped(request, MAX_COUNT_BYTES);
+  if (body === null) return json(cors, { error: 'too_large' }, 413);
   let raw;
   try {
     raw = JSON.parse(body);
@@ -378,8 +414,10 @@ export default {
       if (pathname === '/api/report') return await reportRoute(request, env, cors);
       if (pathname === '/api/count') return await countRoute(request, env, cors);
       // Private stats: no CORS headers on purpose, so no other site can read the answer.
+      const adminKey = `admin:${request.headers.get('CF-Connecting-IP') || 'local'}`;
       const admin = await adminRoute(request, env, {
-        limited: () => rateLimited(`admin:${request.headers.get('CF-Connecting-IP') || 'local'}`, Date.now(), REPORT_RATE_MAX),
+        blocked: () => rateBlocked(adminKey, Date.now(), REPORT_RATE_MAX),
+        failed: () => { rateLimited(adminKey, Date.now(), REPORT_RATE_MAX); },
       });
       if (admin) return admin;
       // TEL-256: push is removed (v4 migration). Every /api/push/* answers 404 with CORS, so old installs empty

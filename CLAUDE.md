@@ -25,7 +25,7 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
 1. **`main` is protected.** No push to `main`; everything lands by PR. Only Kostas merges. Claude merges only in
    Kostas's own session, when he says "merge" in chat for that PR and its checks have passed. In any other session, never.
 2. **One branch per card:** `<who>/TEL-<id>-<slug>`, inside this repo (no fork). `<who>` writes the code: `claude`,
-   `kostas`, `amarildo` or `fanis` (e.g. `claude/TEL-210-stats-cache`). The id comes from the Notion card: no card, no branch.
+   `kostas`, `amarildo` or `fanis` (e.g. `claude/TEL-210-stats-cache`). The id comes from the Notion card: no card, no branch. Big releases: branch `dev`, see `docs/CI-AND-DEPLOY.md` §14.
 3. **Every text the user sees exists in Greek and English.** Greek is the key in `t()`/`tn()`/`N_()` (`web/js/i18n.js`);
    English goes in `web/js/i18n-en.js` or `i18n-en-<feature>.js`. `npm run check:i18n` must pass.
 4. **No analytics, telemetry or tracking:** no third-party scripts, no fingerprinting, no beacons. Diagnostics leave the
@@ -52,7 +52,7 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
 6. **The user's location stays on the device.** It is not sent to our worker, not stored (localStorage holds only the
    flag `patra-bus:loc-granted`), and not put in an app URL, share link, reminder or report. Two exceptions, both
    requests straight from the browser to a third party: **OSRM** (`walk.js`) gets the start and end of a walking leg at
-   5 decimals (~1 m): for the "near you" card, for the walk to a stop and for the walking legs of a trip; **Photon**
+   5 decimals (~1 m): for the walk to a stop and for the walking legs of a trip; **Photon**
    (`geocode.js`) gets the typed text and a `lat`/`lon` bias rounded to 2 decimals (~1 km). A trip's start, when it is
    your location, is never put in the app URL or a share link. One more case (Kostas, 2026-11-22, TEL-365): on a cold
    start at home with location already allowed, the app picks the nearest stop on the device and opens its card. Only
@@ -88,6 +88,10 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
   at deploy, so don't bump it by hand. The service worker caches nothing from `/api/` or other origins, except
   OpenFreeMap map assets.
 - **Anything the user touches** follows `docs/DESIGN.md`.
+- **Slack messages sent by Claude** (Kostas, 2026-12-06, TEL-452) all go to `#8-claude` (`C0CPV707S74`), never to
+  another channel. One topic = one thread; its first message starts with the card, e.g. «TEL-435 · Custom domain».
+  Every update is a reply in that same thread, not a new message. When the topic is closed, put ✅ on the thread's
+  first message. Deploy (`#deploys`) and alert (`#alerts`) messages from GitHub Actions are not Claude's and stay where they are.
 
 ## How to work
 - Plan first: a short plan in plain words, then wait for the OK before editing. One card = one branch = one PR; if the

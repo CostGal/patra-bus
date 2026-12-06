@@ -1,5 +1,6 @@
-// The private /stats page (TEL-392): a static HTML page with the token form and the charts. It holds no data and no
-// secret; with the right token it calls GET /api/admin/counts (admin.js) and draws the answer. English only (Kostas,
+// The private /stats page (TEL-392): a static HTML page with the token form and the charts. Two tabs: «Usage» and
+// «Data quality» (TEL-396: the worker's calls to citybus.gr, failures, live and scheduled arrivals, live share).
+// It holds no data and no secret; with the right token it calls GET /api/admin/counts (admin.js) and draws the answer. English only (Kostas,
 // 2026-11-27): CLAUDE.md rule 3 is for the app, not this page.
 //
 // /stats#demo shows made-up numbers made in the page itself: it never calls the API, the token form is gone, a DEMO
@@ -13,18 +14,39 @@
 import { CITIES } from '../../web/js/cities.js';
 
 // What the page shows for each metric. `meaning` is the line under a headline number; `up` says what a rise means:
-// 'good' (green up, orange down) or 'warn' (orange up, green down). A metric that is not here (a new one before its
-// labels are added) still shows, under its code, in grey. `push` is on the whitelist but nothing records it: hidden.
+// 'good' (green up, orange down), 'warn' (orange up, green down) or 'neutral' (grey either way). A metric that is not
+// here (a new one before its labels are added) still shows, under its code, in grey, on «Usage». `push` is on the
+// whitelist but nothing records it: hidden.
+// `groups`: the metrics of each tab, in card order. «Data quality» (TEL-396) has the worker's own counters and one
+// share worked out in the page (`ratio`: num / (num + the rest of den)); its metrics never show on «Usage».
 export const LABELS = {
-  metric: { feedback: 'Feedback', open: 'Opens', install: 'Installs', push: 'Push' },
+  metric: {
+    feedback: 'Feedback', open: 'Opens', install: 'Installs', push: 'Push',
+    new_device: 'New devices', active_week: 'Active this week', active_month: 'Active this month',
+    live_share: 'Live share', upstream: 'Citybus calls', upstream_fail: 'Failed calls', live_arr: 'Live arrivals', sched_arr: 'Scheduled arrivals',
+    fail_rate: 'Failure rate',
+  },
   meaning: {
     open: 'Devices that opened the app, once a day each; a device used every day counts 7 times.',
     install: 'First launch as an installed app, once per device.',
+    new_device: 'Devices that opened the app for the first time ever, once per device.',
+    active_week: 'Devices counted on their first open of each week (Monday to Sunday): a week of days adds up to that week\'s active devices.',
+    active_month: 'Devices counted on their first open of each calendar month: a month of days adds up to that month\'s active devices.',
     feedback: 'Problem reports sent from the form. Up is a warning.',
+    live_share: 'Of the arrivals the worker sent, the share with a real bus on the map. The rest were timetable only.',
+    upstream: 'Real calls to citybus.gr for live arrivals (cache misses). Answers from the cache are not counted.',
+    upstream_fail: 'Calls to citybus.gr that failed: an error, an empty or broken answer, no token, or no answer in 8 s.',
+    live_arr: 'Arrivals sent as live. It counts answers, not buses: the same bus counts again in every fresh answer.',
+    sched_arr: 'Arrivals sent from the timetable only, with no bus on the map.',
   },
-  up: { open: 'good', install: 'good', feedback: 'warn' },
-  order: ['open', 'install', 'feedback'],
+  up: { open: 'good', install: 'good', new_device: 'good', active_week: 'good', active_month: 'good', feedback: 'warn', live_share: 'good', upstream: 'neutral', upstream_fail: 'warn', live_arr: 'neutral', sched_arr: 'neutral', fail_rate: 'warn' },
+  order: ['open', 'active_week', 'active_month', 'new_device', 'install', 'feedback'],
   hidden: ['push'],
+  groups: { quality: ['live_share', 'upstream', 'upstream_fail', 'live_arr', 'sched_arr'] },
+  ratio: {
+    live_share: { num: 'live_arr', den: ['live_arr', 'sched_arr'] },
+    fail_rate: { num: 'upstream_fail', den: ['upstream'] },
+  },
   cities: Object.values(CITIES).map((c) => c.id),
   city: { '': 'No city', ...Object.fromEntries(Object.values(CITIES).map((c) => [c.id, c.name.en])) },
 };
@@ -47,11 +69,33 @@ export function makeDemo(today, labels) {
   const series = {
     open: { [patra]: gen(48, 22, 1, 9), [corfu]: gen(6, 7, 1, 1) },
     install: { [patra]: gen(0.6, 2.4, 0.5, 0), [corfu]: gen(0.2, 1, 0.2, 0) },
+    new_device: { [patra]: gen(1, 4, 0.8, 2), [corfu]: gen(0.3, 1.5, 0.4, 0) },
     feedback: { [patra]: gen(0.4, 1.2, 0.25, 0.8), [corfu]: gen(0.2, 0.8, 0.1, 0), '': gen(0, 1, 0.05, 0) },
   };
+  // TEL-397: first open of the week / month peaks on Monday / the 1st and fades through the period.
+  const sinceStart = (day, kind) => (kind === 'week' ? (new Date(day + 'T00:00:00Z').getUTCDay() + 6) % 7 : Number(day.slice(8, 10)) - 1);
+  const active = (base, kind) => days60.map((day) => Math.round(base * (0.5 + 0.3 * rnd()) / (1 + sinceStart(day, kind))));
+  series.active_week = { [patra]: active(70, 'week'), [corfu]: active(9, 'week') };
+  series.active_month = { [patra]: active(110, 'month'), [corfu]: active(14, 'month') };
   series.feedback[patra].splice(53, 7, 1, 0, 2, 0, 1, 1, 0); // a busier week for reports, so the warning colour shows
-  series.open[patra][59] = Math.round(series.open[patra][59] * 0.45); // today is not over yet
-  series.open[corfu][59] = Math.round(series.open[corfu][59] * 0.45);
+  // Data quality (TEL-396): calls, failures (about 1-2 %, one bad day for citybus) and live / scheduled arrivals.
+  const OUTAGE = 56;
+  const quality = (calls, perCall, share) => {
+    const up = gen(calls, calls * 0.25, 1, 0);
+    const fail = up.map((n, i) => Math.round(n * (i === OUTAGE ? 0.3 : 0.01 + 0.01 * rnd())));
+    const arr = up.map((n, i) => (n - fail[i]) * perCall);
+    const live = arr.map((n) => Math.round(n * (share - 0.04 + 0.08 * rnd())));
+    return { up, fail, live, sched: arr.map((n, i) => Math.round(n) - live[i]) };
+  };
+  const qp = quality(1100, 6.5, 0.7);
+  const qc = quality(130, 5, 0.45);
+  series.upstream = { [patra]: qp.up, [corfu]: qc.up };
+  series.upstream_fail = { [patra]: qp.fail, [corfu]: qc.fail };
+  series.live_arr = { [patra]: qp.live, [corfu]: qc.live };
+  series.sched_arr = { [patra]: qp.sched, [corfu]: qc.sched };
+  for (const m of ['open', 'upstream', 'upstream_fail', 'live_arr', 'sched_arr']) { // today is not over yet
+    for (const c of [patra, corfu]) series[m][c][59] = Math.round(series[m][c][59] * 0.45);
+  }
   const totals = [];
   const days = [];
   for (const metric of Object.keys(series)) {
@@ -67,7 +111,20 @@ export function makeDemo(today, labels) {
 }
 
 // Everything the page does in the browser. LABELS and makeDemo come in as arguments.
-function page(LABELS, makeDemo) {
+// TEL-430: the line under the token form when /api/admin/counts did not give the numbers. `status` is the HTTP status,
+// or 0 when the server did not answer at all; `body` is the parsed JSON answer, or null. It reads the answer's `error`
+// field first, then the status. It never shows the token: it gets only these two.
+export function loginError(status, body) {
+  const code = body && typeof body.error === 'string' ? body.error : '';
+  if (status === 0) return 'Could not reach the server. Check your connection and try again.';
+  if (code === 'stats_unavailable') return 'Stats are not set up on this server yet (no stats token). Your token was not checked. Ask whoever runs the server to set it up.';
+  if (code === 'unauthorized' || status === 401) return 'Wrong token. Check it and try again.';
+  if (code === 'rate_limited' || status === 429) return 'Too many wrong tokens. Wait 10 minutes and try again.';
+  if (status >= 500) return 'The server had a problem (HTTP ' + status + '). Try again in a few minutes.';
+  return 'Unexpected answer from the server (HTTP ' + status + ').';
+}
+
+function page(LABELS, makeDemo, loginError) {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const name = (kind, v) => esc(LABELS[kind][v] ?? v);
@@ -88,9 +145,12 @@ function page(LABELS, makeDemo) {
   const st = { data: null, period: 7, city: 'all', metric: null, pick: null, tab: 'usage' };
 
   // ---- numbers out of the answer ----
+  // Metrics of «Data quality» as stored (not the shares worked out from them); they never show on «Usage».
+  const QUALITY = LABELS.groups.quality.filter((m) => !LABELS.ratio[m]);
   const metricsOf = (d) => [...new Set(d.totals.map((t) => t.metric))]
-    .filter((m) => !LABELS.hidden.includes(m))
+    .filter((m) => !LABELS.hidden.includes(m) && !QUALITY.includes(m))
     .sort((a, b) => ((LABELS.order.indexOf(a) + 1) || 99) - ((LABELS.order.indexOf(b) + 1) || 99));
+  const hasQuality = (d) => d.totals.some((t) => QUALITY.includes(t.metric));
   const zero = () => st.data.days60.map(() => 0);
   const seriesOf = (metric, city) => {
     const s = zero();
@@ -112,22 +172,51 @@ function page(LABELS, makeDemo) {
   const noneIn = (metric) => sum(seriesOf(metric, ''), N() - st.period) > 0;
   const periodSums = (s) => [sum(s, N() - st.period), sum(s, N() - 2 * st.period, N() - st.period)];
 
+  // ---- shares (Live share, failure rate): worked out in the page from the stored counts ----
+  // A share with nothing under it (0 / 0) is null and shows as «—», never NaN.
+  const share = (n, d) => (d ? n / d : null);
+  const ratioOf = (metric) => LABELS.ratio[metric] || (metric === 'upstream_fail' ? LABELS.ratio.fail_rate : null);
+  const parts = (r, city) => [seriesOf(r.num, city), r.den.map((m) => seriesOf(m, city)).reduce((a, s) => a.map((v, i) => v + s[i]))];
+  const dailyShare = (r, city) => { const [n, d] = parts(r, city); return n.map((v, i) => share(v, d[i])); };
+  const periodShare = (r, city) => {
+    const [n, d] = parts(r, city);
+    const p = (from, to) => share(sum(n, from, to), sum(d, from, to));
+    return [p(N() - st.period), p(N() - 2 * st.period, N() - st.period)];
+  };
+  const pct = (v, dec = 0) => (v === null ? '—' : (v * 100).toFixed(dec) + '%');
+  const decOf = (r) => (r === LABELS.ratio.fail_rate ? 1 : 0);
+  // The change of a share, in percentage points.
+  const chipPts = (metric, now, before, words) => {
+    if (now === null || before === null) return '<span class="chip flat" title="Not enough data to compare">—</span>';
+    const d = Math.round((now - before) * 1000) / 10;
+    const label = !d ? '= same' : (d > 0 ? '▲ ' : '▼ ') + Math.abs(d).toFixed(1) + ' pts'; // one decimal (Amarildo, 2026-12-05)
+    const what = { good: 'better', warn: 'worse', flat: 'no change' }[tone(metric, d)];
+    return '<span class="chip ' + tone(metric, d) + '" title="' + esc(pct(now, 1) + ' against ' + pct(before, 1) + ' (' + what + ')') + '">' + label +
+      (words ? ' <span class="w">vs previous ' + st.period + ' days</span>' : '') + '</span>';
+  };
+
   // A rise is good or a warning by metric; a fall is the opposite; an unknown metric is grey either way.
   const tone = (metric, d) => {
     if (!d) return 'flat';
     const up = LABELS.up[metric];
-    if (!up) return 'flat';
+    if (!up || up === 'neutral') return 'flat';
     return d > 0 ? up : (up === 'good' ? 'warn' : 'good');
   };
   const chip = (metric, now, before, words) => {
     const d = now - before;
     const label = !d ? '= same' : (d > 0 ? '▲ ' : '▼ ') + (before ? Math.round(Math.abs(d) / before * 100) + '%' : 'new');
-    const what = { good: 'better', warn: 'worse', flat: 'no change' }[tone(metric, d)];
+    const what = !d ? 'no change' : LABELS.up[metric] === 'neutral' ? 'neither good nor bad' : { good: 'better', warn: 'worse', flat: 'no change' }[tone(metric, d)];
     return '<span class="chip ' + tone(metric, d) + '" title="' + esc(fmt(now) + ' against ' + fmt(before) + ' (' + what + ')') + '">' + label +
       (words ? ' <span class="w">vs previous ' + st.period + ' days</span>' : '') + '</span>';
   };
 
   // ---- drawing ----
+  // «1.4% of calls» next to Failed calls.
+  const rateOf = (metric) => {
+    if (metric !== 'upstream_fail') return '';
+    return '<span class="rate">' + pct(periodShare(LABELS.ratio.fail_rate, st.city)[0], 1) + ' of calls</span>';
+  };
+
   const sparkline = (metric) => {
     const s = seriesOf(metric, st.city).slice(-30);
     const max = Math.max(1, ...s);
@@ -136,7 +225,30 @@ function page(LABELS, makeDemo) {
       (LABELS.up[metric] === 'warn' ? 'sw' : 'sg') + '" points="' + pts + '" vector-effect="non-scaling-stroke"/></svg>';
   };
 
+  // The sparkline of a share: the days with no data are left out.
+  const sparkShare = (metric) => {
+    const s = dailyShare(LABELS.ratio[metric], st.city).slice(-30);
+    const max = Math.max(0.01, ...s.filter((v) => v !== null));
+    const pts = s.map((v, i) => (v === null ? null : (i * 300 / 29).toFixed(1) + ',' + (32 - v / max * 28).toFixed(1))).filter(Boolean).join(' ');
+    return '<svg class="spark" viewBox="0 0 300 34" preserveAspectRatio="none" aria-hidden="true"><polyline class="sg" points="' + pts + '" vector-effect="non-scaling-stroke"/></svg>';
+  };
+
+  const shareCard = (metric) => {
+    const r = LABELS.ratio[metric];
+    const [now, before] = periodShare(r, st.city);
+    const cities = st.city === 'all' ? LABELS.cities.map((c) => {
+      const [a, b] = periodShare(r, c);
+      return '<span><i class="dot c-' + (LABELS.cities.indexOf(c) + 1) + '"></i>' + name('city', c) + ' <b>' + pct(a) + '</b> ' + chipPts(metric, a, b) + '</span>';
+    }).join('') : '';
+    return '<button type="button" class="kpi" data-metric="' + esc(metric) + '" aria-pressed="' + (metric === st.metric) + '">' +
+      '<span class="kh"><span>' + name('metric', metric) + '</span><span>last ' + st.period + ' days</span></span>' +
+      '<span class="row"><span class="big">' + pct(now) + '</span>' + chipPts(metric, now, before, true) + '</span>' +
+      (cities ? '<span class="cities">' + cities + '</span>' : '') + sparkShare(metric) +
+      '<span class="meaning">' + esc(LABELS.meaning[metric]) + '</span></button>';
+  };
+
   const card = (metric) => {
+    if (LABELS.ratio[metric]) return shareCard(metric);
     const [now, before] = periodSums(seriesOf(metric, st.city));
     const cities = st.city === 'all' ? citiesOf(metric, noneIn(metric)).map((c) => {
       const [a, b] = periodSums(seriesOf(metric, c));
@@ -145,7 +257,7 @@ function page(LABELS, makeDemo) {
     const meaning = LABELS.meaning[metric];
     return '<button type="button" class="kpi" data-metric="' + esc(metric) + '" aria-pressed="' + (metric === st.metric) + '">' +
       '<span class="kh"><span>' + name('metric', metric) + '</span><span>last ' + st.period + ' days</span></span>' +
-      '<span class="row"><span class="big">' + fmt(now) + '</span>' + chip(metric, now, before, true) + '</span>' +
+      '<span class="row"><span class="big">' + fmt(now) + '</span>' + chip(metric, now, before, true) + rateOf(metric) + '</span>' +
       (cities ? '<span class="cities">' + cities + '</span>' : '') + sparkline(metric) +
       (meaning ? '<span class="meaning">' + esc(meaning) + '</span>' : '') + '</button>';
   };
@@ -155,6 +267,7 @@ function page(LABELS, makeDemo) {
   const chart = () => {
     const box = $('chartbox');
     if (!box) return;
+    if (ratioOf(st.metric)) return shareChart(box, ratioOf(st.metric));
     const W = Math.max(280, Math.round(box.clientWidth));
     const H = W < 600 ? 220 : 300;
     const L = 34, B = 26, T = 10;
@@ -192,11 +305,43 @@ function page(LABELS, makeDemo) {
     box.innerHTML = '<svg class="chart" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">' + s + '</svg>';
   };
 
+  // A share per day (Live share, failure rate): one bar per day for the chosen city, or all cities together.
+  const shareChart = (box, r) => {
+    const W = Math.max(280, Math.round(box.clientWidth));
+    const H = W < 600 ? 220 : 300;
+    const L = 40, B = 26, T = 10;
+    const n = st.period;
+    const start = N() - n;
+    const s = dailyShare(r, st.city).slice(start);
+    const dec = decOf(r);
+    // Four grid steps of whole percents: 0-100% for the live share, from 0-4% up for the failure rate.
+    const top = r === LABELS.ratio.live_share ? 1 : 4 * Math.max(1, Math.ceil(Math.max(0, ...s.filter((v) => v !== null)) * 100 / 4)) / 100;
+    const y = (v) => H - B - v / top * (H - B - T);
+    const bw = (W - L) / n;
+    const gap = Math.min(6, bw * 0.2);
+    const cls = 'bar c-' + (st.city === 'all' ? 1 : LABELS.cities.indexOf(st.city) + 1);
+    let out = '';
+    for (let g = 0; g <= 4; g++) out += '<line class="grid" x1="' + L + '" x2="' + W + '" y1="' + y(top * g / 4) + '" y2="' + y(top * g / 4) + '"/><text x="' + (L - 6) + '" y="' + (y(top * g / 4) + 4) + '" text-anchor="end">' + pct(top * g / 4) + '</text>';
+    const every = n <= 7 ? 1 : (W < 600 ? 7 : 5);
+    for (let i = 0; i < n; i++) {
+      const di = start + i;
+      const x = L + i * bw;
+      const day = st.data.days60[di];
+      if (di === st.pick) out += '<rect class="selbg" x="' + x + '" y="0" width="' + bw + '" height="' + (H - B) + '"/>';
+      const v = s[i];
+      if (v) out += '<rect class="' + cls + (di === N() - 1 ? ' partial' : '') + '" x="' + (x + gap / 2) + '" y="' + y(v) + '" width="' + (bw - gap) + '" height="' + (y(0) - y(v)) + '"/>';
+      else out += '<rect class="bar zero" x="' + (x + gap / 2) + '" y="' + (H - B - 1) + '" width="' + (bw - gap) + '" height="1"/>';
+      if ((n - 1 - i) % every === 0) out += '<text x="' + (x + bw / 2) + '" y="' + (H - 8) + '" text-anchor="middle">' + (di === N() - 1 ? 'today' : esc(W < 600 ? tiny(day) : short(day))) + '</text>';
+      out += '<rect class="hit" tabindex="0" role="button" data-pick="' + di + '" x="' + x + '" y="0" width="' + bw + '" height="' + (H - B) + '" aria-label="' +
+        esc(long(day) + ': ' + pct(v, dec)) + '"><title>' + esc(short(day) + ': ' + pct(v, dec)) + '</title></rect>';
+    }
+    box.innerHTML = '<svg class="chart" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">' + out + '</svg>';
+  };
+
   // The day you picked: every metric by city that day, the same weekday a week before, the busiest day of the period.
-  const detail = () => {
+  const detail = (metrics, shares = []) => {
     const i = st.pick;
     const day = st.data.days60[i];
-    const metrics = metricsOf(st.data);
     const cell = (m, c) => st.data.totals.filter((t) => t.metric === m && t.city === c).reduce((a, t) => a + t.series[i], 0);
     const cols = st.city === 'all' ? citiesOf(undefined, metrics.some((m) => cell(m, '') > 0)) : [st.city];
     const head = '<tr><th></th>' + cols.map((c) => '<th class="n">' + name('city', c) + '</th>').join('') + (cols.length > 1 ? '<th class="n">All</th>' : '') + '</tr>';
@@ -205,48 +350,84 @@ function page(LABELS, makeDemo) {
       return '<tr><th scope="row">' + name('metric', m) + '</th>' + v.map((n) => '<td class="n">' + fmt(n) + '</td>').join('') +
         (cols.length > 1 ? '<td class="n"><b>' + fmt(v.reduce((a, b) => a + b, 0)) + '</b></td>' : '') + '</tr>';
     }).join('');
+    const shareRows = shares.map((m) => {
+      const v = cols.map((c) => dailyShare(LABELS.ratio[m], c)[i]);
+      return '<tr class="sh"><th scope="row">' + name('metric', m) + '</th>' + v.map((x) => '<td class="n">' + pct(x) + '</td>').join('') +
+        (cols.length > 1 ? '<td class="n"><b>' + pct(dailyShare(LABELS.ratio[m], 'all')[i]) + '</b></td>' : '') + '</tr>';
+    }).join('');
+    const r = ratioOf(st.metric);
+    const mName = esc(LABELS.metric[r ? (st.metric === 'upstream_fail' ? 'fail_rate' : st.metric) : st.metric] ?? st.metric);
+    const top = '<h3>' + esc(long(day)) + '</h3><p class="meaning">' + (i === N() - 1 ? 'Today, so far' : 'The day you picked') + '</p>' +
+      '<table class="dt">' + head + shareRows + rows + '</table>';
+    if (r) {
+      const s = dailyShare(r, st.city);
+      const m = st.metric === 'upstream_fail' ? 'fail_rate' : st.metric;
+      const dec = decOf(r);
+      const week = i >= 7 ? '<p class="cmp">' + mName + ' vs the same weekday a week before: <b>' + pct(s[i], 1) + '</b> vs ' + pct(s[i - 7], 1) + ' ' + chipPts(m, s[i], s[i - 7]) + '</p>' : '';
+      // The worst day: lowest live share, highest failure rate.
+      const worse = (a, b) => (LABELS.up[m] === 'good' ? a < b : a > b);
+      let w = null;
+      // Today is not over, so it is left out (Amarildo, 2026-12-05).
+      for (let k = N() - st.period; k < N() - 1; k++) if (s[k] !== null && (w === null || worse(s[k], s[w]))) w = k;
+      return top + week + (w === null ? '' : '<p class="cmp">' + (LABELS.up[m] === 'good' ? 'Lowest ' : 'Highest ') + mName.toLowerCase() + ' in the last ' + st.period + ' days: <b>' + esc(short(st.data.days60[w])) + ' · ' + pct(s[w], dec) + '</b></p>');
+    }
     const s = seriesOf(st.metric, st.city);
-    const mName = esc(LABELS.metric[st.metric] ?? st.metric);
     const week = i >= 7 ? '<p class="cmp">' + mName + ' vs the same weekday a week before: <b>' + fmt(s[i]) + '</b> vs ' + fmt(s[i - 7]) + ' ' + chip(st.metric, s[i], s[i - 7]) + '</p>' : '';
     let best = N() - st.period;
     for (let k = best; k < N(); k++) if (s[k] > s[best]) best = k;
-    return '<h3>' + esc(long(day)) + '</h3><p class="meaning">' + (i === N() - 1 ? 'Today, so far' : 'The day you picked') + '</p>' +
-      '<table class="dt">' + head + rows + '</table>' + week +
+    return top + week +
       '<p class="cmp">Busiest day for ' + mName.toLowerCase() + ' in the last ' + st.period + ' days: <b>' + esc(short(st.data.days60[best])) + ' · ' + fmt(s[best]) + '</b></p>';
   };
 
   const table = (head, rows) => '<table><thead><tr>' + head.map((h, i) => '<th' + (i >= 2 ? ' class="n"' : '') + '>' + h + '</th>').join('') +
     '</tr></thead><tbody>' + (rows.join('') || '<tr><td colspan="' + head.length + '">No data yet</td></tr>') + '</tbody></table>';
-  const raw = (d) => '<details class="panel"><summary>Raw numbers</summary>' +
+  const raw = (d, keep) => '<details class="panel"><summary>Raw numbers</summary>' +
     '<h3>Totals</h3>' +
     table(['Metric', 'City', 'Today', '7 d', '30 d', 'All'],
-      d.totals.map((t) => '<tr><td>' + name('metric', t.metric) + '</td><td>' + name('city', t.city) + '</td>' +
+      d.totals.filter((t) => keep(t.metric)).map((t) => '<tr><td>' + name('metric', t.metric) + '</td><td>' + name('city', t.city) + '</td>' +
         [t.today, t.d7, t.d30, t.all].map((n) => '<td class="n">' + n + '</td>').join('') + '</tr>')) +
     '<h3>Per day (30 d)</h3>' +
     table(['Day', 'Metric', 'City', 'Count'],
-      d.days.map((r) => '<tr><td>' + esc(r.day) + '</td><td>' + name('metric', r.metric) + '</td><td>' + name('city', r.city) + '</td><td class="n">' + r.n + '</td></tr>')) +
+      d.days.filter((r) => keep(r.metric)).map((r) => '<tr><td>' + esc(r.day) + '</td><td>' + name('metric', r.metric) + '</td><td>' + name('city', r.city) + '</td><td class="n">' + r.n + '</td></tr>')) +
     '</details>';
 
   const seg = (id, label, options, value) => '<div class="seg" role="group" aria-label="' + label + '">' + options.map(([v, text]) =>
     '<button type="button" data-' + id + '="' + esc(v) + '" aria-pressed="' + (String(v) === String(value)) + '">' + esc(text) + '</button>').join('') + '</div>';
 
-  const usage = (d) => {
-    const metrics = metricsOf(d);
-    if (!metrics.length) return '<p>No data yet</p>' + raw(d);
+  // One tab: cards, the chart of the chosen card and the picked day. `metrics`: the cards; `stored`: the stored metrics
+  // in the day table and the raw tables; `shares`: share rows on top of the day table.
+  const view = (d, metrics, stored, shares) => {
     if (!metrics.includes(st.metric)) st.metric = metrics[0];
     if (st.pick === null || st.pick < N() - st.period) st.pick = N() - 1;
     const cityOpts = [['all', 'All'], ...LABELS.cities.map((c) => [c, LABELS.city[c]])];
+    const r = ratioOf(st.metric);
+    const title = r ? name('metric', st.metric === 'upstream_fail' ? 'fail_rate' : st.metric) : name('metric', st.metric);
+    const legend = r
+      ? '<span><i class="dot c-' + (st.city === 'all' ? 1 : LABELS.cities.indexOf(st.city) + 1) + '"></i>' + (st.city === 'all' ? 'All cities together' : name('city', st.city)) + '</span>'
+      : (st.city === 'all' ? citiesOf(st.metric, noneIn(st.metric)) : [st.city]).map((c) => '<span><i class="dot c-' + (c === '' ? 0 : LABELS.cities.indexOf(c) + 1) + '"></i>' + name('city', c) + '</span>').join('');
     return '<div class="controls">' + seg('period', 'Period', [[7, '7 days'], [30, '30 days']], st.period) + seg('city', 'City', cityOpts, st.city) +
       '<span class="hint">Click a card to chart it · click a day for its details</span></div>' +
       '<div class="kpis">' + metrics.map(card).join('') + '</div>' +
-      '<div class="main"><section class="panel"><h3>' + name('metric', st.metric) + ' per day · last ' + st.period + ' days' + (st.city === 'all' ? '' : ' · ' + name('city', st.city)) + '</h3>' +
-      '<div class="legend">' + (st.city === 'all' ? citiesOf(st.metric, noneIn(st.metric)) : [st.city]).map((c) => '<span><i class="dot c-' + (c === '' ? 0 : LABELS.cities.indexOf(c) + 1) + '"></i>' + name('city', c) + '</span>').join('') +
-      '<span>pale bar = today so far</span></div><div id="chartbox"></div></section>' +
-      '<aside class="panel detail" aria-live="polite">' + detail() + '</aside></div>' + raw(d);
+      '<div class="main"><section class="panel"><h3>' + title + ' per day · last ' + st.period + ' days' + (st.city === 'all' ? '' : ' · ' + name('city', st.city)) + '</h3>' +
+      '<div class="legend">' + legend + '<span>pale bar = today so far</span></div><div id="chartbox"></div></section>' +
+      '<aside class="panel detail" aria-live="polite">' + detail(stored, shares) + '</aside></div>' + raw(d, (m) => stored.includes(m) || (!shares.length && !QUALITY.includes(m)));
   };
 
-  // One entry per tab. A new tab (TEL-396, "Data quality") is one more line here.
-  const TABS = [{ id: 'usage', label: 'Usage', render: usage }];
+  const usage = (d) => {
+    const metrics = metricsOf(d);
+    if (!metrics.length) return '<p>No data yet</p>' + raw(d, (m) => !QUALITY.includes(m));
+    return view(d, metrics, metrics, []);
+  };
+
+  // «Data quality» (TEL-396): what the worker got from citybus.gr. Counted only on a cache miss.
+  const quality = (d) => {
+    if (!hasQuality(d)) return '<p>No data quality numbers yet. The worker counts them from TEL-396 on.</p>';
+    const shares = LABELS.groups.quality.filter((m) => LABELS.ratio[m]);
+    return view(d, LABELS.groups.quality, QUALITY, shares);
+  };
+
+  // One entry per tab.
+  const TABS = [{ id: 'usage', label: 'Usage', render: usage }, { id: 'quality', label: 'Data quality', render: quality }];
 
   const show = () => {
     const out = $('out');
@@ -316,17 +497,25 @@ function page(LABELS, makeDemo) {
     e.preventDefault();
     const err = $('err');
     err.textContent = '';
+    // TEL-430: a clear line for each way this can fail (loginError above). The token is only in the header.
+    let res;
     try {
-      const res = await fetch('/api/admin/counts', { headers: { Authorization: 'Bearer ' + $('t').value }, cache: 'no-store' });
-      if (!res.ok) throw new Error(res.status === 401 ? 'Wrong token' : res.status === 429 ? 'Too many tries, wait 10 min' : 'HTTP ' + res.status);
-      const d = await res.json();
-      tokenShown(false);
-      delete d.demo;
-      setData(d);
-    } catch (ex) {
+      res = await fetch('/api/admin/counts', { headers: { Authorization: 'Bearer ' + $('t').value }, cache: 'no-store' });
+    } catch {
       setData(null);
-      err.textContent = ex.message;
+      err.textContent = loginError(0, null);
+      return;
     }
+    let d = null;
+    try { d = await res.json(); } catch { d = null; }
+    if (!res.ok || !d || typeof d !== 'object' || d.error) {
+      setData(null);
+      err.textContent = loginError(res.status, d);
+      return;
+    }
+    tokenShown(false);
+    delete d.demo;
+    try { setData(d); } catch { setData(null); err.textContent = loginError(res.status, null); }
   });
 
   route();
@@ -406,6 +595,8 @@ export const STATS_HTML = `<!doctype html>
   .spark { display: block; width: 100%; height: 34px; margin-top: 8px; }
   .spark polyline { fill: none; stroke-width: 2; }
   .spark .sg { stroke: var(--c1); } .spark .sw { stroke: var(--warn); }
+  .rate { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .dt tr.sh td, .dt tr.sh th { border-bottom: 1px solid var(--line); }
   .meaning { display: block; font-size: 12px; color: var(--muted); margin: 6px 0 0; }
   .main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; margin-top: 14px; }
   .panel { background: var(--card); border-radius: 14px; padding: 16px 18px; }
@@ -457,7 +648,7 @@ export const STATS_HTML = `<!doctype html>
 </div>
 <script>
 var __name = (f) => f;
-(${page.toString()})(${JSON.stringify(LABELS)}, ${makeDemo.toString()});
+(${page.toString()})(${JSON.stringify(LABELS)}, ${makeDemo.toString()}, ${loginError.toString()});
 </script>
 </body>
 </html>

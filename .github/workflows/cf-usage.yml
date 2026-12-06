@@ -1,0 +1,32 @@
+name: Cloudflare usage
+
+# TEL-25: once a month, compares the last 30 days of Cloudflare usage (production + staging together) with the free
+# plan's daily limits and posts one message to Slack #alerts (🟡 from 70% on any day). Read-only: it changes nothing.
+# Details: docs/CI-AND-DEPLOY.md, «Cloudflare usage». Scheduled runs only ever start from the default branch (main).
+on:
+  schedule:
+    - cron: '17 6 1 * *' # the 1st of each month, 06:17 UTC (08:17 or 09:17 Athens); odd minute: less busy
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: 'Dry run: print, do not post to Slack'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  usage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node scripts/cf-usage.mjs ${{ inputs.dry && '--dry' || '' }}
+        env:
+          CLOUDFLARE_USAGE_TOKEN: ${{ secrets.CLOUDFLARE_USAGE_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SLACK_ALERTS_WEBHOOK: ${{ secrets.SLACK_ALERTS_WEBHOOK }}

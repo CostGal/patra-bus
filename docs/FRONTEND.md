@@ -53,8 +53,8 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   (makes line colours readable), `index.html` and `app.css` outside `js/`.
 - **Live data**: `arrivals.js` **(W)** (live vs scheduled, ETA text), `api.js` (`fetchLive`, poller, stats), `arrivals-view.js`
   (stop view and the tile), `demo.js` (`?demo` data).
-- **Location and nearby**: `location.js` (the one GPS service), `geo.js` (distances, bearing, `inArea`), `walk.js` (walking time,
-  OSRM), `nearby.js` (the "near you" card: not mounted on the home since TEL-232, section 12), `city-detect.js` (offers the other city when GPS is inside its box).
+- **Location**: `location.js` (the one GPS service), `geo.js` (distances, bearing, `inArea`), `walk.js` (walking time,
+  OSRM), `city-detect.js` (offers the other city when GPS is inside its box).
 - **Search and places**: `geocode.js` (stops first, then Photon), `places.js` (saved home/work places, see section 5).
   When Photon finds nothing, `geocode.js` asks once more: without the house number (one street result with
   `approx: true`), or a Latin query in Greek letters. Never more than two requests per search.
@@ -78,6 +78,10 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
 - `routes.json` has `version`, `generatedAt` and `routes`. Each route has `code`, `lineCode`, `direction`, `stops` (ordered
   codes), `legSec` (seconds per leg) and `confidence` (0 to 1). **The stop order is inferred**, not official. In Patras 10 of 80 routes
   have `confidence < 0.5`; in Corfu 0 of 55 (counted in the files). `data.js:15-30` drops unknown stops and rebuilds a bad `legSec`.
+  A stop the OSRM trip puts in the wrong place is moved back when the road agrees (`repairOrder`, TEL-439); the
+  routes that still have one are listed in `tests/route-detour.test.mjs`.
+  A stop OSRM snaps to the wrong one of two roads gets the right road's direction in `scripts/snap-hints.json` (OSRM
+  `bearings`, route calls only), with the reason next to it.
 - `shapes.json` (drawn line geometry) is loaded on demand by `loadShapes()`; a city without it just has no drawn lines.
 - `web/fixtures/live-1011.json` is one real upstream answer, used by `?demo` as a fallback.
 - Codes are strings and keep leading zeros (Corfu route `093` is not `93`). Never turn a code into a number. Stop codes repeat
@@ -98,20 +102,20 @@ Every access is wrapped so a blocked or full storage falls back to memory (a blo
 The old `favs` key is migrated and removed (`store.js:128-132`). The inline head script of `index.html` reads the theme
 and the language from the blob before first paint.
 
-Favourites, recents, places and reminders each carry a `city`; an item without one is Patras. Lists show only the active city.
+Favourites, recents and places each carry a `city`; an item without one is Patras. Lists show only the active city.
 
 Flags inside the blob's `settings` (`store.js:19-32`):
 | Setting | Meaning | Set when |
 |---|---|---|
-| `city`, `lang`, `theme`, `bufferMin` | preferences | user changes them |
+| `city`, `lang`, `theme` | preferences | user changes them (`bufferMin` dropped in TEL-446) |
 | `setupDone` | first-run setup was shown | when it opens (`setup.js:50`) |
 | `welcomeSeen` | testers' welcome was shown | when it opens (`welcome.js:21`) |
 | `usageStats` | counting on (default) or off | Settings → Data |
 | `usageDay` | Athens day of the last `open` count sent | after a successful POST (`usage.js:46-47`) |
 | `usageInstall` | the `install` count was sent | after a successful POST (`usage.js:51-52`) |
 
-"Διαγραφή όλων των δεδομένων" (`settings-view.js:222`) calls `clearAll()` (removes the whole blob, flags included) and cancels
-the pending reminders. It leaves `patra-bus:places` and `patra-bus:loc-granted`. `resetSettings()` in `store.js:220` keeps `city`, the flags and
+"Διαγραφή όλων των δεδομένων" (`settings-view.js:222`) calls `clearAll()` (removes the whole blob, flags included).
+It leaves `patra-bus:places` and `patra-bus:loc-granted`. `resetSettings()` in `store.js:220` keeps `city`, the flags and
 the usage keys (`KEEP_ON_RESET`, line 35), but no screen calls it today.
 
 ## 6. Live polling
@@ -120,7 +124,7 @@ the usage keys (`KEEP_ON_RESET`, line 35), but no screen calls it today.
 - `createLivePoller` (`api.js:189`) asks every 20 s (`POLL_MS`) and only while the page is visible (`visible()` line 201,
   `onVisibility` line 240); it stops on `visibilitychange` and resumes with a fetch if the last attempt is older than 15 s.
 - Data older than 60 s is "stale" (`STALE_MS`). `fetchStats` asks the Worker for typical delays, remembered 10 min per route and stop.
-- `API_BASE` (`api.js:22-24`) is `http://localhost:8787` on `localhost`/`127.0.0.1`, otherwise the deployed Worker.
+- `API_BASE` (`api.js:24-26`) is `http://localhost:8787` on `localhost`/`127.0.0.1`, otherwise the deployed Worker at its custom domain `https://api.projectcodehq.com` (TEL-435, v0.9.5).
 - `?debug` puts `window.__app` (`map`, `sheet`, `ctx`, `data`) on the page (`app.js:818`).
 
 ## 7. Location
@@ -129,8 +133,8 @@ stop's code (never the coordinates) can reach our worker through the stop card i
 requests with a position leave the phone:
 - **OSRM** (`walk.js:70`): start and end of a walk with 5 decimals (about 1 m), at most one request per second (`gapMs`, line 34),
   timeout 6 s, a minute of straight-line estimates after three failures or a 429. Without an answer `walkEstimate`
-  (line 17) gives a straight-line time times 1.3. Callers: `nearby.js:118` and the stop's "Οδηγίες ως εδώ" pill
-  (`arrivals-view.js` `directions()`: on a tap, the walk from the device to that stop, drawn on the map; nothing stored).
+  (line 17) gives a straight-line time times 1.3. Callers: the trip planner's walking legs (`app.js` `makeTripPlan`).
+  The stop's "Οδηγίες ως εδώ" pill and the hold menu's item open `#/trip?stop=<code>` (TEL-322).
 - **Photon** (`fetchFeatures` in `geocode.js`): a bias `lat`/`lon` rounded to 2 decimals (about 1 km), plus the typed text, the city box
   and `lang` (`default` = the local Greek names, `en` in the English app unless the query has Greek letters; TEL-309, TEL-303).
   The search starts 350 ms after typing and needs 3 characters (`app.js:436-453`). Without GPS the map centre is used.
@@ -204,7 +208,7 @@ look and its rules: `docs/DESIGN.md` §4 and §10, `docs/UI-PROTOCOL.md`.
 (`mountPlacesRow`: Σπίτι, Δουλειά, up to 3 own places, "+") and the recents (mid ends 20% into the 2nd). Up: favourites with
 their next arrival live (`mountFavoritesLive`, polls only while the sheet is up). `js/home-view.js` + `css/home.css`;
 `mountHome` in `app.js` lays them out. A set place opens the stops around it (`#/pin`), an empty one and "+" open
-`#/place?id=…` (`place-view.js`, TEL-239); touch & hold on a set place opens «Διαδρομή / Αλλαγή / Διαγραφή». `mountNearby` is not mounted on the home.
+`#/place?id=…` (`place-view.js`, TEL-239); touch & hold on a set place opens «Διαδρομή / Αλλαγή / Διαγραφή». The old «near you» card (`nearby.js`) was removed in TEL-447.
 
 **UI kit (TEL-268): `web/css/ui-kit.css`.** The shared pieces of the locked stop card style (`docs/DESIGN.md` §10,
 rules in `docs/UI-PROTOCOL.md`): `.g-circle`, `.g-pill`, `.card-head` + `.card-title`, `.sheet-inset`, each with its plain

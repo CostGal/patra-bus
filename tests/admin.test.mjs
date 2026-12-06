@@ -47,17 +47,26 @@ test('adminRoute: /stats is a page with no data and no secret, never cached', as
   assert.ok(!/\?token=|location\.search|URLSearchParams/.test(STATS_HTML), 'the token never travels in a URL');
 });
 
-test('adminRoute: counts need the right token (401), then rate limit (429)', async () => {
+test('adminRoute: counts need the right token (401)', async () => {
   assert.equal((await adminRoute(get('/api/admin/counts'), env())).status, 401);
   assert.equal((await adminRoute(get('/api/admin/counts', 'wrong'), env())).status, 401);
-  const res = await adminRoute(get('/api/admin/counts', 'wrong'), env(), { limited: () => true });
-  assert.equal(res.status, 429);
 });
 
-test('adminRoute: the limiter is only asked after a wrong token', async () => {
-  let asked = 0;
-  await adminRoute(get('/api/admin/counts', TOKEN), env(), { limited: () => { asked++; return true; }, now: NOW });
-  assert.equal(asked, 0);
+test('adminRoute: a blocked caller gets 429 before the token is compared, even with the right token (TEL-403)', async () => {
+  let failed = 0;
+  const res = await adminRoute(get('/api/admin/counts', TOKEN), env(), { blocked: () => true, failed: () => { failed++; }, now: NOW });
+  assert.equal(res.status, 429, 'the right token would give 200 if it had been compared');
+  assert.equal(res.headers.get('Retry-After'), '600');
+  assert.equal(failed, 0, 'a 429 records nothing');
+});
+
+test('adminRoute: only a wrong token is recorded (TEL-403)', async () => {
+  let failed = 0;
+  const opts = { blocked: () => false, failed: () => { failed++; }, now: NOW };
+  for (let i = 0; i < 5; i++) assert.equal((await adminRoute(get('/api/admin/counts', TOKEN), env(), opts)).status, 200);
+  assert.equal(failed, 0);
+  assert.equal((await adminRoute(get('/api/admin/counts', 'wrong'), env(), opts)).status, 401);
+  assert.equal(failed, 1);
 });
 
 test('adminRoute: 503 without the secret or the binding', async () => {
@@ -169,7 +178,7 @@ test('STATS_HTML: English only (Kostas, 2026-11-27), no Greek letters', () => {
 test('STATS_HTML: a Show / Hide button for the token, the field hidden by default', () => {
   assert.match(STATS_HTML, /<input id="t" type="password"/);
   assert.match(STATS_HTML, /<button type="button" id="show"[^>]*aria-controls="t"[^>]*aria-pressed="false">Show<\/button>/);
-  assert.match(SCRIPT, /const d = await res\.json\(\);\s*tokenShown\(false\);/, 'hidden again after a good login');
+  assert.match(SCRIPT, /return;\s*\}\s*tokenShown\(false\);\s*delete d\.demo;/, 'hidden again after a good login (TEL-430: after the error checks)');
 });
 
 test('STATS_HTML: a favicon as an inline data: SVG, nothing loaded from elsewhere', () => {
@@ -215,7 +224,7 @@ test('CSP: only the /stats page gets img-src data:; the API answers keep their h
   const answers = [
     [await adminRoute(get('/api/admin/counts', TOKEN), env(), { now: NOW }), {}],
     [await adminRoute(get('/api/admin/counts', 'wrong'), env()), { 'www-authenticate': 'Bearer' }],
-    [await adminRoute(get('/api/admin/counts', 'wrong'), env(), { limited: () => true }), { 'retry-after': '600' }],
+    [await adminRoute(get('/api/admin/counts', 'wrong'), env(), { blocked: () => true }), { 'retry-after': '600' }],
     [await adminRoute(get('/api/admin/counts', TOKEN), env({ STATS_TOKEN: undefined })), {}],
     [await adminRoute(new Request('https://w.example/stats', { method: 'POST' }), env()), {}],
   ];

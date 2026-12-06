@@ -2,6 +2,13 @@ name = "patra-bus"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
 
+# TEL-435: a custom domain, because the Cache API (caches.default) does nothing on *.workers.dev. Same Cloudflare
+# account as the worker; Cloudflare makes the DNS record and the certificate on deploy. No wildcard, no path.
+# workers_dev must stay written out: with routes present, wrangler turns workers.dev off unless told otherwise.
+# It stays on for older app versions that still call https://patra-bus.patra-bus.workers.dev.
+workers_dev = true
+routes = [{ pattern = "api.projectcodehq.com", custom_domain = true }]
+
 # Deployed only by the GitHub Action "Worker deploy" (docs/CI-AND-DEPLOY.md), never from a computer. KV "patra-bus-token" holds only the scraped tokens (one key per city: token/{city}).
 # `wrangler dev --local` keeps using local KV storage, not this namespace.
 [[kv_namespaces]]
@@ -9,6 +16,8 @@ binding = "KV"
 id = "f69d669e1cac4ac68b732266017c4453"
 
 [vars]
+# TEL-435: namespace of this worker's keys in caches.default (shared by every worker on the zone). Unset = "prod".
+CACHE_NS = "prod"
 ALLOWED_ORIGIN = "https://costgal.github.io,http://localhost:8080,https://patra-bus-dev.patra-bus.workers.dev,https://*-patra-bus-dev.patra-bus.workers.dev"
 
 [[durable_objects.bindings]]
@@ -52,7 +61,7 @@ simple = { limit = 30, period = 60 }
 # --- Staging (TEL setup-safe-collab) -------------------------------------------------------------------------------
 # A separate worker "patra-bus-staging" with its own KV, Durable Objects and secrets: nothing here touches production
 # or its users. Deployed only by the GitHub Action "Worker deploy" (target: staging), from any branch.
-# URL: https://patra-bus-staging.patra-bus.workers.dev
+# URLs: https://staging-api.projectcodehq.com (custom domain, TEL-435) and https://patra-bus-staging.patra-bus.workers.dev
 # KV has no id on purpose: wrangler creates the namespace on the first deploy and reuses it after that.
 # Durable Objects and vars are not inherited from the top level, so every binding is listed again.
 # Secrets (set once by Kostas, never in the repo), all optional: without them that feature answers 503.
@@ -60,11 +69,16 @@ simple = { limit = 30, period = 60 }
 #   NOTION_TOKEN / NOTION_DB_ID only with a separate test database, never the production one.
 [env.staging]
 name = "patra-bus-staging"
+# routes and workers_dev are inherited from the top level when missing: without these lines a staging deploy would
+# take api.projectcodehq.com away from production.
+workers_dev = true
+routes = [{ pattern = "staging-api.projectcodehq.com", custom_domain = true }]
 
 [[env.staging.kv_namespaces]]
 binding = "KV"
 
 [env.staging.vars]
+CACHE_NS = "staging"
 ALLOWED_ORIGIN = "http://localhost:8080,https://patra-bus-dev.patra-bus.workers.dev,https://*-patra-bus-dev.patra-bus.workers.dev"
 
 # TEL-402: Workers Rate Limiting binding, per IP and per Cloudflare location, approximate. period is 10 or 60 only.

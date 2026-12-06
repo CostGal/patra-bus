@@ -107,6 +107,10 @@ My words:
 Where it shows up in Telematica: git on Windows checks files out with CRLF, so a test that searches for text across two lines must ignore the `\r` (`read()` in `tests/setup.test.mjs`, TEL-194).
 My words:
 
+**Custom domain**: our own web address (like `api.projectcodehq.com`) pointed at a Cloudflare Worker, instead of the free `….workers.dev` address Cloudflare gives every Worker; like a shop moving from a stall number in a market to its own street address.
+Where it shows up in Telematica: the API worker answers on `api.projectcodehq.com` (staging: `staging-api.projectcodehq.com`) because the Cache API only works there, not on `workers.dev` (TEL-435, `routes` in `worker/wrangler.toml`, `docs/WORKER.md` section 1).
+My words:
+
 **Deduplication**: finding two entries that are really the same thing and keeping only one, like crossing out a name written twice on a guest list.
 Where it shows up in Telematica: a scheduled row that is the same bus as a live row is dropped, so only the live one shows (`dropScheduledDuplicates` in `web/js/arrivals.js`).
 My words:
@@ -139,6 +143,10 @@ My words:
 Where it shows up in Telematica: `tests/ui-protocol-exceptions.mjs` (TEL-269): what breaks the UI protocol today, per view and rule; empty = UI protocol v1.
 My words:
 
+**Failure rate**: of all the calls the worker made to citybus.gr, the share that failed (an error, an empty or broken answer, no token, or no answer in 8 s), like the share of phone calls that did not go through.
+Where it shows up in Telematica: next to «Failed calls» on the «Data quality» tab of `/stats`, and its chart per day: `upstream_fail / upstream` (TEL-396).
+My words:
+
 **Fallback**: a second way to do something when the first way doesn't work, like taking the stairs when the lift is broken.
 Where it shows up in Telematica: the same-bus check tries `vehicleCode` first, then same line + arrival within 60 s (`web/js/arrivals.js`).
 My words:
@@ -149,6 +157,10 @@ My words:
 
 **Focus**: the one thing on the screen that is "listening" right now: the field the keyboard types into, or the button that Enter presses. Only one thing has it at a time, like the person holding the microphone in a meeting: everyone can see the others, but only that one is heard.
 Where it shows up in Telematica: after every page change `app.js` gives the focus to the sheet's body, so keyboard and screen-reader users start there. In TEL-366 the sheet took that as "show the focused thing" and went all the way up on the first swipe; `sheet.js` now ignores focus on its own body. The search field gets the focus only once the sheet is up (docs/FRONTEND.md).
+My words:
+
+**Free plan limits** (Cloudflare): how much the free Cloudflare plan lets the worker do each day (for example 100,000 requests, 1,000 KV writes); past that, those calls fail until the count resets at 00:00 UTC, like a daily data allowance on a phone.
+Where it shows up in Telematica: the monthly «Cloudflare usage» check posts how close we came to each limit to Slack #alerts (TEL-25, `docs/CI-AND-DEPLOY.md` section 12).
 My words:
 
 **Global Privacy Control (GPC)**: a setting some browsers have that tells every site "don't track me", like a "no junk mail" sticker on a letterbox.
@@ -173,7 +185,11 @@ Where it shows up in Telematica: it serves the `web/` folder at costgal.github.i
 My words:
 
 **GITHUB_TOKEN**: a temporary key GitHub hands to each Action run, which opens only what the workflow's `permissions:` list allows, like a one-day visitor pass limited to certain rooms.
-Where it shows up in Telematica: `.github/workflows/watch-same-bus.yml` uses it (permission `issues: write`) to comment on the watch issue; nothing is stored.
+Where it shows up in Telematica: `.github/workflows/merge-window.yml` uses it (permission `statuses: write`) to set the `merge-window` check; nothing is stored.
+My words:
+
+**GraphQL Analytics API**: Cloudflare's way to ask for usage numbers with one written question that lists exactly which numbers you want, like filling in an order form instead of browsing the whole shop.
+Where it shows up in Telematica: `scripts/cf-usage.mjs` asks it for the last 30 days of requests, KV and Durable Objects usage, with a read-only token (TEL-25).
 My words:
 
 **Glassmorphism** (backdrop blur): a see-through panel that blurs whatever lies behind it, like frosted glass in front of the map. The blur costs work from the phone's graphics chip, more so on cheap Android phones.
@@ -248,6 +264,10 @@ My words:
 Where it shows up in Telematica: the repo has none; MapLibre, OpenFreeMap and the other third-party parts keep their own licenses and credits.
 My words:
 
+**Live share**: of all the arrivals the worker sent to the app, the share with a real bus on the map (live); the rest came from the timetable only (scheduled). Like the share of trains on a station board that show their real position, not just the timetable.
+Where it shows up in Telematica: the first card of the «Data quality» tab on `/stats`: `live_arr / (live_arr + sched_arr)`, worked out in the page; 0 / 0 shows «—» (TEL-396).
+My words:
+
 **localStorage**: a small notebook the browser keeps on your device for a website, like a sticky note only you can read.
 Where it shows up in Telematica: favourites, settings and places in `patra-bus:v2` (`web/js/store.js`).
 My words:
@@ -278,6 +298,10 @@ My words:
 
 **npm ci**: installs the packages exactly as `package-lock.json` lists them, like stocking a new desk with exactly the tools on the old desk's list.
 Where it shows up in Telematica: the CI runs it, and the SessionStart hook (`scripts/session-start.mjs`) runs it when a session starts without `node_modules`.
+My words:
+
+**Or-opt** (moving one stop): a repair for an ordered list: take one item out and put it where the total path is shortest, like noticing one letter in the wrong pile and moving just that one.
+Where it shows up in Telematica: `scripts/build-routes.mjs` (`repairOrder`, TEL-439) moves a stop the OSRM trip put in the wrong place, but only if the road gets shorter too; `tests/route-detour.test.mjs` lists the routes that still have one.
 My words:
 
 **OSRM**: a free service that works out walking or driving routes, like asking a local for directions.
@@ -337,7 +361,7 @@ Where it shows up in Telematica: `main` needs a PR, the `test` and `merge-window
 My words:
 
 **Scheduled workflow** (cron): a GitHub Action that starts by itself on a timetable, like an alarm clock that rings every 30 minutes. It only runs from the `main` branch.
-Where it shows up in Telematica: `.github/workflows/watch-same-bus.yml` (`schedule:` with `cron: '7,37 5-17 * * *'`).
+Where it shows up in Telematica: `.github/workflows/health-check.yml` (`schedule:` with a `cron:` line, every 10 minutes).
 My words:
 
 **Secret** (Cloudflare secret): a private value stored on the server and hidden from the code in git, like a safe's combination.

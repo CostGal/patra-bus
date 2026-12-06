@@ -55,7 +55,7 @@ test('setLang("en") translates, fills placeholders, persists in settings, update
   assert.equal(locale(), 'en-GB');
   assert.equal(getSettings().lang, 'en'); // persisted through store.js
   assert.equal(t('τώρα'), 'now');
-  assert.equal(t('Φύγε σε {n} λεπτά', { n: 6 }), 'Leave in 6 minutes');
+  assert.equal(t('Στάση {code}', { code: '093' }), 'Stop 093');
   assert.equal(t('Στάσεις κοντά: {name}', { name: 'ΠΑΝΕΠΙΣΤΗΜΙΟΥ' }), 'Stops near: ΠΑΝΕΠΙΣΤΗΜΙΟΥ'); // names pass through untouched
   assert.equal(tn(1, '{n} στάση', '{n} στάσεις'), '1 stop');
   assert.equal(tn(3, '{n} στάση', '{n} στάσεις'), '3 stops');
