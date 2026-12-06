@@ -1,0 +1,21 @@
+// Greek source string -> English for js/dev-tools.js (TEL-455). Same rules as i18n-en.js.
+export const PAIRS = [
+  ['Κανονικά δεδομένα', 'Real data'],
+  ['Server κάτω', 'Server down'],
+  ['Παλιά δεδομένα', 'Old data'],
+  ['Κανένα δρομολόγιο', 'No service'],
+  ['Όχι σε demo', 'Not in demo'],
+  ['Καμία απάντηση', 'No answer'],
+  ['Εφαρμογή', 'App'],
+  ['Διακομιστής', 'Server'],
+  ['Λειτουργία', 'Mode'],
+  ['Τελευταία στάση', 'Last stop'],
+  ['πριν {s} δλ', '{s} s ago'],
+  ['Live / προγρ.', 'Live / sched.'],
+  ['Χρόνος απάντησης', 'Response time'],
+  ['Σφάλμα', 'Error'],
+  ['Άνοιξε μια στάση', 'Open a stop'],
+  ['Εργαλεία dev', 'Dev tools'],
+  ['Δοκιμή κατάστασης', 'Test a state'],
+  ['Καθάρισμα και φόρτωση ξανά', 'Clear and reload'],
+];

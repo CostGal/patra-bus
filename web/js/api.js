@@ -160,6 +160,17 @@ function withSignal(p, signal) {
   });
 }
 
+// TEL-455: the last live answer, for the dev panel (js/dev-tools.js). Stays in memory, never sent anywhere.
+export const lastLive = { at: 0, code: '', ms: 0, live: 0, sched: 0, error: '' };
+function noteLive(code, started, r, err) {
+  Object.assign(lastLive, {
+    at: env.now(), code, ms: env.now() - started,
+    live: r ? r.vehicles.filter((v) => v.live).length : 0,
+    sched: r ? r.vehicles.filter((v) => !v.live).length : 0,
+    error: err ? String(err.kind || err.message || 'error') : '',
+  });
+}
+
 // Epoch ms of the last upstream attempt for this stop (any caller), 0 if none.
 export const lastAttemptAt = (code) => memo.get(memoKey(String(code)))?.at ?? 0;
 
@@ -174,7 +185,9 @@ export function fetchLive(code, { signal } = {}) {
   if (!e || (!e.pending && now - e.at >= MIN_GAP_MS)) {
     e = { at: now, pending: true, promise: null };
     const mine = e;
-    e.promise = attempt(code).finally(() => { mine.pending = false; });
+    e.promise = attempt(code)
+      .then((r) => { noteLive(code, now, r, null); return r; }, (err) => { noteLive(code, now, null, err); throw err; })
+      .finally(() => { mine.pending = false; });
     memo.set(key, e);
     if (memo.size > 200) for (const [k, v] of memo) if (!v.pending && now - v.at > 4 * MIN_GAP_MS) memo.delete(k);
   }
