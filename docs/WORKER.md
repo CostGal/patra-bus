@@ -18,8 +18,8 @@ This doc covers the Cloudflare Worker `patra-bus` in `worker/`: a proxy and cach
 
 - Why a custom domain: the Cache API (`caches.default`, section 3) does nothing on `*.workers.dev`, so every request there is a `MISS` and goes to citybus.gr. On a custom domain it works. The domain `projectcodehq.com` is in the same Cloudflare account as the worker (Kostas, 2026-12-05).
 - Set in `worker/wrangler.toml` as `routes = [{ pattern = "…", custom_domain = true }]`, at the top level and again in `[env.staging]`. Cloudflare makes the DNS record and the certificate on deploy. Wrangler (4.149, `wrangler-dist/cli.js`): when `routes` exist, `workers_dev` defaults to off, so `workers_dev = true` is written out in both; and an environment without its own `routes` inherits the top-level ones, which would move the production domain to staging.
-- `workers.dev` stays on for app versions that still call it. The app moves to the new address through `API_BASE` in `web/js/api.js` (Kostas's area), after staging works.
-- Production gets its domain at the next Release, with Kostas's approval. The deploy token needs rights on the zone `projectcodehq.com`.
+- `workers.dev` stays on for app versions that still call it. Since v0.9.5 the app calls the custom domain (`API_BASE` in `web/js/api.js`); older installed versions keep calling `workers.dev` until they update.
+- Production has had its domain since v0.9.4 (2026-12-06). The deploy token needs rights on the zone `projectcodehq.com`.
 - `ALLOWED_ORIGIN` (section 6) does not change: it lists the app's addresses, not the worker's.
 
 ## 2. Routes

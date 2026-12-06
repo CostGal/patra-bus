@@ -4,6 +4,16 @@ Product decisions by Kostas that a session cannot read from the code. Newest fir
 decided, and what it means for the work. A decision changes only with a new entry here; the Notion card is the history.
 The list of features (keep / cut / later) is the Notion card TEL-216.
 
+## 2026-12-05: the 1.0 feature list (TEL-216)
+- Kostas went through the list on 2026-12-05 and 2026-12-06. The full list, in three parts (A: in the working 1.0, B: mockups only,
+  for the investor presentation, Γ: after 1.0), is the Notion card TEL-216.
+- The main 1.0 feature is a smart trip planner from A to B, made for bus travel (short trips: on foot).
+- Cut: the «Περιθώριο στη στάση» setting (nothing read it; the trip keeps its fixed 2 minutes). It may come back later as part
+  of «smart settings»: the app picks a good default, or asks a friendly question («οριακός ή άνετος;») instead of minutes.
+- Cut for good: the «near you» card (replaces the 2026-11-24 entry below), routines, the offline map.
+- Back in 1.0, built again from zero: the get-off alert («Θα κατέβω σε…») and the arrival reminder. Amarildo first works out how
+  they should work, then the code.
+
 ## 2026-11-25: the install guide comes back, in the ☰ menu (TEL-409)
 - Feedback: some users do not know how to install the app. Kostas put TEL-409 in the current block and asked for it now.
 - A new build on the glass UI, not the old guide: the ☰ menu shows «Εγκατάσταση εφαρμογής» only while the app runs in a

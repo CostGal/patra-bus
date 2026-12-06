@@ -1,7 +1,7 @@
 // TEL-428: the alert rules of scripts/health-check.mjs (no network).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, readStamp, compareVersions, FAILS_TO_ALERT } from '../scripts/health-check.mjs';
+import { decide, readStamp, compareVersions, beaconHeaders, FAILS_TO_ALERT } from '../scripts/health-check.mjs';
 
 const fail = { ok: false, why: 'x' };
 
@@ -46,4 +46,10 @@ test('versions: reads the stamp and compares', () => {
   assert.equal(compareVersions(site, { app: '0.9.1', build: 'abcd1234' }).ok, false);
   assert.equal(compareVersions(site, { app: '0.9.2', build: 'ffff0000' }).ok, false);
   assert.equal(compareVersions(site, { app: null }).ok, false);
+});
+
+test('TEL-435: beaconHeaders finds NEL / Report-To (rule 4), case-insensitive', () => {
+  assert.deepEqual(beaconHeaders(new Headers({ 'Content-Type': 'application/json' })), []);
+  assert.deepEqual(beaconHeaders(new Headers({ NEL: '{"report_to":"cf-nel"}', 'Report-To': '{}' })), ['nel', 'report-to']);
+  assert.deepEqual(beaconHeaders(new Headers({ nel: '{}' })), ['nel']);
 });

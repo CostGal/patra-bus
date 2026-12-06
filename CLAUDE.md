@@ -52,7 +52,7 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
 6. **The user's location stays on the device.** It is not sent to our worker, not stored (localStorage holds only the
    flag `patra-bus:loc-granted`), and not put in an app URL, share link, reminder or report. Two exceptions, both
    requests straight from the browser to a third party: **OSRM** (`walk.js`) gets the start and end of a walking leg at
-   5 decimals (~1 m): for the "near you" card, for the walk to a stop and for the walking legs of a trip; **Photon**
+   5 decimals (~1 m): for the walk to a stop and for the walking legs of a trip; **Photon**
    (`geocode.js`) gets the typed text and a `lat`/`lon` bias rounded to 2 decimals (~1 km). A trip's start, when it is
    your location, is never put in the app URL or a share link. One more case (Kostas, 2026-11-22, TEL-365): on a cold
    start at home with location already allowed, the app picks the nearest stop on the device and opens its card. Only

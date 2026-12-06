@@ -122,11 +122,12 @@ it works again, with how long it lasted. A problem that stays is not repeated.
 | Check | Fails when | First thing to look at |
 |---|---|---|
 | `site` | `https://costgal.github.io/patra-bus/` does not answer 200 | GitHub status, the last «Pages» run |
-| `worker` | the worker's `/health` does not say ok | Cloudflare dashboard, the last «Worker deploy» run |
+| `worker` | the worker's `/health` does not say ok, at `api.projectcodehq.com` or at the old `patra-bus.patra-bus.workers.dev` (TEL-435) | Cloudflare dashboard, the last «Worker deploy» run |
+| `nobeacon` | `api.projectcodehq.com` sends a `NEL` or `Report-To` header (CLAUDE.md rule 4) | Cloudflare dashboard → projectcodehq.com → Network → Network Error Logging: Off |
 | `versions` | `APP_VERSION`/`APP_BUILD` in the live `js/i18n.js` differ from `app`/`build` in the worker's `/version` | a Release where only one of «Pages» and «Worker deploy» finished: run the other one again from the tag |
 | `citybus` | the worker's live answer for stop 1011 is not 200 (citybus.gr down, token, or the worker) | `/stats` (`upstream_fail`), `docs/UPSTREAM-API.md` |
 | `google` | Google Safe Browsing lists the site or the worker (what makes Chrome and Safari show «Deceptive website») | Google Search Console → Security issues → request a review |
-| `certs` | an HTTPS certificate of either host expires in under 14 days | both hosts renew by themselves; this means their renewal broke |
+| `certs` | an HTTPS certificate of any of the three hosts (site, custom domain, workers.dev) expires in under 14 days | all renew by themselves; this means a renewal broke |
 
 - State between runs (what was already alerted) lives in the Actions cache (`.health/state.json`); if it is lost,
   the worst case is one repeated message.
