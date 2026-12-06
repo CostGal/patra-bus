@@ -1,7 +1,7 @@
 /* TEL-455: DEV badge and debug panel, loaded only on the dev version (js/dev-tools.js). Users never get this file in use.
    Orange = the Project Code icon. Exception to the UI kit: a tool for the team, not a user screen. */
 .demo-tag.dev-tag {
-  border: 0; color: #fff; cursor: pointer; pointer-events: auto;
+  border: 0; color: #fff; cursor: pointer; pointer-events: auto; margin-right: var(--space-3);
   background: linear-gradient(135deg, #f7a541, #e8590c);
 }
 .devp {
