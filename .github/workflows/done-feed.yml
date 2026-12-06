@@ -1,11 +1,13 @@
 name: Done feed
 
-# TEL-454: every morning posts to Slack #9-done the Telematica cards that became Done yesterday, with who did them;
-# on Mondays also the ranking of the week before (points from «Μέγεθος»). Credit = the card's Owner.
+# TEL-454: every day at 21:00 Athens posts to Slack #9-done the Telematica cards that became Done since 21:00 the day
+# before, with who did them; on Sundays also the week's ranking (points from «Μέγεθος»). Credit = the card's Owner.
 # Read-only on Notion. Details: docs/CI-AND-DEPLOY.md, «Done feed». Scheduled runs only start from main.
 on:
   schedule:
-    - cron: '7 6 * * *' # every day 06:07 UTC (08:07 or 09:07 Athens): yesterday is complete by then
+    # 21:03 Athens in winter (19:03 UTC) and in summer (18:03 UTC); the script skips the run that is not 21:xx Athens
+    - cron: '3 18 * * *'
+    - cron: '3 19 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -30,7 +32,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node scripts/done-feed.mjs --${{ inputs.mode || 'auto' }} ${{ inputs.dry && '--dry' || '' }}
+      - run: node scripts/done-feed.mjs --${{ inputs.mode || 'auto' }} ${{ inputs.dry && '--dry' || '' }} ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
         env:
           NOTION_TASKS_TOKEN: ${{ secrets.NOTION_TASKS_TOKEN }}
           SLACK_DONE_WEBHOOK: ${{ secrets.SLACK_DONE_WEBHOOK }}

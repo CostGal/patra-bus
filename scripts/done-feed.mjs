@@ -1,14 +1,17 @@
-// Done cards → Slack (TEL-454). Run by .github/workflows/done-feed.yml every morning, or by hand.
-// Every morning: one message with the Telematica cards of Code Tasks that became Done yesterday (Athens date), each
-// with the person who did it. Every Monday morning: also the ranking of the week before (Monday to Sunday), in points.
+// Done cards → Slack (TEL-454). Run by .github/workflows/done-feed.yml every evening, or by hand.
+// Every day at 21:00 Athens: one message with the Telematica cards of Code Tasks that became Done since 21:00 the day
+// before, each with the person who did it. On Sundays also the ranking of the week (the 7 days up to 21:00 Sunday).
 // Credit = the card's Owner, the person who did the work. Review and merge give no credit (Kostas, 2026-12-06).
 // Points come from the card's «Μέγεθος»: Μικρό 1, Μεσαίο 2, Μεγάλο 3; a card without one counts 1 and is named.
-// The day of a card is «Completed on»; when that is empty, the day it was last edited.
+// When a card was closed: its last edit, if that was on its «Completed on» day (or it has no «Completed on»);
+// otherwise 20:59 Athens on its «Completed on» day, so a later edit does not post it again.
 // Read-only: it changes nothing in Notion. Posts nothing when there is nothing to say.
 // Env: NOTION_TASKS_TOKEN (Notion integration with read access to Code Tasks),
 //      SLACK_DONE_WEBHOOK (optional: without it, it only prints).
-// Usage: node scripts/done-feed.mjs [--day|--week|--auto] [--dry]
-//   --auto (default): yesterday's cards, plus last week's ranking on Mondays. --day / --week: only that one.
+// Usage: node scripts/done-feed.mjs [--day|--week|--auto] [--dry] [--scheduled]
+//   --auto (default): the day's cards, plus the week's ranking on Sundays. --day / --week: only that one.
+//   --scheduled: do nothing unless it is 21:xx in Athens (the workflow runs at both 18:03 and 19:03 UTC, for summer
+//   and winter time).
 import { pathToFileURL } from 'node:url';
 
 const API = 'https://api.notion.com/v1';
@@ -22,17 +25,34 @@ export const PEOPLE = {
 export const POINTS = { Μικρό: 1, Μεσαίο: 2, Μεγάλο: 3 };
 const TZ = 'Europe/Athens';
 
-// 'YYYY-MM-DD' of an instant, in Athens.
+// 'YYYY-MM-DD' and hour of an instant, in Athens.
 export const athensDate = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(d));
+export const athensHour = (d) => +new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date(d));
 const addDays = (ymd, n) => { const d = new Date(`${ymd}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const weekday = (ymd) => new Date(`${ymd}T12:00:00Z`).getUTCDay(); // 0 = Sunday … 1 = Monday
 const short = (ymd) => `${+ymd.slice(8, 10)}/${+ymd.slice(5, 7)}`;
 
-// The day before `now` and the Monday-to-Sunday week before the one `now` is in (Athens dates).
+// The UTC instant (ms) of a wall-clock time in Athens (handles summer and winter time).
+export function athensTime(ymd, h, m = 0) {
+  const want = Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10), h, m);
+  let t = want - 2 * 3600e3;
+  for (let i = 0; i < 2; i++) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+    t += want - Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+  }
+  return t;
+}
+
+// The last 21:00 Athens at or before `now` ends both windows: the day (24 h) and the week (7 days, ending on a Sunday).
 export function ranges(now = new Date()) {
   const today = athensDate(now);
-  const monday = addDays(today, -((weekday(today) + 6) % 7));
-  return { day: [addDays(today, -1), addDays(today, -1)], week: [addDays(monday, -7), addDays(monday, -1)], isMonday: weekday(today) === 1 };
+  const endDay = athensHour(now) >= 21 ? today : addDays(today, -1);
+  const sunday = addDays(endDay, -weekday(endDay));
+  return {
+    day: { from: athensTime(addDays(endDay, -1), 21), to: athensTime(endDay, 21), label: endDay },
+    week: { from: athensTime(addDays(sunday, -7), 21), to: athensTime(sunday, 21), label: [addDays(sunday, -6), sunday] },
+    isSunday: weekday(endDay) === 0,
+  };
 }
 
 // One Notion page → the few fields we use.
@@ -50,23 +70,29 @@ export function card(p) {
     manyOwners: owners.length > 1,
     size,
     points: POINTS[size] ?? 1,
-    date: pr['Completed on']?.date?.start?.slice(0, 10) || athensDate(p.last_edited_time),
+    at: closedAt(pr['Completed on']?.date?.start?.slice(0, 10), p.last_edited_time),
     url: p.url,
   };
 }
 
-export const inRange = (c, [from, to]) => c.date >= from && c.date <= to;
+export function closedAt(completed, edited) {
+  const e = Date.parse(edited);
+  if (!completed || athensDate(e) === completed) return e;
+  return athensTime(completed, 20, 59);
+}
+
+export const inRange = (c, w) => c.at > w.from && c.at <= w.to;
 const cut = (s, n = 110) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-export function dayMessage(cards, [d]) {
+export function dayMessage(cards, { label: d }) {
   if (!cards.length) return null;
   const lines = cards
     .sort((a, b) => a.tel.localeCompare(b.tel, 'en', { numeric: true }))
     .map((c) => `• <${c.url}|${c.tel}> · ${cut(c.text)} — *${c.who || 'χωρίς Owner'}* · ${c.size || 'χωρίς μέγεθος'}`);
-  return [`✅ Έκλεισαν χθες (${short(d)}): ${cards.length} ${cards.length === 1 ? 'κάρτα' : 'κάρτες'}`, ...lines].join('\n');
+  return [`✅ Έκλεισαν σήμερα (${short(d)}): ${cards.length} ${cards.length === 1 ? 'κάρτα' : 'κάρτες'}`, ...lines].join('\n');
 }
 
-export function weekMessage(cards, [from, to]) {
+export function weekMessage(cards, { label: [from, to] }) {
   const by = {};
   for (const name of Object.values(PEOPLE)) by[name] = { points: 0, count: 0 };
   for (const c of cards) {
@@ -99,16 +125,16 @@ export function weekMessage(cards, [from, to]) {
   ].join('\n');
 }
 
-// Done Telematica cards that may fall on or after `from`: completed since then, or with no date and edited since then.
+// Done Telematica cards that may have closed after `from` (ms): completed since the day before, or no date and edited since.
 export async function fetchDone(token, from) {
-  const since = `${addDays(from, -1)}T00:00:00Z`; // a day early: Athens is ahead of UTC; inRange() trims
+  const day = addDays(athensDate(from), -1);
   const filter = {
     and: [
       { property: 'Task status', status: { equals: 'Done' } },
       { property: 'Project', relation: { contains: PROJECT } },
       { or: [
-        { property: 'Completed on', date: { on_or_after: addDays(from, -1) } },
-        { and: [{ property: 'Completed on', date: { is_empty: true } }, { timestamp: 'last_edited_time', last_edited_time: { on_or_after: since } }] },
+        { property: 'Completed on', date: { on_or_after: day } },
+        { and: [{ property: 'Completed on', date: { is_empty: true } }, { timestamp: 'last_edited_time', last_edited_time: { on_or_after: new Date(from).toISOString() } }] },
       ] },
     ],
   };
@@ -144,13 +170,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const args = process.argv.slice(2);
   const dry = args.includes('--dry');
   const mode = args.includes('--day') ? 'day' : args.includes('--week') ? 'week' : 'auto';
+  if (args.includes('--scheduled') && athensHour(new Date()) !== 21) { console.log('Not 21:xx in Athens: nothing to do.'); process.exit(0); }
   const r = ranges();
   const doDay = mode !== 'week';
-  const doWeek = mode === 'week' || (mode === 'auto' && r.isMonday);
-  const cards = await fetchDone(token, doWeek ? r.week[0] : r.day[0]);
+  const doWeek = mode === 'week' || (mode === 'auto' && r.isSunday);
+  const cards = await fetchDone(token, doWeek ? r.week.from : r.day.from);
   if (doDay) {
     const msg = dayMessage(cards.filter((c) => inRange(c, r.day)), r.day);
-    if (msg) await postSlack(msg, dry); else console.log(`Nothing became Done on ${r.day[0]}.`);
+    if (msg) await postSlack(msg, dry); else console.log(`Nothing became Done on ${r.day.label}.`);
   }
   if (doWeek) await postSlack(weekMessage(cards.filter((c) => inRange(c, r.week)), r.week), dry);
 }
