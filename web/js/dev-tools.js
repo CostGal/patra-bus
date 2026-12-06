@@ -103,9 +103,20 @@ function open() {
   timer = setInterval(() => paint(body), 2000);
 }
 
+// The dev version gets its own name and icon on the home screen, so it is easy to tell apart from the real app.
+// iOS reads these when «Add to Home Screen» is pressed, so changing them after load is enough.
+function devIdentity() {
+  const set = (sel, attr, v) => { const el = document.querySelector(sel); if (el) el.setAttribute(attr, v); };
+  set('link[rel="apple-touch-icon"]', 'href', 'icons/dev-icon-180.png');
+  set('link[rel="manifest"]', 'href', 'manifest-dev.webmanifest');
+  set('meta[name="apple-mobile-web-app-title"]', 'content', 'Tel DEV');
+  document.title = 'Telematica DEV';
+}
+
 // Turns the DEMO tag into the orange DEV badge that opens the panel. Called from app.js only when IS_DEV.
 export function mountDevBadge(tag) {
   loadCss();
+  devIdentity();
   tag.textContent = 'DEV';
   tag.classList.add('dev-tag');
   tag.hidden = false;
