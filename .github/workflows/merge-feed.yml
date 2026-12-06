@@ -1,0 +1,47 @@
+name: Merge feed
+
+# TEL-457: when a PR is merged into main or dev, one line in Slack #3-github-feed that tags the PR's author in Slack,
+# so they learn it. Never fails the merge; without the secret SLACK_GITHUB_FEED_WEBHOOK it only prints.
+# The hook is never printed. Details: docs/CI-AND-DEPLOY.md, «Merge feed».
+on:
+  pull_request:
+    types: [closed]
+    branches: [main, dev]
+
+permissions: {}
+
+jobs:
+  post:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Tell Slack #3-github-feed
+        env:
+          SLACK_GITHUB_FEED_WEBHOOK: ${{ secrets.SLACK_GITHUB_FEED_WEBHOOK }}
+          # PR text is untrusted: it only reaches the script as env vars, never inside the script itself
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          MERGED_BY: ${{ github.event.pull_request.merged_by.login }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          # GitHub login → Slack member id. A new teammate: add one line here.
+          slack_id() {
+            case "$1" in
+              CostGal) echo U0AE6A2EWN8 ;;            # Kostas
+              ksainis2002-coder) echo U0ADZ9QM7PF ;;  # Amarildo
+              fanistsob2001) echo U0AEX1NS00Y ;;      # Fanis
+            esac
+          }
+          who() { id=$(slack_id "$1"); if [ -n "$id" ]; then echo "<@$id>"; else echo "$1"; fi; }
+          # Slack treats & < > as markup: escape them in the title
+          title=$(printf '%s' "$PR_TITLE" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')
+          text="🔀 Merge στο \`$BASE\`: <$PR_URL|#$PR_NUMBER $title> · $(who "$PR_AUTHOR")"
+          if [ -n "$MERGED_BY" ] && [ "$MERGED_BY" != "$PR_AUTHOR" ]; then text="$text (merge: $MERGED_BY)"; fi
+          echo "$text"
+          if [ -z "$SLACK_GITHUB_FEED_WEBHOOK" ]; then echo "(no SLACK_GITHUB_FEED_WEBHOOK: not posted)"; exit 0; fi
+          jq -n --arg text "$text" '{text: $text}' \
+            | curl -sS -o /dev/null -w '%{http_code}\n' --max-time 15 -H 'Content-Type: application/json' --data @- "$SLACK_GITHUB_FEED_WEBHOOK" \
+            || echo "::warning::Slack did not accept the message"

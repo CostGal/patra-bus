@@ -16,6 +16,7 @@ All files are in `.github/workflows/`.
 | `health-check.yml` (Health check) | every 10 min, or by hand | Runs `scripts/health-check.mjs` (section 11). | Posts to Slack #alerts only when a check breaks or is fixed. |
 | `cf-usage.yml` (Cloudflare usage) | the 1st of each month, or by hand | Runs `scripts/cf-usage.mjs` (section 12). Read-only. | Posts one message to Slack #alerts. |
 | `done-feed.yml` (Done feed) | every day at 21:00 Athens, or by hand | Runs `scripts/done-feed.mjs` (section 13). Read-only on Notion. | Posts to Slack #9-done: the day's Done cards; on Sundays also the week's ranking. |
+| `merge-feed.yml` (Merge feed) | a PR merged into `main` or `dev` | Posts one line (section 15). Reads nothing, writes nothing on GitHub. | Posts to Slack #3-github-feed, tagging the PR's author. |
 
 ## 2. Required checks before a merge
 
@@ -191,3 +192,17 @@ the way the glass UI was built on its own branch before it went to `main` (TEL-8
 - Fixed test address: Cloudflare Workers Builds gives the branch its own preview alias, `https://dev-patra-bus-dev.patra-bus.workers.dev/` (`?demo` works there too). It updates after each merge into `dev`. Like every preview it calls the production worker (section 5).
 - Worker changes of the big release: test them on staging by hand (section 6: Actions, Worker deploy, Run workflow, branch `dev`, target `staging`). A merge to `main` puts staging back on `main`.
 - When `dev` is ready: one PR `dev` → `main`, Kostas says «merge», then the Release (section 9). After that `dev` is reset to `main` for the next big release, or deleted.
+
+## 15. Merge feed (TEL-457)
+
+`merge-feed.yml` runs when a PR is **merged** into `main` or `dev` (closed without merge: nothing). It posts one line to
+Slack **#3-github-feed**: the branch, the PR number and title as a link, and the PR's author **tagged** in Slack so they
+get a notification; «(merge: …)» when someone else merged it.
+
+- GitHub login → Slack member id: the list inside the workflow (Kostas, Amarildo, Fanis). Someone not on it shows as
+  their GitHub login, without a tag. A new teammate: add one line there.
+- It runs from the workflow file of the branch the PR merges into, so `dev` needs this file too (it gets it when `main`
+  is merged into `dev`).
+- Secret (repository, Kostas): `SLACK_GITHUB_FEED_WEBHOOK`, an Incoming Webhook of the Slack app for #3-github-feed.
+  Without it the run only prints the line. Slack refusing the message is a warning, never a failure.
+- The official GitHub app in the same channel (TEL-445) shows commits but tags nobody; this one is only for merges.
