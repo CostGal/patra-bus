@@ -2,7 +2,7 @@ name: Merged feed
 
 # TEL-445: when a PR is merged into main or dev, posts one line to Slack #3-github-feed with the PR author tagged
 # (the official GitHub app there cannot tag people). Never fails; without the secret SLACK_GITHUB_FEED_WEBHOOK it only
-# prints. The hook is never printed. Details: docs/CI-AND-DEPLOY.md, «Merged feed».
+# prints. The hook is never printed. Details: docs/CI-AND-DEPLOY.md, «Merged feed» (section 15).
 on:
   pull_request:
     types: [closed]
