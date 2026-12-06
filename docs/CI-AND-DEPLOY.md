@@ -178,3 +178,16 @@ Tasks in Notion that are **Done** and posts to Slack **#9-done**:
   Tasks database only) and `SLACK_DONE_WEBHOOK` (an Incoming Webhook of the Slack app for #9-done).
 - Try it by hand: Actions → «Done feed» → Run workflow (choose day/week, tick «Dry run» to post nothing). Locally:
   `NOTION_TASKS_TOKEN=… node scripts/done-feed.mjs --week --dry`.
+
+## 14. The `dev` branch for a big release (0.9.6)
+
+Kostas, 2026-12-06: a big release (0.9.6, the smart A→B planner, TEL-451) is built on a long-lived branch `dev`,
+the way the glass UI was built on its own branch before it went to `main` (TEL-83, PR 102).
+
+- `dev` started from `main` on 2026-12-06. It is protected like `main`: no direct push, no delete, PR with Kostas's review. Only Kostas merges into it.
+- Every card of the big release: branch `<who>/TEL-<id>-<slug>` from `dev`, PR with base `dev`. The usual checks (`test`, `merge-window`, Lighthouse, the Cloudflare preview) run on it as on any PR.
+- Only finished work goes into `dev` (or work hidden behind a switch). Half-done work stays on its own branch. Each PR is first tried on its own preview and needs `test` green; then Kostas merges. So two people can work on `dev` at the same time: one person's unfinished work never breaks the other's tests, and each tests their own changes on their own preview.
+- Small fixes for users still go to `main` as before. Whoever merges one also opens a PR `main` → `dev` (or merges `main` into `dev` in the next card's PR), so `dev` never falls behind.
+- Fixed test address: Cloudflare Workers Builds gives the branch its own preview alias, `https://dev-patra-bus-dev.patra-bus.workers.dev/` (`?demo` works there too). It updates after each merge into `dev`. Like every preview it calls the production worker (section 5).
+- Worker changes of the big release: test them on staging by hand (section 6: Actions, Worker deploy, Run workflow, branch `dev`, target `staging`). A merge to `main` puts staging back on `main`.
+- When `dev` is ready: one PR `dev` → `main`, Kostas says «merge», then the Release (section 9). After that `dev` is reset to `main` for the next big release, or deleted.
