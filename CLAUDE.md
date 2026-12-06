@@ -25,8 +25,7 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
 1. **`main` is protected.** No push to `main`; everything lands by PR. Only Kostas merges. Claude merges only in
    Kostas's own session, when he says "merge" in chat for that PR and its checks have passed. In any other session, never.
 2. **One branch per card:** `<who>/TEL-<id>-<slug>`, inside this repo (no fork). `<who>` writes the code: `claude`,
-   `kostas`, `amarildo` or `fanis` (e.g. `claude/TEL-210-stats-cache`). The id comes from the Notion card: no card, no branch. A big release is built on the long-lived branch `dev` (cards branch from it and their PRs
-   target it; Kostas, 2026-12-06): `docs/CI-AND-DEPLOY.md`, section 14.
+   `kostas`, `amarildo` or `fanis` (e.g. `claude/TEL-210-stats-cache`). The id comes from the Notion card: no card, no branch. Big releases: branch `dev`, see `docs/CI-AND-DEPLOY.md` §14.
 3. **Every text the user sees exists in Greek and English.** Greek is the key in `t()`/`tn()`/`N_()` (`web/js/i18n.js`);
    English goes in `web/js/i18n-en.js` or `i18n-en-<feature>.js`. `npm run check:i18n` must pass.
 4. **No analytics, telemetry or tracking:** no third-party scripts, no fingerprinting, no beacons. Diagnostics leave the

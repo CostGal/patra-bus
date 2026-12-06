@@ -186,6 +186,7 @@ the way the glass UI was built on its own branch before it went to `main` (TEL-8
 
 - `dev` started from `main` on 2026-12-06. It is protected like `main`: no direct push, no delete, PR with Kostas's review. Only Kostas merges into it.
 - Every card of the big release: branch `<who>/TEL-<id>-<slug>` from `dev`, PR with base `dev`. The usual checks (`test`, `merge-window`, Lighthouse, the Cloudflare preview) run on it as on any PR.
+- Only finished work goes into `dev` (or work hidden behind a switch). Half-done work stays on its own branch. Each PR is first tried on its own preview and needs `test` green; then Kostas merges. So two people can work on `dev` at the same time: one person's unfinished work never breaks the other's tests, and each tests their own changes on their own preview.
 - Small fixes for users still go to `main` as before. Whoever merges one also opens a PR `main` → `dev` (or merges `main` into `dev` in the next card's PR), so `dev` never falls behind.
 - Fixed test address: Cloudflare Workers Builds gives the branch its own preview alias, `https://dev-patra-bus-dev.patra-bus.workers.dev/` (`?demo` works there too). It updates after each merge into `dev`. Like every preview it calls the production worker (section 5).
 - Worker changes of the big release: test them on staging by hand (section 6: Actions, Worker deploy, Run workflow, branch `dev`, target `staging`). A merge to `main` puts staging back on `main`.
