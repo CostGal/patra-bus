@@ -134,7 +134,8 @@ export async function fetchDone(token, from) {
       { property: 'Project', relation: { contains: PROJECT } },
       { or: [
         { property: 'Completed on', date: { on_or_after: day } },
-        { and: [{ property: 'Completed on', date: { is_empty: true } }, { timestamp: 'last_edited_time', last_edited_time: { on_or_after: new Date(from).toISOString() } }] },
+        // Notion allows only two levels of and/or; closedAt() puts cards with an older «Completed on» on their own day
+        { timestamp: 'last_edited_time', last_edited_time: { on_or_after: new Date(from).toISOString() } },
       ] },
     ],
   };
@@ -188,7 +189,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     if (doWeek) await postSlack(weekMessage(cards.filter((c) => inRange(c, r.week)), r.week), dry);
   } catch (err) {
-    console.log(`::error::${String(err?.message || err).slice(0, 300)}`);
+    console.log(`::error::${String(err?.message || err).replace(/\n/g, ' ').slice(0, 500)}`);
     process.exitCode = 1;
   }
 }
