@@ -8,8 +8,6 @@ on:
     # 21:03 Athens in winter (19:03 UTC) and in summer (18:03 UTC); the script skips the run that is not 21:xx Athens
     - cron: '3 18 * * *'
     - cron: '3 19 * * *'
-  push: # TEMPORARY (TEL-454 dry test before merge): remove before merge
-    branches: [claude/TEL-454-done-feed]
   workflow_dispatch:
     inputs:
       mode:
@@ -34,7 +32,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node scripts/done-feed.mjs --${{ inputs.mode || 'auto' }} ${{ inputs.dry && '--dry' || '' }} ${{ github.event_name == 'schedule' && '--scheduled' || '' }} ${{ github.event_name == 'push' && '--day --test' || '' }}
+      - run: node scripts/done-feed.mjs --${{ inputs.mode || 'auto' }} ${{ inputs.dry && '--dry' || '' }} ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
         env:
           NOTION_TASKS_TOKEN: ${{ secrets.NOTION_TASKS_TOKEN }}
           SLACK_DONE_WEBHOOK: ${{ secrets.SLACK_DONE_WEBHOOK }}
