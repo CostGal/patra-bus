@@ -15,6 +15,7 @@ All files are in `.github/workflows/`.
 | `worker-deploy.yml` (Worker deploy) | push to `main` that touches worker files (staging), a published Release (production), or by hand | Deploys the API worker (sections 6 and 9). | None. |
 | `health-check.yml` (Health check) | every 10 min, or by hand | Runs `scripts/health-check.mjs` (section 11). | Posts to Slack #alerts only when a check breaks or is fixed. |
 | `cf-usage.yml` (Cloudflare usage) | the 1st of each month, or by hand | Runs `scripts/cf-usage.mjs` (section 12). Read-only. | Posts one message to Slack #alerts. |
+| `done-feed.yml` (Done feed) | every day at 21:00 Athens, or by hand | Runs `scripts/done-feed.mjs` (section 13). Read-only on Notion. | Posts to Slack #9-done: the day's Done cards; on Sundays also the week's ranking. |
 
 ## 2. Required checks before a merge
 
@@ -156,3 +157,24 @@ the staging share. 🟢 under 70%, 🟡 from 70%, 🔴 from 90%. ⚪ means that 
 - The run turns red only when no metric can be read (wrong token or account id).
 - Try it by hand: Actions → «Cloudflare usage» → Run workflow (tick «Dry run» to post nothing). Locally:
   `CLOUDFLARE_USAGE_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… node scripts/cf-usage.mjs --dry`.
+
+## 13. Done feed (TEL-454)
+
+`done-feed.yml` runs `scripts/done-feed.mjs` every day at 21:00 Athens (two crons, 18:03 and 19:03 UTC, for summer and
+winter time; the script skips the one that is not 21:xx in Athens) and by hand. It reads the Telematica cards of Code
+Tasks in Notion that are **Done** and posts to Slack **#9-done**:
+
+- every evening, if any card became Done since 21:00 the day before: one short line per person, ✅ cards closed and
+  🔄 cards still open (In progress or In review), and a link to Code Tasks. No card list: it is meant to be read at a glance;
+- on **Sundays**, also the **ranking** of the week (the 7 days up to 21:00 Sunday), one line per person with ✅, ⭐ points
+  and 🔄. Points come from the card's
+  `Μέγεθος`: Μικρό 1, Μεσαίο 2, Μεγάλο 3. A card without a size counts 1 and is named; a card without an Owner counts
+  for nobody and is named.
+- **Credit = the card's `Owner`**, the person who did the work. Review and merge give no credit. Rule: `docs/WORKFLOW.md`.
+- When a card closed: its last edit, if that was on its `Completed on` day (or it has none); otherwise 20:59 Athens on
+  its `Completed on` day, so a later edit does not post it again. A card closed after 21:00 goes in the next evening.
+- Nothing to post → no message. The run turns red only when Notion cannot be read or Slack refuses the message.
+- Secrets (repository, Kostas): `NOTION_TASKS_TOKEN` (a Notion integration with **read** access, connected to the Code
+  Tasks database only) and `SLACK_DONE_WEBHOOK` (an Incoming Webhook of the Slack app for #9-done).
+- Try it by hand: Actions → «Done feed» → Run workflow (choose day/week, tick «Dry run» to post nothing). Locally:
+  `NOTION_TASKS_TOKEN=… node scripts/done-feed.mjs --week --dry`.
