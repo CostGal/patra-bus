@@ -27,7 +27,7 @@ the Worker side was removed too (TEL-256, see [WORKER.md](WORKER.md) section 10)
 ```
 
 The Worker answers on two addresses: the **custom domain** ⓖ `api.projectcodehq.com` (staging: `staging-api.projectcodehq.com`), where its 15 s cache
-works, and the old `patra-bus.patra-bus.workers.dev`, kept for older app versions, where the cache does not work (TEL-435, [WORKER.md](WORKER.md) section 1).
+works and which the app calls since v0.9.5, and the old `patra-bus.patra-bus.workers.dev`, kept for older app versions, where the cache does not work (TEL-435, [WORKER.md](WORKER.md) section 1).
 
 ## Where data lives
 | Where | What | Notes |

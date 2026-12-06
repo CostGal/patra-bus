@@ -124,7 +124,7 @@ the usage keys (`KEEP_ON_RESET`, line 35), but no screen calls it today.
 - `createLivePoller` (`api.js:189`) asks every 20 s (`POLL_MS`) and only while the page is visible (`visible()` line 201,
   `onVisibility` line 240); it stops on `visibilitychange` and resumes with a fetch if the last attempt is older than 15 s.
 - Data older than 60 s is "stale" (`STALE_MS`). `fetchStats` asks the Worker for typical delays, remembered 10 min per route and stop.
-- `API_BASE` (`api.js:22-24`) is `http://localhost:8787` on `localhost`/`127.0.0.1`, otherwise the deployed Worker.
+- `API_BASE` (`api.js:24-26`) is `http://localhost:8787` on `localhost`/`127.0.0.1`, otherwise the deployed Worker at its custom domain `https://api.projectcodehq.com` (TEL-435, v0.9.5).
 - `?debug` puts `window.__app` (`map`, `sheet`, `ctx`, `data`) on the page (`app.js:818`).
 
 ## 7. Location

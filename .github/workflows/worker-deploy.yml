@@ -77,7 +77,7 @@ jobs:
       cancel-in-progress: false
     environment:
       name: ${{ needs.check.outputs.target }}
-      url: ${{ needs.check.outputs.target == 'production' && 'https://patra-bus.patra-bus.workers.dev/health' || 'https://patra-bus-staging.patra-bus.workers.dev/health' }}
+      url: ${{ needs.check.outputs.target == 'production' && 'https://api.projectcodehq.com/health' || 'https://staging-api.projectcodehq.com/health' }}
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
