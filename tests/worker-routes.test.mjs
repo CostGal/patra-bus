@@ -161,14 +161,14 @@ test('worker: live per city uses that city\'s page, token, agency and cache key'
   assert.ok(upstreamCall, 'corfu agency path');
   assert.equal(upstreamCall.auth, `Bearer ${jwt(EXP + CITIES.corfu.agency)}`);
   assert.ok(kv.has('token/corfu') && !kv.has('token/patra'));
-  assert.ok(cacheStore.has('https://patra-bus.cache/live/corfu/801'));
+  assert.ok(cacheStore.has('https://patra-bus.cache/prod/live/corfu/801'));
 
   // same stop code in Patras is a different cache entry and a different upstream
   const p = await get('/api/patra/live/801');
   assert.equal(p.headers.get('X-Cache'), 'MISS');
   assert.ok(fetched.some((f) => f.url === `${apiBase(CITIES.patra)}/stops/live/801`));
   assert.ok(kv.has('token/patra'));
-  assert.ok(cacheStore.has('https://patra-bus.cache/live/patra/801'));
+  assert.ok(cacheStore.has('https://patra-bus.cache/prod/live/patra/801'));
 
   // alias hits the Patras entry; second corfu call is a cache hit (15 s floor)
   assert.equal((await get('/api/live/801')).headers.get('X-Cache'), 'HIT');
@@ -202,7 +202,7 @@ test('worker: stops and lines per city, with Patras aliases', () => withWorld(
       `${apiBase(CITIES.patra)}/stops`,
     ]);
     for (const k of ['corfu/stops', 'corfu/lines', 'patra/lines', 'patra/stops']) {
-      assert.ok(cacheStore.has(`https://patra-bus.cache/${k}`), k);
+      assert.ok(cacheStore.has(`https://patra-bus.cache/prod/${k}`), k);
     }
   },
   { upstream: () => new Response(JSON.stringify([{ ok: 1 }])) },
@@ -214,10 +214,10 @@ test('worker: stats route validates codes and uses a per-city cache key', () => 
   const res = await get('/api/corfu/stats/2015/801');
   assert.equal(res.status, 200);
   assert.equal((await res.json()).id, 'corfu/2015/801');
-  assert.ok(cacheStore.has('https://patra-bus.cache/stats/corfu/2015/801'));
+  assert.ok(cacheStore.has('https://patra-bus.cache/prod/stats/corfu/2015/801'));
   const alias = await get('/api/stats/2015/1011');
   assert.equal((await alias.json()).id, '2015/1011');
-  assert.ok(cacheStore.has('https://patra-bus.cache/stats/patra/2015/1011'));
+  assert.ok(cacheStore.has('https://patra-bus.cache/prod/stats/patra/2015/1011'));
 }));
 
 test('worker: a failed stats Durable Object is a 503, never cached as a 200 (TEL-404)', () => withWorld(async ({ env, ctx, cacheStore }) => {
@@ -228,7 +228,7 @@ test('worker: a failed stats Durable Object is a 503, never cached as a 200 (TEL
   assert.equal(bad.status, 503);
   assert.deepEqual(await bad.json(), { error: 'stats_unavailable', status: 503 });
   assert.equal(bad.headers.get('Cache-Control'), 'no-store');
-  assert.ok(!cacheStore.has('https://patra-bus.cache/stats/corfu/2015/801'));
+  assert.ok(!cacheStore.has('https://patra-bus.cache/prod/stats/corfu/2015/801'));
   const thrown = await worker.fetch(new Request('https://w.test/api/corfu/stats/2015/801'),
     { ...senv, STATS: { idFromName: (n) => n, get: () => ({ fetch: async () => { throw new Error('DO reset'); } }) } }, ctx);
   assert.equal(thrown.status, 503);

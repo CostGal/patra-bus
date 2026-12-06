@@ -6,9 +6,8 @@ import { titleCase } from './text.js';
 import { createLivePoller, remainingSec, fetchStats, usualDelay, DEMO, isStale } from './api.js';
 import { isFavorite, toggleFavorite, addRecent, onChange } from './store.js';
 import { shareLink } from './share.js';
-import { t, etaTxt, etaSay, ageWords, minWord, secWord } from './i18n.js';
+import { t, etaTxt, etaSay, ageWords, secWord } from './i18n.js';
 import { cityHash, shareHash } from './route.js';
-import { fmtDist } from './geo.js';
 import { createSpringLoop } from './motion.js';
 
 export { etaTxt as etaText };
@@ -210,7 +209,7 @@ const errText = (e) => ERR_TEXT()[e && e.kind] || ERR_TEXT().upstream;
 const secsUntil = (at, now) => Math.max(0, Math.ceil((at - now) / 1000));
 
 // ---- the stop view ----
-export function mountStop(container, ctx, { code, walk = false, auto = false }) { // auto: opened by the app at start, not a recent
+export function mountStop(container, ctx, { code, auto = false }) { // auto: opened by the app at start, not a recent
   code = String(code);
   const stop = ctx.data && ctx.data.stopByCode.get(code);
   const root = h('div', { class: 'stopv sheet-inset' });
@@ -270,30 +269,9 @@ export function mountStop(container, ctx, { code, walk = false, auto = false }) 
       iconBtn('share', t('Κοινοποίηση'), share),
       h('div', { class: 'stopv-titles' }, name, h('span', { class: 'stopv-peek', 'aria-hidden': 'true', 'data-peek-end': '' })), // low ends under it (js/sheet.js)
       iconBtn('close', t('Κλείσιμο'), () => ctx.navigate('#/'))));
-  // "Οδηγίες ως εδώ": the walk from where you are to this stop, drawn on the map, with its distance and time.
-  // CLAUDE.md rule 6: the position is read on the device; only the two ends of the walk go to OSRM (js/walk.js), as for
-  // the "near you" card. Nothing is stored and nothing goes into the URL. Without a routed path only the estimate shows.
-  let walkAbort = null;
-  async function directions() {
-    walkAbort?.abort();
-    const ac = walkAbort = new AbortController();
-    try {
-      let fix = ctx.location?.current;
-      if (!fix) { ctx.location?.start(); fix = await ctx.location?.waitForFix(10000); }
-      if (dead || ac.signal.aborted) return;
-      if (!fix) { ctx.toast(t('Δεν βρέθηκε η τοποθεσία σου. Δοκίμασε ξανά.')); return; }
-      const { walkRoute } = await import('./walk.js');
-      const r = await walkRoute(fix, stop, { signal: ac.signal });
-      if (dead || ac.signal.aborted) return;
-      if (r.geometry?.length > 1) {
-        ctx.map?.setOverlay('stop-walk', { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: r.geometry } }] }, { kind: 'walk' });
-      } else ctx.map?.clearOverlay('stop-walk');
-      ctx.map?.fitTo([fix, stop], { maxZoom: 17 });
-      ctx.toast(t('{d} · {min} με τα πόδια', { d: fmtDist(r.meters), min: minWord(Math.max(1, Math.round(r.seconds / 60))) }));
-    } catch (err) {
-      if (err?.name !== 'AbortError') console.warn('[directions]', err);
-    }
-  }
+  // "Οδηγίες ως εδώ" (TEL-322): opens the trip planner to this stop, as a place does. Only the stop's code is in the
+  // URL; the start (your location) is read in app.js and never put in it (CLAUDE.md rule 6).
+  const directions = () => ctx.navigate(`#/trip?stop=${encodeURIComponent(stop.code)}`);
   const acts = h('div', { class: 'stopv-acts' },
     h('button', { type: 'button', class: 'stopv-pill g-pill primary', onclick: directions }, icon('walk'), h('span', {}, t('Οδηγίες ως εδώ'))),
     star);
@@ -591,17 +569,12 @@ export function mountStop(container, ctx, { code, walk = false, auto = false }) 
   onVisibility();
   render();
 
-  // «Οδηγίες ως εδώ» from the hold menu (TEL-360) does what the button here does, when this stop is already open or just opened.
-  const onWalk = (e) => { if (e.detail === code) { e.preventDefault(); directions(); } };
-  document.addEventListener('stop:walk', onWalk);
-  if (walk) directions();
 
   return {
     destroy() {
       dead = true;
       clearInterval(timer);
       clearTimeout(sayTimer);
-      document.removeEventListener('stop:walk', onWalk);
       document.removeEventListener('visibilitychange', onVisibility);
       unsubStore();
       chipRO.disconnect();
@@ -610,9 +583,8 @@ export function mountStop(container, ctx, { code, walk = false, auto = false }) 
       sheetEl?.removeEventListener('sheet:leave-full', onLeaveUp);
       sheetEl?.removeEventListener('sheet:settle', onSettle);
       document.fonts?.removeEventListener('loadingdone', fitName);
-      walkAbort?.abort();
       poller.destroy();
-      mapQ = mapQ.then(() => { try { if (ctx.map) { ctx.map.clearVehicles('stop'); ctx.map.clearOverlay('stop-walk'); ctx.map.highlightStop(null); } } catch (e) { console.warn('map', e); } });
+      mapQ = mapQ.then(() => { try { if (ctx.map) { ctx.map.clearVehicles('stop'); ctx.map.highlightStop(null); } } catch (e) { console.warn('map', e); } });
       root.remove();
     },
   };

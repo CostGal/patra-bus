@@ -26,6 +26,9 @@ the Worker side was removed too (TEL-256, see [WORKER.md](WORKER.md) section 10)
  Worker also talks to: Notion (only when a user sends "Report a problem")
 ```
 
+The Worker answers on two addresses: the **custom domain** ⓖ `api.projectcodehq.com` (staging: `staging-api.projectcodehq.com`), where its 15 s cache
+works and which the app calls since v0.9.5, and the old `patra-bus.patra-bus.workers.dev`, kept for older app versions, where the cache does not work (TEL-435, [WORKER.md](WORKER.md) section 1).
+
 ## Where data lives
 | Where | What | Notes |
 |---|---|---|
@@ -33,13 +36,13 @@ the Worker side was removed too (TEL-256, see [WORKER.md](WORKER.md) section 10)
 | **On the phone, never stored** | Your live GPS location | Only the flag "permission granted" is saved. The coordinates are never sent to our Worker or put in a link. On a cold start the app may open the nearest stop (TEL-365): that stop's code then goes to the Worker with the card's usual requests and is in the app's URL. |
 | **Cloudflare KV** ⓖ | Citybus token per city (`token/{city}`), daily report counter (`report-day/{date}`), short fallback cache (`memo/…`, 60 s) | Token expires every 48 h. It is fetched only when a request needs it: the first request for that city, any request in the last 5 min before expiry, or a retry after a 401/403. No timer refreshes it. The KV entry expires with the token, so a city with no requests since then has no token (`/health` shows `null`). |
 | **Cloudflare Durable Objects** ⓖ | **`Stats`**: delay statistics (last 200 samples per route + stop), read by the app. The old push classes `Reminder` and `Routine` were deleted with their data (migration `v4`, TEL-256) | No place names or coordinates are stored. `Counters` is in the next row. |
-| **Cloudflare Durable Object `Counters`** ⓖ | Anonymous daily totals: one number per (Athens day, metric, city), e.g. "3 feedback reports from Patras on 2026-10-25". Measured by the app (5 metrics, through `POST /api/count`) and by the Worker itself (`feedback` after a forwarded report, plus 4 data-quality metrics: calls to citybus.gr, failures, live/scheduled arrivals sent, counted only on a cache MISS). The device keeps only that it already sent each metric, inside the `patra-bus:v2` blob (markers `usageDay`, `usageWeek`, `usageMonth`, `usageNew`, `usageInstall`), so "Delete all" clears them too. Details, the full metric list, Settings/GPC/preview rules: [WORKER.md](WORKER.md) section 8 and CLAUDE.md rule 4. | No IP, device id, user id, stop, line or free text are ever stored; an app request can only add 1 to a row. Counting is best effort and never blocks the request it rides on. Read only through the private page `GET /stats` → `GET /api/admin/counts` with `Authorization: Bearer <STATS_TOKEN>` (Cloudflare secret; 401 wrong token, 429 after 3 wrong tries / 10′ per IP in memory, 503 without the secret; no CORS header, `no-store`, token never in a URL; `worker/src/admin.js`, TEL-195). |
+| **Cloudflare Durable Object `Counters`** ⓖ | Anonymous daily totals: one number per (Athens day, metric, city), e.g. "3 feedback reports from Patras on 2026-10-25". Measured by the app (5 metrics, through `POST /api/count`) and by the Worker itself (`feedback` after a forwarded report, plus 4 data-quality metrics: calls to citybus.gr, failures, live/scheduled arrivals sent, counted only on a cache MISS, in one Durable Object request per MISS; the app can never send these). The device keeps only that it already sent each metric, inside the `patra-bus:v2` blob (markers `usageDay`, `usageWeek`, `usageMonth`, `usageNew`, `usageInstall`), so "Delete all" clears them too. Details, the full metric list, Settings/GPC/preview rules: [WORKER.md](WORKER.md) section 8 and CLAUDE.md rule 4. | No IP, device id, user id, stop, line or free text are ever stored; an app request can only add 1 to a row; the Worker's data-quality metrics add amounts (at most 1,000 per row per request). Counting is best effort and never blocks the request it rides on. Read only through the private page `GET /stats` → `GET /api/admin/counts` with `Authorization: Bearer <STATS_TOKEN>` (Cloudflare secret; 401 wrong token, 429 after 3 wrong tries / 10′ per IP in memory, 503 without the secret; no CORS header, `no-store`, token never in a URL; `worker/src/admin.js`, TEL-195). |
 | **GitHub repo** | Stops, lines, routes (`web/data/`), all code | Public. Secrets are never committed. |
 | **Notion** | Problem reports a user chose to send | Via the Worker. |
 
 Third-party services (free, no key). Credits: Settings → Σχετικά lists OpenStreetMap, OpenFreeMap, MapLibre, OSRM / FOSSGIS, Photon and citybus.gr; the map shows the OpenFreeMap / OpenStreetMap attribution behind its (i) button:
 - **OpenFreeMap**: map pictures. The phone fetches them directly.
-- **OSRM / FOSSGIS**: walking time and route. Receives the start and end point of a walk from the phone (about 1 m precision): the "near you" card, the walk to a stop and the walking legs of a trip.
+- **OSRM / FOSSGIS**: walking time and route. Receives the start and end point of a walk from the phone (about 1 m precision): the walk to a stop and the walking legs of a trip.
 - **Photon (komoot)**: searching for places by name. Receives your typed text and a rounded location (about 1 km).
 - **citybus.gr**: the real bus data. Only the Worker (and the maintenance scripts) talk to it.
 
@@ -50,7 +53,6 @@ Third-party services (free, no key). Credits: Settings → Σχετικά lists 
 | Token, proxy, 15 s cache | `worker/src/index.js`, `worker/src/routes.js` |
 | Stops, lines, routes data | `scripts/fetch-static.mjs`, `scripts/build-routes.mjs`, `web/data/`, `web/js/data.js` |
 | Map | `web/js/map.js` |
-| "Next bus near me" | `web/js/nearby.js`, `location.js`, `walk.js` |
 | Place search | `web/js/geocode.js` |
 | Trip planner A → B (beta) | `web/js/trip.js`: direct and one-transfer trips as plain data, no network and no screen; imports only `geo.js` (TEL-290, TEL-292). Not yet wired into a screen |
 | Reminders | None in the app (`notify.js` removed in TEL-351; `app.js` deletes the old `patra-bus:reminders` key). The Worker side was removed too (TEL-256) |

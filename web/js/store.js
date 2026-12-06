@@ -15,13 +15,12 @@ const MAX_FAVS = 100;
 // pre-selected from the system language; 'el' only applies to whoever skips that step.
 // usageStats: anonymous daily counts are on unless the user switches them off (CLAUDE.md rule 4, js/usage.js).
 // Dropped (TEL-280): walkSpeed (left Settings in TEL-251, walk.js ignores it) and legendSeen (unused since TEL-65); a stored
-// value of either is simply not read back (cleanSettings keeps only the keys below).
-export const DEFAULT_SETTINGS = Object.freeze({ theme: 'auto', bufferMin: 2, lang: 'el', usageStats: true });
-const intIn = (lo, hi) => (v) => Number.isInteger(v) && v >= lo && v <= hi;
+// value of either is simply not read back (cleanSettings keeps only the keys below). Dropped the same way (TEL-446):
+// bufferMin, the «Περιθώριο στη στάση» setting, which nothing read (the trip uses a fixed 2 minutes).
+export const DEFAULT_SETTINGS = Object.freeze({ theme: 'auto', lang: 'el', usageStats: true });
 const VALID = {
   theme: (v) => ['auto', 'light', 'dark'].includes(v),
   lang: (v) => ['auto', 'el', 'en'].includes(v),
-  bufferMin: intIn(0, 30),
   city: isCity, // absent until the user picks one: the default city applies
   welcomeSeen: (v) => typeof v === 'boolean', // absent = the testers' welcome was not shown yet
   setupDone: (v) => typeof v === 'boolean', // absent = the first-run setup (language, city, LIVE / ΠΡΟΓΡ.) was not shown yet
@@ -36,7 +35,7 @@ const VALID = {
 // Settings that survive "reset settings": the city is a place, the flags only record first-run hints already shown.
 // The usage choice and markers survive too: a reset must not switch counting back on or count this device again.
 const KEEP_ON_RESET = ['city', 'welcomeSeen', 'setupDone', 'usageStats', 'usageDay', 'usageInstall', 'usageWeek', 'usageMonth', 'usageNew', 'installHintDismissed'];
-const NUMERIC = new Set(['bufferMin']);
+const NUMERIC = new Set(); // keys whose <select> strings are coerced to numbers (none since TEL-446)
 
 const defaultStorage = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
 const defaultEvents = () => (typeof globalThis.addEventListener === 'function' ? globalThis : null);

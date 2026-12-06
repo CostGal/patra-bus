@@ -178,7 +178,7 @@ test('STATS_HTML: English only (Kostas, 2026-11-27), no Greek letters', () => {
 test('STATS_HTML: a Show / Hide button for the token, the field hidden by default', () => {
   assert.match(STATS_HTML, /<input id="t" type="password"/);
   assert.match(STATS_HTML, /<button type="button" id="show"[^>]*aria-controls="t"[^>]*aria-pressed="false">Show<\/button>/);
-  assert.match(SCRIPT, /const d = await res\.json\(\);\s*tokenShown\(false\);/, 'hidden again after a good login');
+  assert.match(SCRIPT, /return;\s*\}\s*tokenShown\(false\);\s*delete d\.demo;/, 'hidden again after a good login (TEL-430: after the error checks)');
 });
 
 test('STATS_HTML: a favicon as an inline data: SVG, nothing loaded from elsewhere', () => {

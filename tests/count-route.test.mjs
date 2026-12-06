@@ -48,11 +48,15 @@ test('count: only city and metric are kept, extra fields are ignored', async () 
   assert.deepEqual(Object.keys(sent[0]).sort(), ['city', 'day', 'metric']);
 });
 
-test('count: the app cannot report feedback, push or unknown metrics and cities (400)', async () => {
+test('count: the app cannot report feedback, push, the worker\'s data-quality metrics or unknown ones (400)', async () => {
   const { env, sent, ip } = setup();
   for (const body of [
     { metric: 'feedback', city: 'patra' },
     { metric: 'push', city: 'patra' },
+    { metric: 'upstream', city: 'patra' },
+    { metric: 'upstream_fail', city: 'patra' },
+    { metric: 'live_arr', city: 'patra' },
+    { metric: 'sched_arr', city: 'patra' },
     { metric: 'visits', city: 'patra' },
     { metric: 'open', city: 'athens' },
     { metric: 'open' },
@@ -62,6 +66,15 @@ test('count: the app cannot report feedback, push or unknown metrics and cities 
   }
   assert.equal((await worker.fetch(post('not json', { ip }), env, ctx)).status, 400);
   assert.equal(sent.length, 0);
+});
+
+test('count: an app request cannot smuggle amounts (TEL-396): only +1 on its own metric reaches the counter', async () => {
+  const { env, sent, ip } = setup();
+  const res = await worker.fetch(post({ metric: 'open', city: 'patra', adds: { upstream: 500, open: 900 } }, { ip }), env, ctx);
+  assert.equal(res.status, 204);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(Object.keys(sent[0]).sort(), ['city', 'day', 'metric']);
+  assert.equal(sent[0].metric, 'open');
 });
 
 test('count: foreign origin 403, wrong content type 415, GET 404, too large 413', async () => {

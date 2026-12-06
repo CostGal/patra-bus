@@ -4,7 +4,7 @@
 // notifications section, the «reminder before you leave» row and the walking speed are gone (Kostas, 2026-11-21).
 import { h, icon, cardHead } from './ui.js';
 import { getSettings, setSetting, getFavorites, removeFavorite, moveFavorite, clearRecents, clearAll, onChange, applyTheme } from './store.js';
-import { t, tn, N_, setLang, onLangChange, locale, lang, APP_NAME, APP_VERSION, APP_BUILD } from './i18n.js';
+import { t, N_, setLang, onLangChange, locale, lang, APP_NAME, APP_VERSION, APP_BUILD } from './i18n.js';
 import { CITIES, city, cityId, cityName, dataDir } from './cities.js';
 import { cityHash } from './route.js';
 
@@ -126,15 +126,8 @@ function build(container, ctx, keep) {
   }
   // Language and city rebuild or reload the app: the lens first glides to the new pick, then the change happens.
   const GLIDE_MS = 450;
-  function select(key, labelId, options) {
-    const el = h('select', { class: 'ex-select', 'aria-labelledby': labelId, onchange: () => setSetting(key, Number(el.value)) },
-      ...options.map(([value, text]) => h('option', { value: String(value) }, text)));
-    const sync = () => { el.value = String(getSettings()[key]); };
-    syncs.push(sync); sync();
-    return el;
-  }
   const id = (n) => `set-${n}-${++uid}`;
-  const [idLang, idTheme, idBuf, idCity] = [id('lang'), id('theme'), id('buffer'), id('city')];
+  const [idLang, idTheme, idCity] = [id('lang'), id('theme'), id('city')];
 
   // ---------- language (always visible, first) ----------
   // Each language in its own name, so the labels never change when the language does (as iOS, Google Maps); "auto" is
@@ -159,12 +152,11 @@ function build(container, ctx, keep) {
     row(idCity, t('Πόλη'), t('Αλλάζουν οι στάσεις, οι γραμμές και τα δεδομένα. Κάθε πόλη έχει τα δικά της αγαπημένα και μέρη.'), citySeg),
     row(idLang, t('Γλώσσα'), null, langSeg));
 
-  // ---------- display & walking ----------
-  const mins = (n) => (n === 0 ? t('Καθόλου') : tn(n, '{n} λεπτό', '{n} λεπτά'));
-  const display = sec('display', t('Εμφάνιση και περπάτημα'),
+  // ---------- display ----------
+  // The «Περιθώριο στη στάση» row is gone (TEL-446): nothing read it, the trip uses a fixed 2 minutes (docs/DECISIONS.md).
+  const display = sec('display', t('Εμφάνιση'),
     // the ☰ menu's theme row, the same icons (js/app.js THEMES)
-    row(idTheme, t('Θέμα'), null, segmented('theme', idTheme, [['auto', icon('layers'), t('Αυτόματο')], ['light', icon('sun'), t('Φωτεινό')], ['dark', icon('moon'), t('Σκοτεινό')]])),
-    row(idBuf, t('Περιθώριο στη στάση'), t('Πόσο νωρίτερα θέλεις να φτάνεις στη στάση.'), select('bufferMin', idBuf, [0, 1, 2, 3, 5, 7, 10].map((n) => [n, mins(n)]))));
+    row(idTheme, t('Θέμα'), null, segmented('theme', idTheme, [['auto', icon('layers'), t('Αυτόματο')], ['light', icon('sun'), t('Φωτεινό')], ['dark', icon('moon'), t('Σκοτεινό')]])));
 
   // ---------- home & work (module from places.js) ----------
   const places = extSlot(() => import('./places.js'), 'mountPlacesSettings');

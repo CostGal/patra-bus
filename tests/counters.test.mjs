@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { METRICS, athensDay, validEvent, recordCount } from '../worker/src/counters.js';
+import { METRICS, MAX_ADD, athensDay, validEvent, validAdds, recordCount, recordCounts } from '../worker/src/counters.js';
 
 // A fake COUNTERS binding that remembers what was sent to the Durable Object.
 const fakeEnv = (fetchImpl) => {
@@ -56,4 +56,41 @@ test('recordCount never throws: missing binding or failing Durable Object', asyn
   await recordCount({}, 'feedback', 'patra');
   const { env } = fakeEnv(() => { throw new Error('boom'); });
   await assert.doesNotReject(() => recordCount(env, 'feedback', 'patra'));
+});
+
+// TEL-396: the worker's own data-quality metrics.
+test('the four data-quality metrics are on the whitelist', () => {
+  for (const m of ['upstream', 'upstream_fail', 'live_arr', 'sched_arr']) assert.ok(METRICS.includes(m), m);
+});
+
+test('validAdds keeps the non-zero amounts and refuses bad ones', () => {
+  assert.deepEqual(validAdds('corfu', { upstream: 1, live_arr: 0, sched_arr: 4 }), [
+    { metric: 'upstream', city: 'corfu', n: 1 },
+    { metric: 'sched_arr', city: 'corfu', n: 4 },
+  ]);
+  assert.deepEqual(validAdds('patra', {}), []);
+  for (const bad of [{ upstream: -1 }, { upstream: 1.5 }, { upstream: '2' }, { upstream: MAX_ADD + 1 }, { nope: 1 }, null, [1]]) {
+    assert.equal(validAdds('patra', bad), null, JSON.stringify(bad));
+  }
+  assert.equal(validAdds('athens', { upstream: 1 }), null);
+});
+
+test('recordCounts sends ONE request with today, the city and every non-zero amount', async () => {
+  const { env, sent } = fakeEnv();
+  await recordCounts(env, 'patra', { upstream: 1, live_arr: 7, sched_arr: 0 }, Date.UTC(2026, 10, 30, 12, 0));
+  assert.deepEqual(sent, [{ day: '2026-11-30', city: 'patra', adds: { upstream: 1, live_arr: 7 } }]);
+});
+
+test('recordCounts sends nothing when every amount is zero or something is not allowed', async () => {
+  const { env, sent } = fakeEnv();
+  await recordCounts(env, 'patra', { live_arr: 0, sched_arr: 0 });
+  await recordCounts(env, 'athens', { upstream: 1 });
+  await recordCounts(env, 'patra', { upstream: 1, stopCode: 1011 });
+  assert.deepEqual(sent, []);
+});
+
+test('recordCounts never throws: missing binding or failing Durable Object', async () => {
+  await recordCounts({}, 'patra', { upstream: 1 });
+  const { env } = fakeEnv(() => { throw new Error('boom'); });
+  await assert.doesNotReject(() => recordCounts(env, 'patra', { upstream: 1 }));
 });
