@@ -19,6 +19,7 @@ import { searchKey } from './text.js';
 import { haversine, fmtDist, nearestStops, inArea } from './geo.js';
 import { pickStartStop } from './start-stop.js';
 import { captureInstallPrompt, canInstall, createInstallHint } from './install-view.js';
+import { IS_DEV, mountDevBadge } from './dev-tools.js';
 try { localStorage.removeItem('patra-bus:reminders'); } catch { /* no storage */ } // left by older versions (TEL-351)
 
 // Was the page opened on the home view (not a deep link)? Only then the first-run setup may appear.
@@ -1187,7 +1188,7 @@ function localizeChrome() {
   northBtn.setAttribute('aria-label', t('Επαναφορά βορρά'));
   northBtn.title = t('Επαναφορά βορρά');
   $('sheet').setAttribute('aria-label', t('Πληροφορίες'));
-  $('demo-tag').title = t('Δεδομένα επίδειξης');
+  $('demo-tag').title = IS_DEV ? t('Εργαλεία dev') : t('Δεδομένα επίδειξης');
   paintLocLabel();
   buildMenu();
 }
@@ -1201,7 +1202,8 @@ function buildChrome() {
   menuPopover = makePopover(menuBtn, menuPop);
   pressable(menuBtn);
   localizeChrome();
-  if (DEMO) $('demo-tag').hidden = false;
+  if (IS_DEV) mountDevBadge($('demo-tag')); // TEL-455: the dev version (docs/CI-AND-DEPLOY.md section 14)
+  else if (DEMO) $('demo-tag').hidden = false;
 }
 
 // ---------------------------------------------------------------- the stop a cold start opens (TEL-365)

@@ -1,0 +1,22 @@
+/* TEL-455: DEV badge and debug panel, loaded only on the dev version (js/dev-tools.js). Users never get this file in use.
+   Orange = the Project Code icon. Exception to the UI kit: a tool for the team, not a user screen. */
+.demo-tag.dev-tag {
+  border: 0; color: #fff; cursor: pointer; pointer-events: auto;
+  background: linear-gradient(135deg, #f7a541, #e8590c);
+}
+.devp {
+  position: fixed; z-index: 9999; left: 50%; top: calc(var(--safe-top, 0px) + 12px); transform: translateX(-50%);
+  width: min(92vw, 380px); max-height: 80vh; overflow: auto; padding: var(--space-4);
+  border-radius: var(--radius-lg, 16px); background: var(--card); color: var(--foreground);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .35); font-size: var(--text-sm);
+}
+.devp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-2); }
+.devp-title { padding: 2px 10px; border-radius: var(--radius-sm); color: #fff; font-weight: var(--weight-semibold); background: linear-gradient(135deg, #f7a541, #e8590c); }
+.devp-row { display: flex; justify-content: space-between; gap: var(--space-3); padding: 4px 0; }
+.devp-k { color: var(--muted-foreground); }
+.devp-v { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.devp-sub { margin: var(--space-3) 0 var(--space-2); color: var(--muted-foreground); }
+.devp-states { display: flex; flex-wrap: wrap; gap: 6px; }
+.devp-btn { min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--muted); color: var(--foreground); font: inherit; cursor: pointer; }
+.devp-btn.on { border-color: #e8590c; color: #e8590c; }
+.devp-wide { width: 100%; margin-top: var(--space-3); }
