@@ -98,8 +98,8 @@ test.describe('trip, with location', () => {
 
 test.describe('trip, no location', () => {
   test('not demo: a toast, then the stop, within 3 s', async ({ page }) => {
-    await page.goto('/#/trip?stop=1011');
-    await expect(page.locator('#toasts')).toContainText('Δεν βρέθηκε η τοποθεσία σου', { timeout: 3000 });
+    await page.goto('/#/trip?stop=1011'); // no permission: the toast says it was not allowed (as the locate button does)
+    await expect(page.locator('#toasts')).toContainText('Δεν δόθηκε άδεια τοποθεσίας', { timeout: 3000 });
     await expect(page).toHaveURL(/#\/stop\/1011$/, { timeout: 3000 });
   });
 

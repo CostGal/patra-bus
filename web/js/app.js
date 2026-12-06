@@ -872,7 +872,9 @@ function makeTripPlan(dest, back) {
     }
     if (signal.aborted) throw abortError();
     if (!fix) {
-      toast(t('Δεν βρέθηκε η τοποθεσία σου. Δοκίμασε ξανά.'));
+      // the same words as the locate button: "not allowed" says where to switch it on, not "try again"
+      const why = LOC_ERR[locationService.status];
+      toast(why ? t(why) : t('Δεν βρέθηκε η τοποθεσία σου. Δοκίμασε ξανά.'));
       history.replaceState(null, '', cityHash(back)); // so the browser's Back does not loop into the trip
       route();
       throw abortError();
