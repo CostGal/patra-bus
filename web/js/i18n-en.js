@@ -283,7 +283,6 @@ const PAIRS = [
     'Only the time at stop "{name}" comes from live data. The other times are estimated from typical trip durations, not a timetable.'],
   ['{n} μ', '{n} m'],
   ['{n} χλμ', '{n} km'],
-  ['{d} · {min} με τα πόδια', '{d} · {min} on foot'],
   ['Αποθηκεύτηκε: {name}', 'Saved: {name}'],
 
   // screen-reader only (TEL-19): search result count, stop view state changes, stale tiles
