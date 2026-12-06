@@ -167,9 +167,9 @@ Tasks in Notion that are **Done** and posts to Slack **#9-done**:
 - every evening, if any card became Done since 21:00 the day before: one short line per person, ✅ cards closed and
   🔄 cards still open (In progress or In review), and a link to Code Tasks. No card list: it is meant to be read at a glance;
 - on **Sundays**, also the **ranking** of the week (the 7 days up to 21:00 Sunday), one line per person with ✅, ⭐ points
-  and 🔄. Points come from the card's
-  `Μέγεθος`: Μικρό 1, Μεσαίο 2, Μεγάλο 3. A card without a size counts 1 and is named; a card without an Owner counts
-  for nobody and is named.
+  and 🔄. Points come from the size of the card's PR (field `PR`), counted automatically: lines added + removed,
+  without generated data and lock files (`SKIP` in the script): up to 50 → 1, up to 300 → 2, more → 3. A card without a PR counts 1; a card without an
+  Owner counts for nobody. Both are named.
 - **Credit = the card's `Owner`**, the person who did the work. Review and merge give no credit. Rule: `docs/WORKFLOW.md`.
 - When a card closed: its last edit, if that was on its `Completed on` day (or it has none); otherwise 20:59 Athens on
   its `Completed on` day, so a later edit does not post it again. A card closed after 21:00 goes in the next evening.

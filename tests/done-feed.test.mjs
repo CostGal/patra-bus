@@ -1,15 +1,15 @@
 // TEL-454: time windows, credit and messages of scripts/done-feed.mjs (no network).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ranges, card, inRange, dayMessage, weekMessage, athensTime } from '../scripts/done-feed.mjs';
+import { ranges, card, inRange, dayMessage, weekMessage, athensTime, pointsFor, prNumber } from '../scripts/done-feed.mjs';
 
-const page = ({ n, owner, size, date, edited = '2026-12-06T10:00:00Z', what = 'Κάτι' }) => ({
+const page = ({ n, owner, pr, date, edited = '2026-12-06T10:00:00Z', what = 'Κάτι' }) => ({
   url: `https://www.notion.so/p${n}`,
   last_edited_time: edited,
   properties: {
     ID: { unique_id: { prefix: 'TEL', number: n } },
     Owner: { people: owner ? [{ id: owner }] : [] },
-    'Μέγεθος': { select: size ? { name: size } : null },
+    PR: { url: pr ? `https://github.com/CostGal/patra-bus/pull/${pr}` : null },
     'Τι είναι': { rich_text: [{ plain_text: what }] },
     Task: { title: [{ plain_text: 'Title' }] },
     'Completed on': { date: date ? { start: date } : null },
@@ -38,18 +38,19 @@ test('ranges: 21:00 to 21:00, and the week ends 21:00 Sunday', () => {
   assert.equal(ranges(new Date('2026-12-07T19:03:00Z')).isSunday, false);
 });
 
-test('card: Owner gets the credit, size gives points; when it closed', () => {
-  const c = card(page({ n: 12, owner: A, size: 'Μεγάλο', date: '2026-12-05', edited: '2026-12-05T20:30:00Z' }));
+test('card: Owner gets the credit, PR read from the card; when it closed', () => {
+  const c = card(page({ n: 12, owner: A, pr: 1, date: '2026-12-05', edited: '2026-12-05T20:30:00Z' }));
   assert.equal(c.tel, 'TEL-12');
   assert.equal(c.who, 'Amarildo');
-  assert.equal(c.points, 3);
+  assert.equal(c.pr, '1');
+  assert.equal(c.points, 1); // until addPoints() reads the PR
   assert.equal(iso(c.at), '2026-12-05T20:30:00.000Z'); // 22:30 Athens, same day: after the 21:00 cut → next evening
   // edited days later: stays on its day, before the cut, so it is not posted again
   assert.equal(iso(card(page({ n: 1, date: '2026-12-05', edited: '2026-12-09T08:00:00Z' })).at), '2026-12-05T18:59:00.000Z');
   const d = card(page({ n: 13, owner: K, edited: '2026-12-05T22:30:00Z' }));
   assert.equal(iso(d.at), '2026-12-05T22:30:00.000Z');
   assert.equal(d.points, 1);
-  assert.equal(d.size, null);
+  assert.equal(d.pr, null);
   assert.equal(card(page({ n: 14 })).who, null);
 });
 
@@ -61,7 +62,7 @@ test('a card closed at 22:30 goes in the next evening’s message, once', () => 
 
 test('day message: one short line per person, done and open; nothing closed → null', () => {
   const r = ranges(new Date('2026-12-06T19:03:00Z'));
-  const done = [card(page({ n: 9, owner: A, size: 'Μικρό', date: '2026-12-06' }))];
+  const done = [card(page({ n: 9, owner: A, pr: 3, date: '2026-12-06' }))];
   const open = [card(page({ n: 10, owner: K })), card(page({ n: 11, owner: K }))];
   const lines = dayMessage(done, open, r.day).split('\n');
   assert.equal(lines[0], '📊 *Σήμερα 6/12*');
@@ -72,20 +73,32 @@ test('day message: one short line per person, done and open; nothing closed → 
   assert.equal(dayMessage([], open, r.day), null);
 });
 
-test('week ranking: points by Owner, everyone listed, missing Owner or size counted in one line', () => {
+test('week ranking: points by Owner, everyone listed, missing Owner or PR counted in one line', () => {
   const { week } = ranges(new Date('2026-12-06T19:03:00Z'));
   const done = [
-    page({ n: 1, owner: A, size: 'Μεγάλο', date: '2026-12-01', edited: '2026-12-01T10:00:00Z' }),
-    page({ n: 2, owner: K, size: 'Μεσαίο', date: '2026-12-02', edited: '2026-12-02T10:00:00Z' }),
+    page({ n: 1, owner: A, pr: 1, date: '2026-12-01', edited: '2026-12-01T10:00:00Z' }),
+    page({ n: 2, owner: K, pr: 2, date: '2026-12-02', edited: '2026-12-02T10:00:00Z' }),
     page({ n: 3, owner: K, date: '2026-12-03', edited: '2026-12-03T10:00:00Z' }),
-    page({ n: 4, size: 'Μικρό', date: '2026-12-04', edited: '2026-12-04T10:00:00Z' }),
-    page({ n: 5, owner: A, size: 'Μεγάλο', date: '2026-12-06', edited: '2026-12-06T20:00:00Z' }), // Sunday 22:00: next week
+    page({ n: 4, pr: 3, date: '2026-12-04', edited: '2026-12-04T10:00:00Z' }),
+    page({ n: 5, owner: A, pr: 1, date: '2026-12-06', edited: '2026-12-06T20:00:00Z' }), // Sunday 22:00: next week
   ].map(card).filter((c) => inRange(c, week));
+  const sizes = { 1: 400, 2: 120, 3: 10 }; // lines per PR, as addPoints() would read them
+  for (const c of done) if (c.pr) c.points = pointsFor(sizes[c.pr]);
   const lines = weekMessage(done, [card(page({ n: 6, owner: A }))], week).split('\n');
   assert.equal(lines[0], '🏆 *Εβδομάδα 30/11–6/12*');
   // same points: more cards first
   assert.equal(lines[1], '🥇 *Kostas*   ✅ 2   ⭐ 3   🔄 0');
   assert.equal(lines[2], '🥈 *Amarildo*   ✅ 1   ⭐ 3   🔄 1');
   assert.equal(lines[3], '▫️ *Fanis*   ✅ 0   ⭐ 0   🔄 0');
-  assert.match(lines.at(-1), /⚠️ 1 χωρίς Owner .* ⚠️ 1 χωρίς μέγεθος/);
+  assert.match(lines.at(-1), /⚠️ 1 χωρίς Owner .* 1 χωρίς PR \(1 πόντος\)/);
+});
+
+test('points come from the PR size: ≤50 → 1, ≤300 → 2, more → 3; no PR or unreadable → 1', () => {
+  assert.equal(pointsFor(null), 1);
+  assert.equal(pointsFor(50), 1);
+  assert.equal(pointsFor(51), 2);
+  assert.equal(pointsFor(300), 2);
+  assert.equal(pointsFor(301), 3);
+  assert.equal(prNumber('https://github.com/CostGal/patra-bus/pull/302'), '302');
+  assert.equal(prNumber('https://example.com/pull/3'), null);
 });

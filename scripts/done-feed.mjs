@@ -2,7 +2,8 @@
 // Every day at 21:00 Athens: one message with the Telematica cards of Code Tasks that became Done since 21:00 the day
 // before, each with the person who did it. On Sundays also the ranking of the week (the 7 days up to 21:00 Sunday).
 // Credit = the card's Owner, the person who did the work. Review and merge give no credit (Kostas, 2026-12-06).
-// Points come from the card's «Μέγεθος»: Μικρό 1, Μεσαίο 2, Μεγάλο 3; a card without one counts 1 and is named.
+// Points are automatic (Kostas, 2026-12-06): from the size of the card's PR (field «PR»), lines added + removed,
+// leaving out generated data and lock files: up to 50 → 1, up to 300 → 2, more → 3. A card without a PR counts 1.
 // When a card was closed: its last edit, if that was on its «Completed on» day (or it has no «Completed on»);
 // otherwise 20:59 Athens on its «Completed on» day, so a later edit does not post it again.
 // Read-only: it changes nothing in Notion. Posts nothing when there is nothing to say.
@@ -22,7 +23,11 @@ export const PEOPLE = {
   'fffd872b-594c-8153-b363-000216b47319': 'Amarildo',
   '1c1ff10a-c8ac-4784-b593-72a94a9b012e': 'Fanis',
 };
-export const POINTS = { Μικρό: 1, Μεσαίο: 2, Μεγάλο: 3 };
+export const REPO = 'CostGal/patra-bus';
+// Generated or bulk files: they do not say how much work a PR was.
+export const SKIP = [/^web\/data\//, /^tests\/fixtures\//, /(^|\/)package-lock\.json$/, /\.snap$/, /^docs\/screens\//];
+export const pointsFor = (lines) => (lines == null ? 1 : lines <= 50 ? 1 : lines <= 300 ? 2 : 3);
+export const prNumber = (url) => (url || '').match(/github\.com\/CostGal\/patra-bus\/pull\/(\d+)/i)?.[1] || null;
 const TZ = 'Europe/Athens';
 
 // 'YYYY-MM-DD' and hour of an instant, in Athens.
@@ -60,7 +65,6 @@ export function card(p) {
   const pr = p.properties || {};
   const id = pr.ID?.unique_id;
   const owners = pr.Owner?.people || [];
-  const size = pr['Μέγεθος']?.select?.name || null;
   const what = (pr['Τι είναι']?.rich_text || []).map((t) => t.plain_text).join('').trim();
   const title = (pr.Task?.title || []).map((t) => t.plain_text).join('').trim();
   return {
@@ -68,8 +72,9 @@ export function card(p) {
     text: what || title || '(χωρίς τίτλο)',
     who: owners.length ? PEOPLE[owners[0].id] || owners[0].name || 'Άγνωστος' : null,
     manyOwners: owners.length > 1,
-    size,
-    points: POINTS[size] ?? 1,
+    pr: prNumber(pr.PR?.url),
+    lines: null,
+    points: 1,
     at: closedAt(pr['Completed on']?.date?.start?.slice(0, 10), p.last_edited_time),
     url: p.url,
   };
@@ -94,12 +99,12 @@ export function tally(done, open) {
   return Object.entries(by).sort((a, b) => b[1].points - a[1].points || b[1].done - a[1].done || a[0].localeCompare(b[0]));
 }
 
-function footer(done) {
+function footer(done, week = false) {
   const out = [];
   const noOwner = done.filter((c) => !c.who).length;
-  const noSize = done.filter((c) => c.who && !c.size).length;
+  const noPr = done.filter((c) => c.who && !c.pr).length;
   if (noOwner) out.push(`⚠️ ${noOwner} χωρίς Owner (δεν μετράνε)`);
-  if (noSize) out.push(`⚠️ ${noSize} χωρίς μέγεθος (μετράνε 1 πόντο)`);
+  if (week && noPr) out.push(`${noPr} χωρίς PR (1 πόντος)`);
   out.push(`<${LIST}|Οι κάρτες στο Notion>`);
   return out.join(' · ');
 }
@@ -119,7 +124,32 @@ export function weekMessage(done, open, { label: [from, to] }) {
     last = s;
     return `${s.points ? medal[place] || '▫️' : '▫️'} *${name}*   ✅ ${s.done}   ⭐ ${s.points}   🔄 ${s.open}`;
   });
-  return [`🏆 *Εβδομάδα ${short(from)}–${short(to)}*`, ...lines, `_✅ έκλεισαν · ⭐ πόντοι (Μικρό 1, Μεσαίο 2, Μεγάλο 3) · 🔄 ανοιχτές τώρα_`, footer(done)].join('\n');
+  return [`🏆 *Εβδομάδα ${short(from)}–${short(to)}*`, ...lines, `_✅ έκλεισαν · ⭐ πόντοι από το μέγεθος του PR (ως 50 γραμμές 1, ως 300 2, πάνω 3) · 🔄 ανοιχτές τώρα_`, footer(done, true)].join('\n');
+}
+
+// Lines changed in a PR, without SKIP files. null when GitHub cannot be read (the card then counts 1).
+export async function prLines(n, token) {
+  let total = 0;
+  for (let page = 1; page <= 10; page++) {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/pulls/${n}/files?per_page=100&page=${page}`, {
+      headers: { Accept: 'application/vnd.github+json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      signal: AbortSignal.timeout(15000),
+    }).catch(() => null);
+    if (!r?.ok) return null;
+    const files = await r.json();
+    for (const f of files) if (!SKIP.some((re) => re.test(f.filename))) total += (f.additions || 0) + (f.deletions || 0);
+    if (files.length < 100) break;
+  }
+  return total;
+}
+
+export async function addPoints(cards, token) {
+  for (const c of cards) {
+    if (!c.pr) continue;
+    c.lines = await prLines(c.pr, token);
+    c.points = pointsFor(c.lines);
+  }
+  return cards;
 }
 
 // Done Telematica cards that may have closed after `from` (ms): completed since the day before, or no date and edited since.
@@ -195,6 +225,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const cards = await fetchDone(token, doWeek ? r.week.from : r.day.from);
     const open = await fetchOpen(token);
+    if (doWeek) await addPoints(cards.filter((c) => inRange(c, r.week)), process.env.GITHUB_TOKEN);
     console.log(`Read ${cards.length} Done and ${open.length} open cards from Notion.`);
     if (doDay) {
       let msg = dayMessage(cards.filter((c) => inRange(c, r.day)), open, r.day);
