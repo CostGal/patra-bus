@@ -92,6 +92,8 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
   another channel. One topic = one thread; its first message starts with the card, e.g. «TEL-435 · Custom domain».
   Every update is a reply in that same thread, not a new message. When the topic is closed, put ✅ on the thread's
   first message. Deploy (`#deploys`) and alert (`#alerts`) messages from GitHub Actions are not Claude's and stay where they are.
+  One exception (Kostas, 2026-12-06, TEL-24): the release-notes routine replies in `#2-deploys` (`C0CN0KAC4QZ`), in the
+  thread of the «✅ Ιστοσελίδα vX.Y.Z» line of that release, and nowhere else there (`docs/CI-AND-DEPLOY.md` §9).
 
 ## How to work
 - Plan first: a short plan in plain words, then wait for the OK before editing. One card = one branch = one PR; if the
