@@ -99,6 +99,48 @@ What happens next:
 - Each of the two posts one line to Slack #deploys (Telematica Bot, repository secret `SLACK_DEPLOY_WEBHOOK`) when it ends: ✅ uploaded or ❌ not, with links to the run and the release (TEL-434). Staging deploys post nothing. A run waiting for approval posts nothing until it is approved.
 - Editing or deleting a release later deploys nothing and undoes nothing.
 
+Release notes for riders (TEL-24):
+
+- A routine on claude.ai/code/routines (owner: Fanis) starts when a release is published. Trigger: GitHub event «Release published» on `CostGal/patra-bus`. Connectors: GitHub, Slack.
+- It writes a short «What's new» for riders, in Greek and English, and posts it as a reply in the thread of the «✅ Ιστοσελίδα vX.Y.Z» line in `#2-deploys`. Someone copies it to the beta testers by hand.
+- It reads the PRs merged into `main` since the previous release, and for a big release also the PRs merged into `dev` (section 14).
+- It opens no PR and changes nothing in the repo or the release. The in-app «Τι νέο» screen comes in 1.0, on its own card.
+- If the ✅ line is not there after 15 minutes (or it is ❌), it posts to `#8-claude` instead, in a thread «TEL-24 · Release notes vX.Y.Z».
+- To change what it does, change the prompt below in a PR first, then paste it into the routine.
+
+Routine prompt:
+
+```
+A release of CostGal/patra-bus was just published. Do only the steps below.
+
+1. Read the release: its tag (vX.Y.Z) and its text. Find the previous published release. List the PRs merged
+   into main between the two tags (title and description of each).
+   If one of them is a PR from the branch dev into main, also list the PRs merged into dev after the previous
+   release and before that PR was merged: they hold the real changes. Skip PRs from main into dev (they only
+   copy main into dev, so those changes are already in the list).
+2. Write "What's new" for people who ride the bus, not for developers:
+   - Greek first, then English. At most 4 bullets each.
+   - Only changes a rider can notice. Plain words, no technical terms (no server, cache, API, worker, PR, deploy).
+   - Natural Greek, as a Greek speaker would say it, not a translation from English.
+   - If nothing changed for riders: one line «Βελτιώσεις στο παρασκήνιο, τίποτα νέο στην οθόνη.» /
+     "Behind-the-scenes improvements, nothing new on screen."
+   - No names of people, no PR numbers, no links except the release link at the end.
+   Format:
+   Τι νέο στην έκδοση X.Y.Z
+   • ...
+   What's new in version X.Y.Z
+   • ...
+   <release link>
+3. In Slack channel #2-deploys (C0CN0KAC4QZ), find the message from Telematica Bot that starts with
+   "✅ Ιστοσελίδα vX.Y.Z" for this tag. If it is not there yet, wait 3 minutes and look again, up to 15 minutes.
+4. If you found it: post the text as a reply in its thread. Nothing else in #2-deploys.
+   If not (or the line is ❌): post in #8-claude (C0CPV707S74) a new message
+   "TEL-24 · Release notes vX.Y.Z", say in one line that the ✅ line was not found, and put the text in its thread.
+
+Never: open a PR or issue, push, edit or comment on the release, post in any other channel, mention anyone,
+or write secrets or tokens anywhere.
+```
+
 How to roll back to the release before:
 
 1. Actions, Pages, "Run workflow", "Use workflow from": tab Tags, pick the older tag (for example `v0.9.0`), Run.
