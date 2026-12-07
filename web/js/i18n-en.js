@@ -72,6 +72,8 @@ const PAIRS = [
   ['Διεύθυνση', 'Address'],
   ['κατά προσέγγιση', 'approximate'],
   ['Ο σύνδεσμος αντιγράφηκε', 'Link copied'],
+  ['Μοιράσου την εφαρμογή', 'Share the app'],
+  ['Live αφίξεις λεωφορείων σε Πάτρα και Κέρκυρα', 'Live bus arrivals in Patras and Corfu'],
   ['Δεν ήταν δυνατή η κοινοποίηση', 'Could not share'],
   ['η τελευταία ανανέωση απέτυχε', 'last refresh failed'],
   ['ανανέωση…', 'refreshing…'],
