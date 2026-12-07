@@ -9,10 +9,29 @@ import { StatsBase } from '../worker/src/stats.js';
 function sqlStorage() {
   const db = new DatabaseSync(':memory:');
   return {
+    db,
     exec(query, ...binds) {
       const stmt = db.prepare(query);
       const rows = /^\s*SELECT/i.test(query) ? stmt.all(...binds).map((r) => ({ ...r })) : (stmt.run(...binds), []);
       return { toArray: () => rows };
+    },
+  };
+}
+
+// The `state.storage` of a SQLite Durable Object: `sql` plus `transactionSync`, which rolls back if the callback throws.
+function doStorage(sql = sqlStorage()) {
+  return {
+    sql,
+    transactionSync(fn) {
+      sql.db.exec('BEGIN');
+      try {
+        const out = fn();
+        sql.db.exec('COMMIT');
+        return out;
+      } catch (err) {
+        sql.db.exec('ROLLBACK');
+        throw err;
+      }
     },
   };
 }
@@ -30,12 +49,12 @@ const post = (body) => new Request('https://do/', { method: 'POST', body: JSON.s
 const get = () => new Request('https://do/');
 
 test('CountersBase: empty table answers no rows', async () => {
-  const c = new CountersBase({ storage: { sql: sqlStorage() } }, {});
+  const c = new CountersBase({ storage: doStorage() }, {});
   assert.deepEqual(await (await c.fetch(get())).json(), { rows: [] });
 });
 
 test('CountersBase: each POST adds 1 to its own (day, metric, city) row', async () => {
-  const c = new CountersBase({ storage: { sql: sqlStorage() } }, {});
+  const c = new CountersBase({ storage: doStorage() }, {});
   for (const e of [
     { day: '2026-11-25', metric: 'open', city: 'patra' },
     { day: '2026-11-25', metric: 'open', city: 'patra' },
@@ -51,8 +70,8 @@ test('CountersBase: each POST adds 1 to its own (day, metric, city) row', async 
 
 test('CountersBase: the table survives a new instance on the same storage', async () => {
   const sql = sqlStorage();
-  await new CountersBase({ storage: { sql } }, {}).fetch(post({ day: '2026-11-25', metric: 'feedback', city: 'patra' }));
-  const rows = (await (await new CountersBase({ storage: { sql } }, {}).fetch(get())).json()).rows;
+  await new CountersBase({ storage: doStorage(sql) }, {}).fetch(post({ day: '2026-11-25', metric: 'feedback', city: 'patra' }));
+  const rows = (await (await new CountersBase({ storage: doStorage(sql) }, {}).fetch(get())).json()).rows;
   assert.equal(rows.length, 1);
 });
 
@@ -63,7 +82,7 @@ for (const [name, body] of [
   ['free text as day', { day: "2026-11-25'; DROP TABLE counts; --", metric: 'open', city: 'patra' }],
 ]) {
   test(`CountersBase: ${name} is refused with 400 and stores nothing`, async () => {
-    const c = new CountersBase({ storage: { sql: sqlStorage() } }, {});
+    const c = new CountersBase({ storage: doStorage() }, {});
     const res = await c.fetch(post(body));
     assert.equal(res.status, 400);
     assert.deepEqual(await res.json(), { error: 'bad_request' });
@@ -71,8 +90,39 @@ for (const [name, body] of [
   });
 }
 
+// TEL-396: the worker's own metrics add an amount, several metrics in one request.
+test('CountersBase: { city, adds } adds each amount to its own row, in one request', async () => {
+  const c = new CountersBase({ storage: doStorage() }, {});
+  const add = (adds) => c.fetch(post({ day: '2026-11-30', city: 'patra', adds }));
+  assert.equal((await add({ upstream: 1, live_arr: 7, sched_arr: 3 })).status, 200);
+  assert.equal((await add({ upstream: 1, upstream_fail: 1 })).status, 200);
+  assert.equal((await add({ upstream: 1, live_arr: 2, sched_arr: 0 })).status, 200);
+  assert.deepEqual((await (await c.fetch(get())).json()).rows, [
+    { day: '2026-11-30', metric: 'live_arr', city: 'patra', n: 9 },
+    { day: '2026-11-30', metric: 'sched_arr', city: 'patra', n: 3 },
+    { day: '2026-11-30', metric: 'upstream', city: 'patra', n: 3 },
+    { day: '2026-11-30', metric: 'upstream_fail', city: 'patra', n: 1 },
+  ]);
+});
+
+for (const [name, adds] of [
+  ['a negative amount', { upstream: 1, live_arr: -5 }],
+  ['an amount that is not an integer', { upstream: 1, live_arr: 2.5 }],
+  ['an amount as text', { upstream: '1' }],
+  ['an amount over the cap', { upstream: 1, live_arr: 1001 }],
+  ['an unknown metric among good ones', { upstream: 1, stopCode: 1 }],
+  ['a list instead of an object', [1, 2]],
+]) {
+  test(`CountersBase: ${name} is refused with 400 and nothing of that request is stored`, async () => {
+    const c = new CountersBase({ storage: doStorage() }, {});
+    const res = await c.fetch(post({ day: '2026-11-30', city: 'patra', adds }));
+    assert.equal(res.status, 400);
+    assert.deepEqual((await (await c.fetch(get())).json()).rows, []);
+  });
+}
+
 test('CountersBase and StatsBase: other methods get 405', async () => {
-  const c = new CountersBase({ storage: { sql: sqlStorage() } }, {});
+  const c = new CountersBase({ storage: doStorage() }, {});
   const s = new StatsBase({ storage: kvStorage() }, {});
   for (const o of [c, s]) {
     const res = await o.fetch(new Request('https://do/', { method: 'DELETE' }));

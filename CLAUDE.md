@@ -41,7 +41,9 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    `feedback`; `upstream` (live calls to citybus.gr), `upstream_fail` (calls that failed or timed out), `live_arr` and
    `sched_arr` (arrivals it returned as live or as scheduled). These carry nothing from the device, so the Settings
    switch does not apply to them. `push` is reserved and nothing records it. Only Kostas and Amarildo see the totals
-   (`/stats` on the worker, secret `STATS_TOKEN`; Kostas, 2026-11-30, TEL-416). A new metric or field needs this rule updated first.
+   (`/stats` on the worker, secret `STATS_TOKEN`; Kostas, 2026-11-30, TEL-416). The same totals go once a week (and on demand) to a private Slack channel with only the two of them; Claude
+   reads them there when one of them asks and never holds `STATS_TOKEN`, and the public Actions log shows no number
+   (Kostas, 2026-12-07, TEL-466). A new metric or field needs this rule updated first.
    Rate limit (TEL-402): the worker uses the request's IP only to limit requests: as the key of Cloudflare's Rate
    Limiting (`/api/report`, `/api/count`), and in a list in the memory of one running copy of the worker
    (`/api/report`, `/api/count`, `/api/admin/counts`), which keeps an IP while it has a request in the last 10 minutes

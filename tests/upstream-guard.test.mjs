@@ -2,7 +2,8 @@
 // TEL-400: every kind of citybus.gr error gives a clean 502 (token missing, 401/403, empty, bad JSON, 5xx).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { UPSTREAM_TIMEOUT_MS } from '../worker/src/index.js';
+import worker from '../worker/src/index.js';
+import { UPSTREAM_TIMEOUT_MS } from '../worker/src/constants.js';
 import { CITIES } from '../web/js/cities.js';
 
 const b64u = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
@@ -10,7 +11,9 @@ const jwt = (exp) => `h.${b64u({ exp })}.s`;
 const future = () => Math.floor(Date.now() / 1000) + 48 * 3600;
 
 // Fake KV, Cache API and upstream. page(): the city page answer; live(): the /stops/live answer.
-async function withWorld(fn, { page, live, kvPut, cacheBroken } = {}) {
+// counterFetch(): what the Counters Durable Object answers (default ok); every body sent to it lands in `counted`.
+async function withWorld(fn, { page, live, kvPut, cacheBroken, counterFetch } = {}) {
+  const counted = [];
   const kv = new Map();
   const cacheStore = new Map();
   const calls = { page: 0, live: 0, signals: [], headers: [] };
@@ -41,6 +44,10 @@ async function withWorld(fn, { page, live, kvPut, cacheBroken } = {}) {
       put: kvPut || (async (k, v) => { kv.set(k, v); }),
     },
     STATS: { idFromName: (n) => n, get: () => ({ fetch: async () => new Response('{}') }) },
+    COUNTERS: {
+      idFromName: (n) => n,
+      get: () => ({ fetch: async (url, init) => { counted.push(JSON.parse(init.body)); return counterFetch ? counterFetch() : new Response('{"ok":true}'); } }),
+    },
     ALLOWED_ORIGIN: '*',
   };
   const pending = [];
@@ -51,7 +58,7 @@ async function withWorld(fn, { page, live, kvPut, cacheBroken } = {}) {
     return res;
   };
   try {
-    return await fn({ get, env, ctx, kv, calls });
+    return await fn({ get, env, ctx, kv, calls, counted, pending });
   } finally {
     globalThis.fetch = realFetch;
     globalThis.caches = realCaches;
@@ -194,3 +201,81 @@ test('cache: without the Cache API, the failure marker also lives in KV', () => 
   assert.equal((await get('/api/patra/live/1011')).status, 502);
   assert.equal(calls.live, 1);
 }, { cacheBroken: true, live: () => new Response('oops', { status: 503 }) }));
+
+// TEL-396: the data-quality counters. One Durable Object request per real call to citybus.gr, none on a cache hit or
+// behind the failure marker. Only the city goes with the numbers.
+const veh = (vehicleCode, lineCode, mins, live) => ({
+  vehicleCode, lineCode, routeCode: '2015', departureMins: mins, departureSeconds: 0,
+  latitude: live ? '38.24' : '0', longitude: live ? '21.73' : '0',
+});
+// Two live buses, one scheduled, and one scheduled row that is the same bus as a live one (dropped, not counted).
+const answer = () => new Response(JSON.stringify({ vehicles: [
+  veh('101', '6', 3, true), veh('102', '6', 12, true), veh('103', '9', 25, false), veh('101', '6', 3, false),
+] }));
+const day = (counted) => counted.map(({ day: d, ...rest }) => { assert.match(d, /^\d{4}-\d{2}-\d{2}$/); return rest; });
+
+test('counts: a cache MISS adds one call and its live / scheduled arrivals, in one request, city only', () => withWorld(async ({ get, counted }) => {
+  assert.equal((await get('/api/patra/live/1011')).status, 200);
+  assert.deepEqual(day(counted), [{ city: 'patra', adds: { upstream: 1, live_arr: 2, sched_arr: 1 } }]);
+  assert.doesNotMatch(JSON.stringify(counted), /1011|2015|101/, 'no stop, route or vehicle code is sent');
+}, { live: answer }));
+
+test('counts: a cache HIT counts nothing', () => withWorld(async ({ get, counted, calls }) => {
+  await get('/api/corfu/live/801');
+  await get('/api/corfu/live/801');
+  assert.equal(calls.live, 1);
+  assert.deepEqual(day(counted), [{ city: 'corfu', adds: { upstream: 1, live_arr: 2, sched_arr: 1 } }]);
+}, { live: answer }));
+
+test('counts: a 404 (no service) is one call with no arrivals', () => withWorld(async ({ get, counted }) => {
+  await get('/api/patra/live/999');
+  assert.deepEqual(day(counted), [{ city: 'patra', adds: { upstream: 1 } }]);
+}, { live: () => new Response('', { status: 404 }) }));
+
+for (const [name, opts] of [
+  ['5xx', { live: () => new Response('oops', { status: 503 }) }],
+  ['empty body', { live: () => new Response('') }],
+  ['bad JSON', { live: () => new Response('{nope') }],
+  ['network error or timeout', { live: () => { throw new TypeError('network'); } }],
+  ['no token on the city page', { page: () => new Response('<html>nothing here</html>') }],
+  ['city page unreachable', { page: () => { throw new TypeError('network'); } }],
+]) {
+  test(`counts: ${name} is one call and one failure; the failure marker after it counts nothing`, () => withWorld(async ({ get, counted }) => {
+    assert.equal((await get('/api/patra/live/1011')).status, 502);
+    assert.equal((await get('/api/patra/live/1011')).status, 502);
+    assert.deepEqual(day(counted), [{ city: 'patra', adds: { upstream: 1, upstream_fail: 1 } }]);
+  }, opts));
+}
+
+test('counts: 401 then a good retry is one call, no failure', () => withWorld(async ({ get, counted, calls }) => {
+  assert.equal((await get('/api/patra/live/1011')).status, 200);
+  assert.equal(calls.live, 2);
+  assert.deepEqual(day(counted), [{ city: 'patra', adds: { upstream: 1, live_arr: 2, sched_arr: 1 } }]);
+}, { live: (n) => (n === 1 ? new Response('', { status: 401 }) : answer()) }));
+
+test('counts: 403 and 403 again on the retry is one call and ONE failure', () => withWorld(async ({ get, counted, calls }) => {
+  assert.equal((await get('/api/patra/live/1011')).status, 502);
+  assert.equal(calls.live, 2);
+  assert.deepEqual(day(counted), [{ city: 'patra', adds: { upstream: 1, upstream_fail: 1 } }]);
+}, { live: () => new Response('', { status: 403 }) }));
+
+// The answer must not wait for the count, on success and on failure: the count goes through ctx.waitUntil.
+for (const [name, live, status] of [['good answer', answer, 200], ['failure', () => new Response('', { status: 500 }), 502]]) {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  test(`counts: on a ${name} the response comes back while the count is still pending`, () => withWorld(async ({ env, ctx, counted, pending }) => {
+    const res = await worker.fetch(new Request('https://w.test/api/patra/live/1011'), env, ctx);
+    assert.equal(res.status, status);
+    assert.equal(counted.length, 1, 'the count was started');
+    let settled = false;
+    const all = Promise.allSettled(pending).then(() => { settled = true; });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(settled, false, 'the count is in ctx.waitUntil, still waiting on the Durable Object');
+    release(new Response('{"ok":true}'));
+    await all;
+  }, { live, counterFetch: () => held }));
+}
+
+test('counts: a Durable Object that fails never breaks the live answer', () => withWorld(async ({ get }) => {
+  assert.equal((await get('/api/patra/live/1011')).status, 200);
+}, { live: answer, counterFetch: () => { throw new Error('DO down'); } }));
