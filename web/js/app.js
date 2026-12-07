@@ -19,6 +19,7 @@ import { searchKey } from './text.js';
 import { haversine, fmtDist, nearestStops, inArea } from './geo.js';
 import { pickStartStop } from './start-stop.js';
 import { captureInstallPrompt, canInstall, createInstallHint } from './install-view.js';
+import { shareLink } from './share.js';
 try { localStorage.removeItem('patra-bus:reminders'); } catch { /* no storage */ } // left by older versions (TEL-351)
 
 // Was the page opened on the home view (not a deep link)? Only then the first-run setup may appear.
@@ -179,6 +180,18 @@ const THEMES = [['auto', 'layers', N_('Αυτόματο')], ['light', 'sun', N_(
 // TEL-358: the kinds of report, picked in the menu; the kind is the form's title. The values are report.js's CATEGORIES.
 const REPORT_KINDS = [['data', 'alert', N_('Λάθος δεδομένα')], ['app', 'bug', N_('Πρόβλημα εφαρμογής')], ['idea', 'bulb', N_('Πρόταση')], ['other', 'dots', N_('Κάτι άλλο')]];
 let resetMenu = () => {}; // back to the menu's main rows, at once; set by buildMenu, called each time the menu opens
+// TEL-470: «Μοιράσου την εφαρμογή». The plain home address of the app (no hash, no query, no city, no stop): nothing
+// that tracks or tells where the user is (CLAUDE.md rules 4 and 6). Called inside the tap, so the share sheet may open.
+async function shareApp() {
+  const r = await shareLink({
+    title: APP_NAME,
+    text: t('Live αφίξεις λεωφορείων σε Πάτρα και Κέρκυρα'),
+    url: `${location.origin}${location.pathname.replace(/[^/]*$/, '')}`,
+  });
+  if (r === 'copied') toast(t('Ο σύνδεσμος αντιγράφηκε'));
+  else if (r === 'failed') toast(t('Δεν ήταν δυνατή η κοινοποίηση'));
+}
+
 function buildMenu() {
   resetMenu(); // a rebuild (language, city) must not leave the old card's spring running
   const item = (href, ico, label) => h('a', { class: 'pop-item', href: cityHash(href) }, icon(ico), label);
@@ -243,6 +256,8 @@ function buildMenu() {
     reportBtn,
     // TEL-409: only in a browser tab; the installed app has no use for it
     canInstall() ? item('#/install', 'install', t('Εγκατάσταση εφαρμογής')) : null,
+    // a plain button: the menu closes after it (popover click handler), the share sheet opens from the same tap
+    h('button', { type: 'button', class: 'pop-item', onclick: shareApp }, icon('share'), t('Μοιράσου την εφαρμογή')),
     item('#/settings', 'settings', t('Ρυθμίσεις και σχετικά')));
   menuPop.replaceChildren(main, kinds);
   // the menu under the card is inert, so a tap on it lands on the panel itself
