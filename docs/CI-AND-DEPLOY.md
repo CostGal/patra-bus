@@ -17,6 +17,7 @@ All files are in `.github/workflows/`.
 | `cf-usage.yml` (Cloudflare usage) | the 1st of each month, or by hand | Runs `scripts/cf-usage.mjs` (section 12). Read-only. | Posts one message to Slack #alerts. |
 | `done-feed.yml` (Done feed) | every day at 21:00 Athens, or by hand | Runs `scripts/done-feed.mjs` (section 13). Read-only on Notion. | Posts to Slack #9-done: the Done cards not posted yet; after Sunday 21:00 also the week's ranking. |
 | `merged-feed.yml` (Merged feed) | a PR merged into `main` or `dev` | Posts one line with the PR author tagged (section 15). No checkout, no permissions. | Posts to Slack #3-github-feed. |
+| `usage-report.yml` (Usage report) | every Sunday afternoon, or by hand | Runs `scripts/usage-report.mjs` (section 16). Read-only. Its log shows no numbers. | Posts one message to a private Slack channel (Kostas, Amarildo). |
 
 ## 2. Required checks before a merge
 
@@ -215,3 +216,21 @@ which cannot tag people.
 - GitHub runs the copy of the workflow that is in the PR's target branch, so `dev` needs the file too (it gets it
   when `main` is merged into `dev`).
 - Check: the next merge shows in #3-github-feed with the author tagged; the line is also in the run's log.
+
+## 16. Usage report (TEL-466)
+
+`usage-report.yml` posts the week's usage numbers per city to a **private** Slack channel with only Kostas and Amarildo
+(CLAUDE.md rule 4). It reads `GET /api/admin/counts`, the same answer the `/stats` page draws, so the numbers match.
+
+- When: Sunday 13:07 and 14:07 UTC (15:07 / 16:07 Athens in winter, 16:07 / 17:07 in summer), before the 17:00
+  meeting. The first run that starts posts; the other is skipped. The Monday of the last week posted is kept in the
+  Actions cache. The manual button («Run workflow») always posts fresh numbers.
+- Message, for Patras and Corfu: active devices this week (Monday to now) against last week, new devices and installs
+  this week, active devices this month so far, and the last 8 weeks of active devices on one line. Weeks are added up
+  from the 60 days of the answer; a week before them shows «–».
+- **The repo is public, so the log is public.** The script never prints a number, the message or the answer body:
+  only `sent`, `skipped` or an error status.
+- Claude gets fresh numbers by starting the manual run and reading the channel with Kostas's Slack connector. It never
+  holds `STATS_TOKEN`.
+- Secrets (repository, Kostas): `STATS_TOKEN` (the same value as the worker secret) and `SLACK_USAGE_WEBHOOK` (an
+  Incoming Webhook of the private channel). Missing either one makes the run red.
