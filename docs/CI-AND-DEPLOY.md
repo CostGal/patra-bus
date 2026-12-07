@@ -15,8 +15,8 @@ All files are in `.github/workflows/`.
 | `worker-deploy.yml` (Worker deploy) | push to `main` that touches worker files (staging), a published Release (production), or by hand | Deploys the API worker (sections 6 and 9). | None. |
 | `health-check.yml` (Health check) | every 10 min, or by hand | Runs `scripts/health-check.mjs` (section 11). | Posts to Slack #alerts only when a check breaks or is fixed. |
 | `cf-usage.yml` (Cloudflare usage) | the 1st of each month, or by hand | Runs `scripts/cf-usage.mjs` (section 12). Read-only. | Posts one message to Slack #alerts. |
-| `done-feed.yml` (Done feed) | every day at 21:00 Athens, or by hand | Runs `scripts/done-feed.mjs` (section 13). Read-only on Notion. | Posts to Slack #9-done: the Done cards not posted yet; after Sunday 21:00 also the week's ranking. |
-| `merged-feed.yml` (Merged feed) | a PR merged into `main` or `dev` | Posts one line with the PR author tagged (section 15). No checkout, no permissions. | Posts to Slack #3-github-feed. |
+| `done-feed.yml` (Done feed) | every day at 21:00 Athens, or by hand | Runs `scripts/done-feed.mjs` (section 13). Read-only on Notion. | Posts to Slack #09-done: the Done cards not posted yet; after Sunday 21:00 also the week's ranking. |
+| `merged-feed.yml` (Merged feed) | a PR merged into `main` or `dev` | Posts one line with the PR author tagged (section 15). No checkout, no permissions. | Posts to Slack #03-github-feed. |
 | `usage-report.yml` (Usage report) | every Sunday afternoon, or by hand | Runs `scripts/usage-report.mjs` (section 16). Read-only. Its log shows no numbers. | Posts one message to a private Slack channel (Kostas, Amarildo). |
 
 ## 2. Required checks before a merge
@@ -102,10 +102,10 @@ What happens next:
 Release notes for riders (TEL-24):
 
 - A routine on claude.ai/code/routines (owner: Fanis) starts when a release is published. Trigger: GitHub event «Release published» on `CostGal/patra-bus`. Connectors: GitHub, Slack.
-- It writes a short «What's new» for riders, in Greek and English, and posts it as a reply in the thread of the «✅ Ιστοσελίδα vX.Y.Z» line in `#2-deploys`. Someone copies it to the beta testers by hand.
+- It writes a short «What's new» for riders, in Greek and English, and posts it as a reply in the thread of the «✅ Ιστοσελίδα vX.Y.Z» line in `#02-deploys`. Someone copies it to the beta testers by hand.
 - It reads the PRs merged into `main` since the previous release, and for a big release also the PRs merged into `dev` (section 14).
 - It opens no PR and changes nothing in the repo or the release. The in-app «Τι νέο» screen comes in 1.0, on its own card.
-- If the ✅ line is not there after 15 minutes (or it is ❌), it posts to `#8-claude` instead, in a thread «TEL-24 · Release notes vX.Y.Z».
+- If the ✅ line is not there after 15 minutes (or it is ❌), it posts to `#08-claude` instead, in a thread «TEL-24 · Release notes vX.Y.Z».
 - To change what it does, change the prompt below in a PR first, then paste it into the routine.
 
 Routine prompt:
@@ -131,10 +131,10 @@ A release of CostGal/patra-bus was just published. Do only the steps below.
    What's new in version X.Y.Z
    • ...
    <release link>
-3. In Slack channel #2-deploys (C0CN0KAC4QZ), find the message from Telematica Bot that starts with
+3. In Slack channel #02-deploys (C0CN0KAC4QZ), find the message from Telematica Bot that starts with
    "✅ Ιστοσελίδα vX.Y.Z" for this tag. If it is not there yet, wait 3 minutes and look again, up to 15 minutes.
-4. If you found it: post the text as a reply in its thread. Nothing else in #2-deploys.
-   If not (or the line is ❌): post in #8-claude (C0CPV707S74) a new message
+4. If you found it: post the text as a reply in its thread. Nothing else in #02-deploys.
+   If not (or the line is ❌): post in #08-claude (C0CPV707S74) a new message
    "TEL-24 · Release notes vX.Y.Z", say in one line that the ✅ line was not found, and put the text in its thread.
 
 Never: open a PR or issue, push, edit or comment on the release, post in any other channel, mention anyone,
@@ -205,7 +205,7 @@ the staging share. 🟢 under 70%, 🟡 from 70%, 🔴 from 90%. ⚪ means that 
 ## 13. Done feed (TEL-454)
 
 `done-feed.yml` runs `scripts/done-feed.mjs` every day at 21:00 Athens (two crons, 18:03 and 19:03 UTC, for summer and
-winter time) and by hand. It reads the Telematica cards of Code Tasks in Notion that are **Done** and posts to Slack **#9-done**.
+winter time) and by hand. It reads the Telematica cards of Code Tasks in Notion that are **Done** and posts to Slack **#09-done**.
 
 **It never trusts the clock (TEL-460).** GitHub can start a scheduled run hours late (6/12 the evening runs started
 at 02:04 and 03:00 and the old hour check skipped them, so nothing was sent). The script keeps a small state in the
@@ -227,7 +227,7 @@ starts from 21:00 the day before. To catch up by hand: Run workflow with «since
   cards, so a card is sent once, even if it is edited again.
 - Nothing to post → no message. The run turns red only when Notion cannot be read or Slack refuses the message.
 - Secrets (repository, Kostas): `NOTION_TASKS_TOKEN` (a Notion integration with **read** access, connected to the Code
-  Tasks database only) and `SLACK_DONE_WEBHOOK` (an Incoming Webhook of the Slack app for #9-done).
+  Tasks database only) and `SLACK_DONE_WEBHOOK` (an Incoming Webhook of the Slack app for #09-done).
 - Try it by hand: Actions → «Done feed» → Run workflow (choose day/week, tick «Dry run» to post nothing). Locally:
   `NOTION_TASKS_TOKEN=… node scripts/done-feed.mjs --week --dry`.
 
@@ -247,17 +247,17 @@ the way the glass UI was built on its own branch before it went to `main` (TEL-8
 ## 15. Merged feed (TEL-445)
 
 `merged-feed.yml` runs when a PR is **merged** into `main` or `dev` (a PR closed without merge posts nothing) and posts
-one line to Slack **#3-github-feed**: the branch, the PR with its link, and the PR author **tagged** in Slack. If someone
+one line to Slack **#03-github-feed**: the branch, the PR with its link, and the PR author **tagged** in Slack. If someone
 else merged it, their GitHub name follows, without a tag. It complements the official GitHub app in the same channel,
 which cannot tag people.
 
 - GitHub login → Slack id is a small list in the workflow (`slack_id`): CostGal, ksainis2002-coder, fanistsob2001.
   A new person: add a line there. Their Slack id: profile → ⋮ → «Copy member ID». An unknown login shows as plain text.
-- Secret (repository, Kostas): `SLACK_GITHUB_FEED_WEBHOOK`, a Slack Incoming Webhook for #3-github-feed. Without it
+- Secret (repository, Kostas): `SLACK_GITHUB_FEED_WEBHOOK`, a Slack Incoming Webhook for #03-github-feed. Without it
   the run only prints the line. The run never fails because of Slack.
 - GitHub runs the copy of the workflow that is in the PR's target branch, so `dev` needs the file too (it gets it
   when `main` is merged into `dev`).
-- Check: the next merge shows in #3-github-feed with the author tagged; the line is also in the run's log.
+- Check: the next merge shows in #03-github-feed with the author tagged; the line is also in the run's log.
 
 ## 16. Usage report (TEL-466)
 

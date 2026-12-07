@@ -90,12 +90,15 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
   at deploy, so don't bump it by hand. The service worker caches nothing from `/api/` or other origins, except
   OpenFreeMap map assets.
 - **Anything the user touches** follows `docs/DESIGN.md`.
-- **Slack messages sent by Claude** (Kostas, 2026-12-06, TEL-452) all go to `#8-claude` (`C0CPV707S74`), never to
+- **Slack messages sent by Claude** (Kostas, 2026-12-06, TEL-452) all go to `#08-claude` (`C0CPV707S74`), never to
   another channel. One topic = one thread; its first message starts with the card, e.g. «TEL-435 · Custom domain».
   Every update is a reply in that same thread, not a new message. When the topic is closed, put ✅ on the thread's
   first message. Deploy (`#deploys`) and alert (`#alerts`) messages from GitHub Actions are not Claude's and stay where they are.
-  One exception (Kostas, 2026-12-06, TEL-24): the release-notes routine replies in `#2-deploys` (`C0CN0KAC4QZ`), in the
+  One exception (Kostas, 2026-12-06, TEL-24): the release-notes routine replies in `#02-deploys` (`C0CN0KAC4QZ`), in the
   thread of the «✅ Ιστοσελίδα vX.Y.Z» line of that release, and nowhere else there (`docs/CI-AND-DEPLOY.md` §9).
+- **Slack channel names** (Kostas, 2026-12-07, TEL-473) start with a two-digit number, so Slack lists them in order:
+  `01-` … `09-`, then `10-`, `11-` … A new channel takes the next free number; a channel keeps its number when renamed.
+  Docs name a channel by its number and name (`#08-claude`) and, where Claude posts, by its ID too: an ID never changes.
 
 ## How to work
 - Plan first: a short plan in plain words, then wait for the OK before editing. One card = one branch = one PR; if the
