@@ -101,6 +101,7 @@ Release notes for riders (TEL-24):
 
 - A routine on claude.ai/code/routines (owner: Fanis) starts when a release is published. Trigger: GitHub event «Release published» on `CostGal/patra-bus`. Connectors: GitHub, Slack.
 - It writes a short «What's new» for riders, in Greek and English, and posts it as a reply in the thread of the «✅ Ιστοσελίδα vX.Y.Z» line in `#2-deploys`. Someone copies it to the beta testers by hand.
+- It reads the PRs merged into `main` since the previous release, and for a big release also the PRs merged into `dev` (section 14).
 - It opens no PR and changes nothing in the repo or the release. The in-app «Τι νέο» screen comes in 1.0, on its own card.
 - If the ✅ line is not there after 15 minutes (or it is ❌), it posts to `#8-claude` instead, in a thread «TEL-24 · Release notes vX.Y.Z».
 - To change what it does, change the prompt below in a PR first, then paste it into the routine.
@@ -112,6 +113,9 @@ A release of CostGal/patra-bus was just published. Do only the steps below.
 
 1. Read the release: its tag (vX.Y.Z) and its text. Find the previous published release. List the PRs merged
    into main between the two tags (title and description of each).
+   If one of them is a PR from the branch dev into main, also list the PRs merged into dev after the previous
+   release and before that PR was merged: they hold the real changes. Skip PRs from main into dev (they only
+   copy main into dev, so those changes are already in the list).
 2. Write "What's new" for people who ride the bus, not for developers:
    - Greek first, then English. At most 4 bullets each.
    - Only changes a rider can notice. Plain words, no technical terms (no server, cache, API, worker, PR, deploy).
