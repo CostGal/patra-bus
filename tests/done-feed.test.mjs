@@ -1,7 +1,7 @@
 // TEL-454: time windows, credit and messages of scripts/done-feed.mjs (no network).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ranges, card, inRange, dayMessage, weekMessage, athensTime, pointsFor, prNumber, pending, weekDue, nextState, skipScheduled, dayLabel } from '../scripts/done-feed.mjs';
+import { ranges, card, inRange, dayMessage, weekMessage, athensTime, pointsFor, prNumber, pending, weekDue, nextState, skipScheduled, dayLabel, applyAuthor, authorOf } from '../scripts/done-feed.mjs';
 
 const page = ({ n, owner, pr, date, edited = '2026-12-06T10:00:00Z', what = 'Κάτι' }) => ({
   url: `https://www.notion.so/p${n}`,
@@ -69,7 +69,8 @@ test('day message: one short line per person, done and open; nothing closed → 
   assert.equal(lines[1], '*Amarildo*   ✅ 1   🔄 0');
   assert.ok(lines.includes('*Kostas*   ✅ 0   🔄 2'));
   assert.ok(lines.includes('*Fanis*   ✅ 0   🔄 0'));
-  assert.ok(lines.length <= 6);
+  assert.equal(lines[4], '🤖 *Claude*   ✅ 0   🔄 0');
+  assert.ok(lines.length <= 7);
   assert.equal(dayMessage([], open, r.day), null);
 });
 
@@ -134,7 +135,7 @@ test('a card whose close time moved back to 20:59 after the last post is still s
   // closed 5/12 22:00 Athens, edited again 6/12 → counted as 5/12 20:59, before the last post
   const c = card(page({ n: 7, owner: K, date: '2026-12-05', edited: '2026-12-06T09:00:00Z' }));
   assert.ok(c.at < lastPost);
-  assert.deepEqual(pending([c], { last: lastPost, posted: {} }, Date.parse('2026-12-06T19:03:00Z')).cards.length, 1);
+  assert.deepEqual(pending([c], { last: lastPost, since: lastPost - 7 * 864e5, posted: {} }, Date.parse('2026-12-06T19:03:00Z')).cards.length, 1);
   assert.equal(pending([c], { last: lastPost, posted: { 'TEL-7': lastPost } }, Date.parse('2026-12-06T19:03:00Z')).cards.length, 0);
 });
 
@@ -155,4 +156,32 @@ test('week ranking is due once after Sunday 21:00, even when the run is late', (
   assert.equal(weekDue({ ...state, week: '2026-12-06' }, mondayLate), null);
   assert.equal(weekDue(null, Date.parse('2026-12-06T19:03:00Z')).label[1], '2026-12-06'); // no state: right after
   assert.equal(weekDue(null, Date.parse('2026-12-09T19:03:00Z')), null); // no state, days later: not again
+});
+
+test('TEL-477: never counted twice: nothing from before the state began, even inside the slack', () => {
+  const start = Date.parse('2026-12-07T19:30:00Z'); // first post that wrote a state
+  const old = card(page({ n: 30, owner: K, date: '2026-12-06', edited: '2026-12-06T10:00:00Z' })); // posted 6/12, not written down
+  const late = card(page({ n: 31, owner: K, date: '2026-12-07', edited: '2026-12-08T09:00:00Z' })); // 7/12 20:59, after start? no
+  const st = { last: Date.parse('2026-12-07T19:33:00Z'), since: start, posted: {} };
+  const now = Date.parse('2026-12-09T03:35:00Z');
+  assert.deepEqual(pending([old, late], st, now).cards.map((c) => c.tel), []);
+  // an old state without `since` starts at its last post
+  assert.deepEqual(pending([old], { last: st.last, posted: {} }, now).cards, []);
+  // the next state keeps its first post
+  assert.equal(nextState(st, [], now).since, start);
+  assert.equal(nextState(null, [], now).since, now);
+});
+
+test('TEL-477: Claude\'s work is its own line, from the PR branch; a person\'s branch gives them the card', () => {
+  const c1 = applyAuthor(card(page({ n: 40, owner: K, pr: 319 })), authorOf('claude/TEL-470-share-app'));
+  const c2 = applyAuthor(card(page({ n: 41, owner: K, pr: 320 })), authorOf('amarildo/TEL-480-x'));
+  const c3 = card(page({ n: 42, owner: K })); // no PR, not Claude → Owner
+  assert.equal(c1.byClaude, true);
+  assert.equal(c2.who, 'Amarildo');
+  assert.equal(authorOf('project-thread-x'), null);
+  const r = ranges(new Date('2026-12-06T19:03:00Z'));
+  const lines = weekMessage([c1, c2, c3], [], r.week).split('\n');
+  assert.equal(lines[1], '🥇 *Amarildo*   ✅ 1   ⭐ 1   🔄 0');
+  assert.equal(lines[2], '🥇 *Kostas*   ✅ 1   ⭐ 1   🔄 0'); // same points, same place
+  assert.equal(lines[4], '🤖 *Claude*   ✅ 1   ⭐ 1   🔄 0   _(εκτός κατάταξης)_');
 });

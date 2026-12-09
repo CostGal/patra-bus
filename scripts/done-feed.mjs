@@ -79,6 +79,9 @@ export function card(p) {
     text: what || title || '(χωρίς τίτλο)',
     who: owners.length ? PEOPLE[owners[0].id] || owners[0].name || 'Άγνωστος' : null,
     manyOwners: owners.length > 1,
+    // TEL-477: work Claude did gets its own line, not its Owner's. Known for sure from the PR branch (addAuthors);
+    // until then, and for a card without a PR, from «Agent-ready» = Claude.
+    byClaude: pr['Agent-ready']?.select?.name === 'Claude',
     pr: prNumber(pr.PR?.url),
     lines: null,
     points: 1,
@@ -99,11 +102,14 @@ export const inRange = (c, w) => c.at > w.from && c.at <= w.to;
 // A card goes once: when it is Done, not in `posted`, and closed after the last post. With a state, 2 days of slack
 // catch a card whose close time moved back to 20:59 of its «Completed on» day (closedAt) after the last run.
 const DAY = 24 * 3600e3;
+// TEL-477: the slack never reaches back before the state's first post (`since`): cards from before it were posted
+// without being written down, so 8/12 counted the 6/12 cards again. An older state without `since` starts from `last`.
 export function pending(cards, state, now = Date.now()) {
   const from = state?.last ?? ranges(new Date(now)).day.from;
   const slack = state?.last ? 2 * DAY : 0;
+  const floor = Math.max(from - slack, state?.since ?? state?.last ?? -Infinity);
   const posted = state?.posted || {};
-  return { from, cards: cards.filter((c) => !posted[c.tel] && c.at > from - slack && c.at <= now) };
+  return { from, cards: cards.filter((c) => !posted[c.tel] && c.at > floor && c.at <= now) };
 }
 
 // The week to rank, or null: the last week that ended (Sunday 21:00), if it was not ranked yet. Without a state, only
@@ -118,7 +124,7 @@ export function weekDue(state, now = Date.now()) {
 export function nextState(state, sent, now = Date.now()) {
   const posted = Object.fromEntries(Object.entries(state?.posted || {}).filter(([, t]) => now - t < 30 * DAY));
   for (const c of sent) posted[c.tel] = now;
-  return { last: now, posted, week: state?.week ?? null };
+  return { last: now, since: state?.since ?? state?.last ?? now, posted, week: state?.week ?? null };
 }
 
 // Scheduled runs: skip when too early in the evening, or when the other cron line already posted (summer time).
@@ -131,19 +137,23 @@ export function skipScheduled(state, now = Date.now()) {
 const LIST = 'https://www.notion.so/bd2280668f61461982284b30d13d581c'; // Code Tasks
 
 // Per person: cards closed (and points) and cards still open (In progress or In review). Everyone is always listed.
+// TEL-477 (Kostas, 2026-12-09): Claude's work is its own last line, outside the ranking, not its Owner's.
+export const CLAUDE = 'Claude';
 export function tally(done, open) {
   const by = {};
   for (const name of Object.values(PEOPLE)) by[name] = { done: 0, points: 0, open: 0 };
-  const row = (c) => (c.who ? (by[c.who] ??= { done: 0, points: 0, open: 0 }) : null);
+  const bot = { done: 0, points: 0, open: 0 };
+  const row = (c) => (c.byClaude ? bot : c.who ? (by[c.who] ??= { done: 0, points: 0, open: 0 }) : null);
   for (const c of done) { const r = row(c); if (r) { r.done += 1; r.points += c.points; } }
   for (const c of open) { const r = row(c); if (r) r.open += 1; }
-  return Object.entries(by).sort((a, b) => b[1].points - a[1].points || b[1].done - a[1].done || a[0].localeCompare(b[0]));
+  const people = Object.entries(by).sort((a, b) => b[1].points - a[1].points || b[1].done - a[1].done || a[0].localeCompare(b[0]));
+  return [...people, [CLAUDE, bot]];
 }
 
 function footer(done, week = false) {
   const out = [];
-  const noOwner = done.filter((c) => !c.who).length;
-  const noPr = done.filter((c) => c.who && !c.pr).length;
+  const noOwner = done.filter((c) => !c.who && !c.byClaude).length;
+  const noPr = done.filter((c) => (c.who || c.byClaude) && !c.pr).length;
   if (noOwner) out.push(`⚠️ ${noOwner} χωρίς Owner (δεν μετράνε)`);
   if (week && noPr) out.push(`${noPr} χωρίς PR (1 πόντος)`);
   out.push(`<${LIST}|Οι κάρτες στο Notion>`);
@@ -156,7 +166,7 @@ export function dayMessage(done, open, { label: d, from }) {
   if (!done.length) return null;
   const start = from == null ? d : athensDate(from + 3 * 3600e3);
   const title = start < d ? `📊 *${short(start)}–${short(d)}*` : `📊 *Σήμερα ${short(d)}*`;
-  const lines = tally(done, open).map(([name, s]) => `*${name}*   ✅ ${s.done}   🔄 ${s.open}`);
+  const lines = tally(done, open).map(([name, s]) => `${name === CLAUDE ? '🤖 ' : ''}*${name}*   ✅ ${s.done}   🔄 ${s.open}`);
   return [title, ...lines, `_✅ έκλεισαν${start < d ? '' : ' σήμερα'} · 🔄 ανοιχτές τώρα_`, footer(done)].join('\n');
 }
 export const dayLabel = (now = Date.now()) => athensDate(now - 6 * 3600e3);
@@ -165,11 +175,35 @@ export function weekMessage(done, open, { label: [from, to] }) {
   const medal = ['🥇', '🥈', '🥉'];
   let place = 0, last = null;
   const lines = tally(done, open).map(([name, s], i) => {
+    if (name === CLAUDE) return `🤖 *${name}*   ✅ ${s.done}   ⭐ ${s.points}   🔄 ${s.open}   _(εκτός κατάταξης)_`;
     if (!last || s.points !== last.points || s.done !== last.done) place = i;
     last = s;
     return `${s.points ? medal[place] || '▫️' : '▫️'} *${name}*   ✅ ${s.done}   ⭐ ${s.points}   🔄 ${s.open}`;
   });
   return [`🏆 *Εβδομάδα ${short(from)}–${short(to)}*`, ...lines, `_✅ έκλεισαν · ⭐ πόντοι από το μέγεθος του PR (ως 50 γραμμές 1, ως 300 2, πάνω 3) · 🔄 ανοιχτές τώρα_`, footer(done, true)].join('\n');
+}
+
+// TEL-477: who wrote a PR's code, from its branch (CLAUDE.md rule 2: <who>/TEL-<id>-<slug>). null when unknown.
+export const BRANCH_PEOPLE = { kostas: 'Kostas', amarildo: 'Amarildo', fanis: 'Fanis' };
+export function authorOf(ref) {
+  const who = String(ref || '').split('/')[0].toLowerCase();
+  return who === 'claude' ? CLAUDE : BRANCH_PEOPLE[who] || null;
+}
+async function prBranch(n, token) {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/pulls/${n}`, {
+    headers: { Accept: 'application/vnd.github+json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    signal: AbortSignal.timeout(15000),
+  }).catch(() => null);
+  return r?.ok ? (await r.json())?.head?.ref : null;
+}
+export function applyAuthor(c, author) {
+  if (author === CLAUDE) c.byClaude = true;
+  else if (author) { c.byClaude = false; c.who = author; }
+  return c;
+}
+export async function addAuthors(cards, token) {
+  for (const c of cards) if (c.pr) applyAuthor(c, authorOf(await prBranch(c.pr, token)));
+  return cards;
 }
 
 // Lines changed in a PR, without SKIP files. null when GitHub cannot be read (the card then counts 1).
@@ -294,12 +328,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     let next = state;
     if (doDay) {
       const todo = pending(cards, state, now).cards;
+      await addAuthors(todo, process.env.GITHUB_TOKEN);
       const msg = dayMessage(todo, open, { label: dayLabel(now), from });
       if (msg) await postSlack(msg, dry); else console.log('::notice::Nothing new became Done since the last post.');
       if (!process.exitCode) next = nextState(state, msg ? todo : [], now);
     }
     if (week) {
       const inWeek = cards.filter((c) => inRange(c, week));
+      await addAuthors(inWeek, process.env.GITHUB_TOKEN);
       await addPoints(inWeek, process.env.GITHUB_TOKEN);
       const failed = process.exitCode;
       await postSlack(weekMessage(inWeek, open, week), dry);
