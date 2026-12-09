@@ -1,4 +1,4 @@
-// TEL-396 (PR B): the «Data quality» tab of the private /stats page. Its own file, so it never clashes with
+// TEL-396 (PR B): the «Data quality» tab of the private /stats page, and (TEL-467) the «Came back» share on «Usage». Its own file, so it never clashes with
 // tests/admin.test.mjs. The page's script runs in Node with a tiny stand-in for the DOM, like in admin.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -182,5 +182,73 @@ test('/stats#demo opens the Data quality tab, also after the wrangler bundle (ke
     assert.deepEqual(cards(v.out), ['live_share', 'upstream', 'upstream_fail', 'live_arr', 'sched_arr']);
     assert.match(v.chart, /<svg class="chart"/);
     assert.doesNotMatch(v.out + v.chart, /NaN|undefined/);
+  }
+});
+
+// ---- TEL-467: «Came back» = returned_week / active_week on «Usage» ----
+const BACK = [
+  { day: TODAY, metric: 'open', city: 'patra', n: 9 },
+  { day: dayBefore(1), metric: 'active_week', city: 'patra', n: 10 },
+  { day: dayBefore(1), metric: 'returned_week', city: 'patra', n: 6 },
+  { day: dayBefore(1), metric: 'active_week', city: 'corfu', n: 4 },
+  { day: dayBefore(1), metric: 'returned_week', city: 'corfu', n: 1 },
+];
+
+test('Came back: a card after Active this week, returned / active in %; no card for returned_week itself', async () => {
+  const p = await runPage(summarizeCounts(BACK, NOW));
+  const { out } = p.view();
+  assert.deepEqual(cards(out), ['open', 'active_week', 'came_back']);
+  assert.equal(bigOf(out, 'came_back'), '50%'); // (6 + 1) / (10 + 4)
+  assert.match(out, /Patras <b>60%<\/b>/);
+  assert.match(out, /Corfu <b>25%<\/b>/);
+  assert.match(out, /<td>Came back \(devices\)<\/td>/, 'returned_week stays in the raw tables');
+  assert.match(out, /<th scope="row">Came back \(devices\)<\/th>/, 'and in the day details');
+  p.click({ metric: 'came_back' });
+  const v = p.view();
+  assert.match(v.out, /<h3>Came back per day · last 7 days<\/h3>/);
+  assert.match(v.chart, />100%<\/text>/, 'a 0-100% axis');
+  assert.doesNotMatch(v.out + v.chart, /NaN|undefined|Infinity/);
+});
+
+test('Came back: — before the first day with returned_week, and with no returned_week at all', async () => {
+  // Active devices 8 days ago, but returned_week only starts yesterday: the week before is no data, not 0%.
+  const rows = [...BACK, { day: dayBefore(8), metric: 'active_week', city: 'patra', n: 20 }];
+  const p = await runPage(summarizeCounts(rows, NOW));
+  const { out } = p.view();
+  assert.equal(bigOf(out, 'came_back'), '50%');
+  assert.match(out, /data-metric="came_back"[\s\S]*?<span class="chip flat" title="Not enough data to compare">—<\/span>/);
+  // A 30-day period that starts before it: counted only from the first day, so still 50%, not 7 / 34.
+  p.click({ period: '30' });
+  assert.equal(bigOf(p.view().out, 'came_back'), '50%');
+  const none = await runPage(summarizeCounts([{ day: TODAY, metric: 'active_week', city: 'patra', n: 5 }], NOW));
+  assert.equal(bigOf(none.view().out, 'came_back'), '—');
+  assert.doesNotMatch(none.view().out, /NaN|Infinity/);
+});
+
+test('Came back: no card without active_week or returned_week', async () => {
+  const p = await runPage(summarizeCounts([{ day: TODAY, metric: 'open', city: 'patra', n: 5 }], NOW));
+  assert.deepEqual(cards(p.view().out), ['open']);
+});
+
+test('/stats#demo shows Came back on Usage, also after the wrangler bundle (keepNames)', async () => {
+  const demo = makeDemo(TODAY, LABELS);
+  const rw = demo.totals.find((x) => x.metric === 'returned_week' && x.city === 'patra');
+  const aw = demo.totals.find((x) => x.metric === 'active_week' && x.city === 'patra');
+  assert.ok(rw.series.slice(0, 40).every((n) => n === 0), 'counted only from day 40');
+  assert.ok(rw.d7 / aw.d7 > 0.5 && rw.d7 / aw.d7 < 0.7, String(rw.d7 / aw.d7));
+  const { build } = await import('esbuild');
+  const res = await build({
+    entryPoints: [new URL('../worker/src/admin.js', import.meta.url).pathname],
+    bundle: true, format: 'esm', platform: 'neutral', keepNames: true, write: false, logLevel: 'silent',
+  });
+  const mod = await import('data:text/javascript;base64,' + Buffer.from(res.outputFiles[0].text).toString('base64'));
+  for (const html of [STATS_HTML, mod.STATS_HTML]) {
+    const p = await runPage(undefined, html);
+    const { out } = p.view();
+    assert.ok(cards(out).includes('came_back') && !cards(out).includes('returned_week'));
+    assert.match(bigOf(out, 'came_back'), /^\d+%$/);
+    p.click({ metric: 'came_back' });
+    assert.match(p.view().chart, /<svg class="chart"/);
+    assert.doesNotMatch(p.view().out + p.view().chart, /NaN|undefined/);
   }
 });
