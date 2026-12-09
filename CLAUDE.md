@@ -24,6 +24,9 @@ touches Amarildo's area as well as Kostas's.
 Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as they are.
 1. **`main` is protected.** No push to `main`; everything lands by PR. Only Kostas merges. Claude merges only in
    Kostas's own session, when he says "merge" in chat for that PR and its checks have passed. In any other session, never.
+   One exception (Kostas, 2026-12-09, TEL-479): in Kostas's own Slack check, Claude may approve and merge a PR alone
+   only when it changes `.md` docs only (no code, no workflow, not this file), all checks are green and its review
+   found nothing. Anything else waits for Kostas's "merge".
 2. **One branch per card:** `<who>/TEL-<id>-<slug>`, inside this repo (no fork). `<who>` writes the code: `claude`,
    `kostas`, `amarildo` or `fanis` (e.g. `claude/TEL-210-stats-cache`). The id comes from the Notion card: no card, no branch. Big releases: branch `dev`, see `docs/CI-AND-DEPLOY.md` §14.
 3. **Every text the user sees exists in Greek and English.** Greek is the key in `t()`/`tn()`/`N_()` (`web/js/i18n.js`);
