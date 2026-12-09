@@ -2,7 +2,7 @@
 // The browser reports every blocked load or script as a `securitypolicyviolation` event; none may happen.
 import { test, expect } from './mock.mjs';
 
-const SCREENS = ['/?demo#/', '/?demo#/stop/1011', '/?demo#/trip?stop=1011', '/?demo#/settings', '/?demo#/report', '/?demo#/lines'];
+const SCREENS = ['/?demo#/', '/?demo#/stop/1011', '/?demo#/trip?stop=1011', '/?demo#/settings', '/?demo#/report', '/?demo#/install', '/?demo#/pin?lat=38.24660&lng=21.73460'];
 
 for (const url of SCREENS) {
   test(`csp: nothing blocked on ${url}`, async ({ page }) => {
