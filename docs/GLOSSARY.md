@@ -91,6 +91,10 @@ My words:
 Where it shows up in Telematica: the sheet (28 px) → cards in it (20 px) → blocks inside a card (12 px), from the tokens `--radius-sheet/-card/-inner` in `web/css/tokens.css` (TEL-225).
 My words:
 
+**Content-Security-Policy** (CSP): a list the page gives the browser of where it may load code and data from; anything else is refused, like a guest list at the door.
+Where it shows up in Telematica: the `<meta http-equiv="Content-Security-Policy">` at the top of `web/index.html` (TEL-123).
+My words:
+
 **Contract test**: a test that checks the shape of the answers one program gives another (which fields, which types), not their values, like checking that a form still has the same boxes in the same places before you change the printer.
 Where it shows up in Telematica: `tests/worker-contract.test.mjs` checks every field the app reads from the Worker (TEL-213, rules in `docs/WORKER.md` section 12).
 My words:

@@ -14,6 +14,10 @@ How the phone app in `web/` is built and what it keeps on the device. `web/` is 
   same file. `i18n-en.js` pulls the per-feature files in (`i18n-en.js:3-5`). The Greek text is the key: `t('Αναζήτηση')`.
   The rule that every visible string has Greek and English is CLAUDE.md rule 3.
 - A new file in `web/` must be added to the `SHELL` list in `sw.js:36`, or it is missing offline.
+- Content-Security-Policy (TEL-123): a `<meta>` at the top of `index.html` says what the page may load: our own files, the
+  API (`api.projectcodehq.com`, `localhost:8787` in dev), OpenFreeMap tiles, OSRM and Photon. A new outside address the app
+  calls goes into `connect-src` first. The two inline scripts are allowed by their hash; `tests/csp.test.mjs` prints the new
+  hash when one changes, and `tests/e2e/csp.spec.mjs` fails on anything the policy blocks.
 
 ## 2. Routing
 The router lives in `js/app.js` (`route()`, line 645) with helpers in `js/route.js`. A hash looks like `#/{view}/{arg}?{query}`
