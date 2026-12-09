@@ -5,4 +5,4 @@ export const UPSTREAM_TIMEOUT_MS = 8000;
 // TEL-399: after a failed live call, the same stop is not asked again for this long (same floor as a good answer).
 export const FAIL_TTL_S = 15;
 // The only metrics the app may report; every other metric is the worker's own (`feedback`, TEL-396 data quality).
-export const APP_METRICS = ['open', 'install', 'new_device', 'active_week', 'active_month'];
+export const APP_METRICS = ['open', 'install', 'new_device', 'active_week', 'active_month', 'returned_week'];

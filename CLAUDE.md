@@ -33,7 +33,8 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    One exception (Kostas, 2026-10-25, extended 2026-11-25, TEL-393): the anonymous daily counters of
    `worker/src/counters.js`: one number per day × metric × city, with no IP, device id, user id, stop or line code, or
    free text. The app sends only `{metric, city}` to `POST /api/count`: `open` at most once a day per device,
-   `active_week` at most once a week (Monday to Sunday, Athens time) and `active_month` at most once a calendar month
+   `active_week` at most once a week (Monday to Sunday, Athens time), `returned_week` once a week, on the first open of
+   a week, only when the device also sent `active_week` the week before, and `active_month` at most once a calendar month
    per device, `new_device` once, the first time the app ever opens on that device, and `install` once, the first time
    it opens as an installed app. The device remembers only that it already sent each one. Nothing is sent when the user
    switched it off in Settings or the browser sends Global Privacy Control. Previews and localhost are not counted. The
