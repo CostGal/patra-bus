@@ -222,6 +222,8 @@ starts from 21:00 the day before. To catch up by hand: Run workflow with «since
   without generated data and lock files (`SKIP` in the script): up to 50 → 1, up to 300 → 2, more → 3. A card without a PR counts 1; a card without an
   Owner counts for nobody. Both are named.
 - **Credit = the card's `Owner`**, the person who did the work. Review and merge give no credit. Rule: `docs/WORKFLOW.md`.
+- **Never counted twice** (TEL-477): a card posted once is written in the state and not posted again; the state also
+  keeps when it began (`since`), and nothing closed before that is posted.
 - When a card closed: its last edit, if that was on its `Completed on` day (or it has none); otherwise 20:59 Athens on
   its `Completed on` day. That time decides the week of the ranking; the evening message goes by the list of posted
   cards, so a card is sent once, even if it is edited again.

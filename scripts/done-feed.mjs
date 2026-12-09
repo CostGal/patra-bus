@@ -99,11 +99,14 @@ export const inRange = (c, w) => c.at > w.from && c.at <= w.to;
 // A card goes once: when it is Done, not in `posted`, and closed after the last post. With a state, 2 days of slack
 // catch a card whose close time moved back to 20:59 of its «Completed on» day (closedAt) after the last run.
 const DAY = 24 * 3600e3;
+// TEL-477: the slack never reaches back before the state's first post (`since`): cards from before it were posted
+// without being written down, so 8/12 counted the 6/12 cards again. An older state without `since` starts from `last`.
 export function pending(cards, state, now = Date.now()) {
   const from = state?.last ?? ranges(new Date(now)).day.from;
   const slack = state?.last ? 2 * DAY : 0;
+  const floor = Math.max(from - slack, state?.since ?? state?.last ?? -Infinity);
   const posted = state?.posted || {};
-  return { from, cards: cards.filter((c) => !posted[c.tel] && c.at > from - slack && c.at <= now) };
+  return { from, cards: cards.filter((c) => !posted[c.tel] && c.at > floor && c.at <= now) };
 }
 
 // The week to rank, or null: the last week that ended (Sunday 21:00), if it was not ranked yet. Without a state, only
@@ -118,7 +121,7 @@ export function weekDue(state, now = Date.now()) {
 export function nextState(state, sent, now = Date.now()) {
   const posted = Object.fromEntries(Object.entries(state?.posted || {}).filter(([, t]) => now - t < 30 * DAY));
   for (const c of sent) posted[c.tel] = now;
-  return { last: now, posted, week: state?.week ?? null };
+  return { last: now, since: state?.since ?? state?.last ?? now, posted, week: state?.week ?? null };
 }
 
 // Scheduled runs: skip when too early in the evening, or when the other cron line already posted (summer time).
