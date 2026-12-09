@@ -5,7 +5,7 @@
 // One Durable Object (SQLite) named `global` keeps the table; increments are atomic there, unlike a KV read-modify-write.
 import { isCity } from '../../web/js/cities.js';
 
-export const METRICS = ['feedback', 'open', 'install', 'push', 'new_device', 'active_week', 'active_month', 'upstream', 'upstream_fail', 'live_arr', 'sched_arr'];
+export const METRICS = ['feedback', 'open', 'install', 'push', 'new_device', 'active_week', 'active_month', 'returned_week', 'upstream', 'upstream_fail', 'live_arr', 'sched_arr'];
 
 // Largest amount one event may add to one row. One live answer holds far fewer arrivals than this.
 export const MAX_ADD = 1000;
