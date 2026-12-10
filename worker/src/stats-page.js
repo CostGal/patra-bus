@@ -19,10 +19,15 @@ import { CITIES } from '../../web/js/cities.js';
 // whitelist but nothing records it: hidden.
 // `groups`: the metrics of each tab, in card order. «Data quality» (TEL-396) has the worker's own counters and one
 // share worked out in the page (`ratio`: num / (num + the rest of den)); its metrics never show on «Usage».
+// TEL-467: «Usage» has one share too, «Came back» = returned_week / active_week. `since`: the days before the first day
+// with any `since` metric (all cities) count as no data (— ), so the weeks before returned_week existed never show as
+// 0% or as a fall. `top`: the share axis is 0-100%. `cardless`: stored metrics shown only through a share card; they
+// stay in the day details and the raw tables.
 export const LABELS = {
   metric: {
     feedback: 'Feedback', open: 'Opens', install: 'Installs', push: 'Push',
     new_device: 'New devices', active_week: 'Active this week', active_month: 'Active this month',
+    came_back: 'Came back', returned_week: 'Came back (devices)',
     live_share: 'Live share', upstream: 'Citybus calls', upstream_fail: 'Failed calls', live_arr: 'Live arrivals', sched_arr: 'Scheduled arrivals',
     fail_rate: 'Failure rate',
   },
@@ -32,6 +37,7 @@ export const LABELS = {
     new_device: 'Devices that opened the app for the first time ever, once per device.',
     active_week: 'Devices counted on their first open of each week (Monday to Sunday): a week of days adds up to that week\'s active devices.',
     active_month: 'Devices counted on their first open of each calendar month: a month of days adds up to that month\'s active devices.',
+    came_back: 'Of the devices active in a week, the share that was also active the week before. — before the first day it was counted (TEL-467).',
     feedback: 'Problem reports sent from the form. Up is a warning.',
     live_share: 'Of the arrivals the worker sent, the share with a real bus on the map. The rest were timetable only.',
     upstream: 'Real calls to citybus.gr for live arrivals (cache misses). Answers from the cache are not counted.',
@@ -39,12 +45,14 @@ export const LABELS = {
     live_arr: 'Arrivals sent as live. It counts answers, not buses: the same bus counts again in every fresh answer.',
     sched_arr: 'Arrivals sent from the timetable only, with no bus on the map.',
   },
-  up: { open: 'good', install: 'good', new_device: 'good', active_week: 'good', active_month: 'good', feedback: 'warn', live_share: 'good', upstream: 'neutral', upstream_fail: 'warn', live_arr: 'neutral', sched_arr: 'neutral', fail_rate: 'warn' },
-  order: ['open', 'active_week', 'active_month', 'new_device', 'install', 'feedback'],
+  up: { open: 'good', install: 'good', new_device: 'good', active_week: 'good', active_month: 'good', came_back: 'good', returned_week: 'good', feedback: 'warn', live_share: 'good', upstream: 'neutral', upstream_fail: 'warn', live_arr: 'neutral', sched_arr: 'neutral', fail_rate: 'warn' },
+  order: ['open', 'active_week', 'came_back', 'active_month', 'new_device', 'install', 'feedback'],
   hidden: ['push'],
-  groups: { quality: ['live_share', 'upstream', 'upstream_fail', 'live_arr', 'sched_arr'] },
+  cardless: ['returned_week'],
+  groups: { quality: ['live_share', 'upstream', 'upstream_fail', 'live_arr', 'sched_arr'], usageShares: ['came_back'] },
   ratio: {
-    live_share: { num: 'live_arr', den: ['live_arr', 'sched_arr'] },
+    live_share: { num: 'live_arr', den: ['live_arr', 'sched_arr'], top: 1 },
+    came_back: { num: 'returned_week', den: ['active_week'], since: 'returned_week', top: 1 },
     fail_rate: { num: 'upstream_fail', den: ['upstream'] },
   },
   cities: Object.values(CITIES).map((c) => c.id),
@@ -77,6 +85,10 @@ export function makeDemo(today, labels) {
   const active = (base, kind) => days60.map((day) => Math.round(base * (0.5 + 0.3 * rnd()) / (1 + sinceStart(day, kind))));
   series.active_week = { [patra]: active(70, 'week'), [corfu]: active(9, 'week') };
   series.active_month = { [patra]: active(110, 'month'), [corfu]: active(14, 'month') };
+  // TEL-467: about 55-65 % of a week's active devices came back; counted only from day 40, so the 30-day view shows
+  // the days before as no data.
+  const back = (s) => s.map((n, i) => (i < 40 ? 0 : Math.round(n * (0.55 + 0.1 * rnd()))));
+  series.returned_week = { [patra]: back(series.active_week[patra]), [corfu]: back(series.active_week[corfu]) };
   series.feedback[patra].splice(53, 7, 1, 0, 2, 0, 1, 1, 0); // a busier week for reports, so the warning colour shows
   // Data quality (TEL-396): calls, failures (about 1-2 %, one bad day for citybus) and live / scheduled arrivals.
   const OUTAGE = 56;
@@ -176,7 +188,13 @@ function page(LABELS, makeDemo, loginError) {
   // A share with nothing under it (0 / 0) is null and shows as «—», never NaN.
   const share = (n, d) => (d ? n / d : null);
   const ratioOf = (metric) => LABELS.ratio[metric] || (metric === 'upstream_fail' ? LABELS.ratio.fail_rate : null);
-  const parts = (r, city) => [seriesOf(r.num, city), r.den.map((m) => seriesOf(m, city)).reduce((a, s) => a.map((v, i) => v + s[i]))];
+  // `since`: days before the first day with that metric (all cities) are no data: 0 / 0, so —. None at all: all —.
+  const firstDay = (metric) => { const i = seriesOf(metric, 'all').findIndex((v) => v > 0); return i < 0 ? N() : i; };
+  const parts = (r, city) => {
+    const from = r.since ? firstDay(r.since) : 0;
+    const cut = (s) => s.map((v, i) => (i < from ? 0 : v));
+    return [cut(seriesOf(r.num, city)), cut(r.den.map((m) => seriesOf(m, city)).reduce((a, s) => a.map((v, i) => v + s[i])))];
+  };
   const dailyShare = (r, city) => { const [n, d] = parts(r, city); return n.map((v, i) => share(v, d[i])); };
   const periodShare = (r, city) => {
     const [n, d] = parts(r, city);
@@ -315,7 +333,7 @@ function page(LABELS, makeDemo, loginError) {
     const s = dailyShare(r, st.city).slice(start);
     const dec = decOf(r);
     // Four grid steps of whole percents: 0-100% for the live share, from 0-4% up for the failure rate.
-    const top = r === LABELS.ratio.live_share ? 1 : 4 * Math.max(1, Math.ceil(Math.max(0, ...s.filter((v) => v !== null)) * 100 / 4)) / 100;
+    const top = r.top || 4 * Math.max(1, Math.ceil(Math.max(0, ...s.filter((v) => v !== null)) * 100 / 4)) / 100;
     const y = (v) => H - B - v / top * (H - B - T);
     const bw = (W - L) / n;
     const gap = Math.min(6, bw * 0.2);
@@ -396,7 +414,7 @@ function page(LABELS, makeDemo, loginError) {
 
   // One tab: cards, the chart of the chosen card and the picked day. `metrics`: the cards; `stored`: the stored metrics
   // in the day table and the raw tables; `shares`: share rows on top of the day table.
-  const view = (d, metrics, stored, shares) => {
+  const view = (d, metrics, stored, shares, keep = (m) => stored.includes(m) || (!shares.length && !QUALITY.includes(m))) => {
     if (!metrics.includes(st.metric)) st.metric = metrics[0];
     if (st.pick === null || st.pick < N() - st.period) st.pick = N() - 1;
     const cityOpts = [['all', 'All'], ...LABELS.cities.map((c) => [c, LABELS.city[c]])];
@@ -410,13 +428,17 @@ function page(LABELS, makeDemo, loginError) {
       '<div class="kpis">' + metrics.map(card).join('') + '</div>' +
       '<div class="main"><section class="panel"><h3>' + title + ' per day · last ' + st.period + ' days' + (st.city === 'all' ? '' : ' · ' + name('city', st.city)) + '</h3>' +
       '<div class="legend">' + legend + '<span>pale bar = today so far</span></div><div id="chartbox"></div></section>' +
-      '<aside class="panel detail" aria-live="polite">' + detail(stored, shares) + '</aside></div>' + raw(d, (m) => stored.includes(m) || (!shares.length && !QUALITY.includes(m)));
+      '<aside class="panel detail" aria-live="polite">' + detail(stored, shares) + '</aside></div>' + raw(d, keep);
   };
 
+  // TEL-467: «Came back» shows once active_week or returned_week is in the answer; returned_week itself has no card.
   const usage = (d) => {
     const metrics = metricsOf(d);
     if (!metrics.length) return '<p>No data yet</p>' + raw(d, (m) => !QUALITY.includes(m));
-    return view(d, metrics, metrics, []);
+    const shares = LABELS.groups.usageShares.filter((m) => [LABELS.ratio[m].num, ...LABELS.ratio[m].den].some((x) => metrics.includes(x)));
+    const order = (a, b) => ((LABELS.order.indexOf(a) + 1) || 99) - ((LABELS.order.indexOf(b) + 1) || 99);
+    const cards = [...metrics.filter((m) => !LABELS.cardless.includes(m)), ...shares].sort(order);
+    return view(d, cards, metrics, shares, (m) => !QUALITY.includes(m)); // raw tables as before: every Usage metric
   };
 
   // «Data quality» (TEL-396): what the worker got from citybus.gr. Counted only on a cache miss.

@@ -37,12 +37,20 @@ function byDay(data, metric, city) {
 
 const sumDays = (m, from, to) => Object.entries(m).reduce((a, [d, n]) => (d >= from && d <= to ? a + n : a), 0);
 
+// TEL-467: the first day of the answer with `metric` in any city, or null. Same rule as «Came back» on /stats
+// (`since`): before that day there is no data, so a week is counted only from it, and a week before it has none.
+export function firstDay(data, metric) {
+  const i = data.days60.findIndex((_, k) => data.totals.some((t) => t.metric === metric && (t.series[k] || 0) > 0));
+  return i < 0 ? null : data.days60[i];
+}
+
 // The numbers of one city: the last WEEKS Athens weeks (oldest first; the current one is still running), and the
 // month so far. A week that starts before the 60 days of the answer is marked `partial`.
 export function cityReport(data, city) {
   const today = data.today;
   const monday = mondayOf(today);
-  const m = Object.fromEntries(['active_week', 'new_device', 'install', 'active_month'].map((k) => [k, byDay(data, k, city)]));
+  const m = Object.fromEntries(['active_week', 'returned_week', 'new_device', 'install', 'active_month'].map((k) => [k, byDay(data, k, city)]));
+  const since = firstDay(data, 'returned_week');
   const weeks = [];
   for (let w = WEEKS - 1; w >= 0; w--) {
     const from = shiftDay(monday, -7 * w);
@@ -54,6 +62,8 @@ export function cityReport(data, city) {
       active: sumDays(m.active_week, from, to),
       newDev: sumDays(m.new_device, from, to),
       install: sumDays(m.install, from, to),
+      // returned_week / active_week of the week, from `since` on; null when the week ends before it (or there is none).
+      back: since && since <= to ? { n: sumDays(m.returned_week, since > from ? since : from, to), of: sumDays(m.active_week, since > from ? since : from, to) } : null,
     });
   }
   const month = sumDays(m.active_month, `${today.slice(0, 7)}-01`, today);
@@ -62,6 +72,8 @@ export function cityReport(data, city) {
 
 const dm = (d) => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`;
 const diff = (now, before) => (before ? ` (${now >= before ? '+' : ''}${Math.round(((now - before) / before) * 100)}% από την προηγούμενη)` : '');
+// «N από M (P%)», or «—» with no data or M = 0.
+export const backText = (b) => (b && b.of ? `${b.n} από ${b.of} (${Math.round((b.n / b.of) * 100)}%)` : '—');
 const MONTHS = ['Ιανουάριο', 'Φεβρουάριο', 'Μάρτιο', 'Απρίλιο', 'Μάιο', 'Ιούνιο', 'Ιούλιο', 'Αύγουστο', 'Σεπτέμβριο', 'Οκτώβριο', 'Νοέμβριο', 'Δεκέμβριο'];
 
 export function message(data) {
@@ -73,12 +85,13 @@ export function message(data) {
       '',
       `*${city.name.el}*`,
       `• Ενεργές συσκευές αυτή την εβδομάδα: ${cur.active}${diff(cur.active, prev.active)}`,
+      `• Ξαναμπήκαν: ${backText(cur.back)}`,
       `• Νέες συσκευές: ${cur.newDev} · Εγκαταστάσεις: ${cur.install}`,
       `• Ενεργές συσκευές τον ${MONTHS[+data.today.slice(5, 7) - 1]} ως τώρα: ${r.month}`,
       `• ${WEEKS} εβδομάδες (ενεργές): ${r.weeks.map((w) => `${dm(w.from)} ${w.partial ? '–' : w.active}`).join(' · ')}`,
     );
   }
-  lines.push('', '_Ίδια νούμερα με το /stats. «–» = πριν από τις 60 μέρες που κρατάει η σελίδα. Οι ενεργές μετράνε από 6/12/2026._');
+  lines.push('', '_Ίδια νούμερα με το /stats. «–» = πριν από τις 60 μέρες που κρατάει η σελίδα. Οι ενεργές μετράνε από 6/12/2026. «Ξαναμπήκαν»: από τις ενεργές της εβδομάδας, όσες ήταν ενεργές και την προηγούμενη· μετράνε από την πρώτη μέρα με δεδομένα, πριν από αυτήν «—»._');
   return lines.join('\n');
 }
 

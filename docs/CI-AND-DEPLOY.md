@@ -272,6 +272,11 @@ which cannot tag people.
 - Message, for Patras and Corfu: active devices this week (Monday to now) against last week, new devices and installs
   this week, active devices this month so far, and the last 8 weeks of active devices on one line. Weeks are added up
   from the 60 days of the answer; a week before them shows «–».
+- TEL-467: «Ξαναμπήκαν: N από M (P%)» per city: of this week's active devices (M), those also active the week before
+  (N, `returned_week`); «—» when M is 0 or there is no data. Same rule as «Came back» on `/stats`: counted only from
+  the first day of the answer with any `returned_week`. The first 1–2 weeks after the Release it comes out a little
+  low: some devices still run the old version, and if the Release is out mid-week, devices that already sent
+  `active_week` that week send no `returned_week` until the Monday. It is not a fall.
 - **The repo is public, so the log is public.** The script never prints a number, the message or the answer body:
   only `sent`, `skipped` or an error status.
 - Claude gets fresh numbers by starting the manual run and reading the channel with Kostas's Slack connector. It never
