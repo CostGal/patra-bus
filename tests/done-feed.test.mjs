@@ -1,7 +1,7 @@
 // TEL-454: time windows, credit and messages of scripts/done-feed.mjs (no network).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ranges, card, inRange, dayMessage, weekMessage, athensTime, pointsFor, prNumber } from '../scripts/done-feed.mjs';
+import { ranges, card, inRange, dayMessage, weekMessage, athensTime, pointsFor, prNumber, pending, weekDue, nextState, skipScheduled, dayLabel } from '../scripts/done-feed.mjs';
 
 const page = ({ n, owner, pr, date, edited = '2026-12-06T10:00:00Z', what = 'Κάτι' }) => ({
   url: `https://www.notion.so/p${n}`,
@@ -101,4 +101,72 @@ test('points come from the PR size: ≤50 → 1, ≤300 → 2, more → 3; no PR
   assert.equal(pointsFor(301), 3);
   assert.equal(prNumber('https://github.com/CostGal/patra-bus/pull/302'), '302');
   assert.equal(prNumber('https://example.com/pull/3'), null);
+});
+
+// TEL-460: GitHub started the 6/12 evening runs at 02:04 and 03:00 Athens; nothing may be lost or sent twice.
+test('late run: sends what is still unsent, names the evening it belongs to', () => {
+  const lastPost = Date.parse('2026-12-05T19:03:00Z'); // 5/12 21:03 Athens
+  const state = { last: lastPost, posted: { 'TEL-1': lastPost }, week: '2026-11-29' };
+  const cards = [
+    card(page({ n: 1, owner: K, date: '2026-12-05', edited: '2026-12-05T10:00:00Z' })), // posted already
+    card(page({ n: 2, owner: A, date: '2026-12-06', edited: '2026-12-06T10:00:00Z' })),
+    card(page({ n: 3, owner: K, date: '2026-12-06', edited: '2026-12-06T22:30:00Z' })), // 00:30 Athens 7/12
+  ];
+  const now = Date.parse('2026-12-07T00:04:00Z'); // 02:04 Athens
+  assert.equal(skipScheduled(state, now), null);
+  const { from, cards: todo } = pending(cards, state, now);
+  assert.deepEqual(todo.map((c) => c.tel), ['TEL-2', 'TEL-3']);
+  assert.equal(dayLabel(now), '2026-12-06');
+  assert.equal(dayMessage(todo, [], { label: dayLabel(now), from }).split('\n')[0], '📊 *Σήμερα 6/12*');
+  const next = nextState(state, todo, now);
+  assert.deepEqual(Object.keys(next.posted).sort(), ['TEL-1', 'TEL-2', 'TEL-3']);
+  // the second late run (03:00) and the next evening's early cron line skip; the next evening sends only new cards
+  assert.match(skipScheduled(next, Date.parse('2026-12-07T01:00:00Z')), /last 12 hours/);
+  assert.match(skipScheduled(next, Date.parse('2026-12-07T18:03:00Z')), /Before 21:00/);
+  const evening = Date.parse('2026-12-07T19:03:00Z');
+  assert.equal(skipScheduled(next, evening), null);
+  const later = [...cards, card(page({ n: 4, owner: A, date: '2026-12-07', edited: '2026-12-07T12:00:00Z' }))];
+  assert.deepEqual(pending(later, next, evening).cards.map((c) => c.tel), ['TEL-4']);
+});
+
+test('a card whose close time moved back to 20:59 after the last post is still sent, once', () => {
+  const lastPost = Date.parse('2026-12-05T19:03:00Z');
+  // closed 5/12 22:00 Athens, edited again 6/12 → counted as 5/12 20:59, before the last post
+  const c = card(page({ n: 7, owner: K, date: '2026-12-05', edited: '2026-12-06T09:00:00Z' }));
+  assert.ok(c.at < lastPost);
+  assert.deepEqual(pending([c], { last: lastPost, since: lastPost - 7 * 864e5, posted: {} }, Date.parse('2026-12-06T19:03:00Z')).cards.length, 1);
+  assert.equal(pending([c], { last: lastPost, posted: { 'TEL-7': lastPost } }, Date.parse('2026-12-06T19:03:00Z')).cards.length, 0);
+});
+
+test('catch-up title names the span; without a state it starts at 21:00 the day before', () => {
+  const now = Date.parse('2026-12-07T19:03:00Z');
+  const from = athensTime('2026-12-06', 9);
+  const done = [card(page({ n: 2, owner: A, date: '2026-12-06' }))];
+  const msg = dayMessage(done, [], { label: dayLabel(now), from }).split('\n');
+  assert.equal(msg[0], '📊 *6/12–7/12*');
+  assert.equal(msg.at(-2), '_✅ έκλεισαν · 🔄 ανοιχτές τώρα_');
+  assert.equal(iso(pending([], null, now).from), '2026-12-06T19:00:00.000Z');
+});
+
+test('week ranking is due once after Sunday 21:00, even when the run is late', () => {
+  const state = { last: 0, posted: {}, week: '2026-11-29' };
+  const mondayLate = Date.parse('2026-12-07T01:00:00Z'); // 03:00 Athens Monday
+  assert.deepEqual(weekDue(state, mondayLate).label, ['2026-11-30', '2026-12-06']);
+  assert.equal(weekDue({ ...state, week: '2026-12-06' }, mondayLate), null);
+  assert.equal(weekDue(null, Date.parse('2026-12-06T19:03:00Z')).label[1], '2026-12-06'); // no state: right after
+  assert.equal(weekDue(null, Date.parse('2026-12-09T19:03:00Z')), null); // no state, days later: not again
+});
+
+test('TEL-477: never counted twice: nothing from before the state began, even inside the slack', () => {
+  const start = Date.parse('2026-12-07T19:30:00Z'); // first post that wrote a state
+  const old = card(page({ n: 30, owner: K, date: '2026-12-06', edited: '2026-12-06T10:00:00Z' })); // posted 6/12, not written down
+  const late = card(page({ n: 31, owner: K, date: '2026-12-07', edited: '2026-12-08T09:00:00Z' })); // counted as 7/12 20:59, before start
+  const st = { last: Date.parse('2026-12-07T19:33:00Z'), since: start, posted: {} };
+  const now = Date.parse('2026-12-09T03:35:00Z');
+  assert.deepEqual(pending([old, late], st, now).cards.map((c) => c.tel), []);
+  // an old state without `since` starts at its last post
+  assert.deepEqual(pending([old], { last: st.last, posted: {} }, now).cards, []);
+  // the next state keeps its first post
+  assert.equal(nextState(st, [], now).since, start);
+  assert.equal(nextState(null, [], now).since, now);
 });

@@ -32,7 +32,7 @@ const ctx = { waitUntil() {} };
 
 test('count: every app metric adds 1 with the city, answer 204', async () => {
   const { env, sent, ip } = setup();
-  const metrics = ['open', 'install', 'new_device', 'active_week', 'active_month'];
+  const metrics = ['open', 'install', 'new_device', 'active_week', 'active_month', 'returned_week'];
   for (const metric of metrics) {
     const res = await worker.fetch(post({ metric, city: 'corfu' }, { ip }), env, ctx);
     assert.equal(res.status, 204);

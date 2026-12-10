@@ -2,7 +2,8 @@
 // TEL-400: every kind of citybus.gr error gives a clean 502 (token missing, 401/403, empty, bad JSON, 5xx).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { UPSTREAM_TIMEOUT_MS } from '../worker/src/index.js';
+import worker from '../worker/src/index.js';
+import { UPSTREAM_TIMEOUT_MS } from '../worker/src/constants.js';
 import { CITIES } from '../web/js/cities.js';
 
 const b64u = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
