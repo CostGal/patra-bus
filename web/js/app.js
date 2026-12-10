@@ -1,7 +1,7 @@
 // App shell and integrator (owner: shell). Boots data + map + sheet, wires location, search, theme and the hash router.
 // Views are lazy-loaded modules with `mountX(container, ctx, params) -> { destroy() }` (docs/FRONTEND.md, section 2).
 import './boot-city.js'; // must stay first: picks the active city before any other module reads it
-import { h, icon, toast, lineBadge } from './ui.js';
+import { h, icon, toast, lineBadge, cardHead } from './ui.js';
 import { loadData, searchStops } from './data.js';
 import { bootScreen } from './boot.js';
 import { createMap } from './map.js';
@@ -74,7 +74,6 @@ const tripHash = (dest) => {
 };
 const msgEl = (text) => h('p', { class: 'state-msg' }, text);
 const errorState = (text, retry) => h('div', {}, msgEl(text), h('button', { type: 'button', class: 'btn primary', onclick: retry }, t('Δοκίμασε ξανά')));
-const backBtn = (to = '#/') => h('a', { class: 'btn round', href: cityHash(to), 'aria-label': t('Πίσω') }, icon('back'));
 
 function lineBadges(stop, max = 6) {
   return stop.lineCodes.slice(0, max).map((c) => lineBadge(data.lineByCode.get(c) || { code: c }));
@@ -835,14 +834,23 @@ function mountPin(container, c, p) {
   const near = nearestStops(data.stops, p, { limit: 5, maxMeters: 1500 });
   const sub = [`${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`];
   if (fix) sub.push(t('{d} από εσένα', { d: fmtDist(haversine(fix, p)) }));
-  container.replaceChildren(
-    h('div', { class: 'view-head' }, backBtn(), h('h1', {}, pinName(), h('span', { class: 'sub' }, sub.join(' · ')))),
+  // TEL-339 (UI-PROTOCOL U2–U5, U19): the shared card header (js/ui.js cardHead), ✕ goes home as before.
+  const head = cardHead({ title: pinName(), closeLabel: t('Κλείσιμο'), onClose: () => c.navigate('#/') });
+  container.replaceChildren(h('div', { class: 'sheet-inset' }, head.el,
+    h('p', { class: 'hint' }, sub.join(' · ')),
     h('section', { class: 'home-section' },
       h('h2', {}, t('Κοντινές στάσεις')),
       near.length ? h('div', { class: 'list' }, near.map((n) => stopRow(n.stop, n.meters)))
-        : h('p', { class: 'hint' }, t('Δεν υπάρχει στάση σε απόσταση 1,5 χλμ από αυτό το σημείο.'))));
+        : h('p', { class: 'hint' }, t('Δεν υπάρχει στάση σε απόσταση 1,5 χλμ από αυτό το σημείο.')))));
   c.map.setMarkers('pin', [{ ...p, kind: 'pin' }]);
-  return { destroy() { c.map.clearMarkers('pin'); } };
+  return { destroy() { head.destroy(); c.map.clearMarkers('pin'); } };
+}
+
+// A stop code that is not in the data (TEL-339): the shared card header with ✕ home, nothing else.
+function mountNotFound(container, c) {
+  const head = cardHead({ title: t('Η στάση δεν βρέθηκε'), closeLabel: t('Κλείσιμο'), onClose: () => c.navigate('#/') });
+  container.replaceChildren(h('div', { class: 'sheet-inset' }, head.el));
+  return { destroy() { head.destroy(); } };
 }
 
 // ---------------------------------------------------------------- trip (TEL-294)
@@ -1065,7 +1073,7 @@ async function route() {
     case 'stop': {
       const stop = data.stopByCode.get(String(arg));
       if (!stop) {
-        content.replaceChildren(h('div', { class: 'view-head' }, backBtn(), h('h1', {}, t('Η στάση δεν βρέθηκε'))));
+        view = mountNotFound(content, ctx);
         break;
       }
       document.title = `${stop.displayName} · ${title()}`;
@@ -1115,7 +1123,7 @@ async function route() {
       if (params.stop != null) {
         const stop = data.stopByCode.get(String(params.stop));
         if (!stop) {
-          content.replaceChildren(h('div', { class: 'view-head' }, backBtn(), h('h1', {}, t('Η στάση δεν βρέθηκε'))));
+          view = mountNotFound(content, ctx);
           break;
         }
         dest = { lat: stop.lat, lng: stop.lng, name: stop.displayName };
