@@ -8,6 +8,7 @@ import { MAX_REPORT_BYTES, ForwardError, forwardReport, takeDailySlot } from './
 import { validateReport, isHoneypot } from '../../web/js/report.js';
 import { CITIES, DEFAULT_CITY, apiBase, isCity } from '../../web/js/cities.js';
 import { versionBody } from './version.js';
+import { slackEventsRoute } from './slack-events.js';
 import { UPSTREAM_TIMEOUT_MS, FAIL_TTL_S, APP_METRICS } from './constants.js';
 
 const TOKEN_MARGIN_MS = 5 * 60 * 1000;
@@ -408,6 +409,8 @@ export default {
     try {
       if (pathname === '/api/report') return await reportRoute(request, env, cors);
       if (pathname === '/api/count') return await countRoute(request, env, cors);
+      // TEL-480: Slack → wake Kostas's Slack check. Server to server: no CORS on purpose.
+      if (pathname === '/api/slack/events') return await slackEventsRoute(request, env, ctx);
       // Private stats: no CORS headers on purpose, so no other site can read the answer.
       const adminKey = `admin:${request.headers.get('CF-Connecting-IP') || 'local'}`;
       const admin = await adminRoute(request, env, {
