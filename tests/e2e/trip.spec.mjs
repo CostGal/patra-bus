@@ -29,7 +29,10 @@ test.describe('trip, with location', () => {
   test('a stop: the trip shows 1 to 3 options; the start is in no URL, only OSRM gets it', async ({ page }) => {
     const asked = watchStart(page);
     await page.goto('/?demo#/trip?stop=1011');
-    await expect(page.locator('.tripv')).toBeVisible();
+    // TEL-329: the plan runs on the device, so under a full parallel run it can take longer than the default 7 s.
+    // Wait for it to finish (the grey skeleton rows go) before counting the options.
+    await expect(page.locator('.tripv')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.tripv-skel')).toHaveCount(0, { timeout: 15_000 });
     await expect(chips(page).first()).toBeVisible();
     const n = await chips(page).count();
     expect(n).toBeGreaterThanOrEqual(1);
