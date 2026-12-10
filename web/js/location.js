@@ -124,6 +124,7 @@ export function createLocationService(env = {}) {
   }
 
   function remember() { try { store()?.setItem(FLAG_KEY, '1'); } catch { /* ignore */ } }
+  function forget() { try { store()?.removeItem(FLAG_KEY); } catch { /* ignore */ } } // a «no»: stop asking on open (TEL-482)
   const remembered = () => { try { return store()?.getItem(FLAG_KEY) === '1'; } catch { return false; } };
 
   function onError(err) {
@@ -131,6 +132,7 @@ export function createLocationService(env = {}) {
     const code = err && err.code;
     if (code === 1) { // PERMISSION_DENIED
       stopWatch();
+      forget();
       gps = null;
       setStatus('denied');
       return;
@@ -179,6 +181,7 @@ export function createLocationService(env = {}) {
     perm = state;
     if (state === 'denied') {
       stopWatch();
+      forget();
       if (gps) gps = null; // access revoked: forget where we were
       if (status !== 'insecure') setStatus('denied');
       else emit();
@@ -296,13 +299,14 @@ export function createLocationService(env = {}) {
       if (status !== 'insecure') status = perm === 'denied' ? 'denied' : 'idle';
       emit();
     },
-    // Start only when no prompt will appear (permission already granted, or granted before on browsers without the Permissions API).
+    // Start when permission is granted, or when the user allowed location before (TEL-482): iPhone forgets the grant
+    // between opens and reports 'prompt', so it may show its own prompt here. A «no» clears the flag, so it is asked no more.
     async autoStart() {
       if (status !== 'idle' || wanted) return wanted;
       if (!secure()) { setStatus('insecure'); return false; }
       const p = await ensurePermission();
       if (status !== 'idle') return false;
-      if (p === 'granted' || (p === 'unknown' && remembered())) { api.start(); return true; }
+      if (p === 'granted' || ((p === 'unknown' || p === 'prompt') && remembered())) { api.start(); return true; }
       return false;
     },
     subscribe(fn) {

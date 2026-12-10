@@ -61,7 +61,8 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    5 decimals (~1 m): for the walk to a stop and for the walking legs of a trip; **Photon**
    (`geocode.js`) gets the typed text and a `lat`/`lon` bias rounded to 2 decimals (~1 km). A trip's start, when it is
    your location, is never put in the app URL or a share link. One more case (Kostas, 2026-11-22, TEL-365): on a cold
-   start at home with location already allowed, the app picks the nearest stop on the device (or, TEL-481, the nearest
+   start at home with location already allowed (or allowed before: TEL-482, the app asks again on open, because iPhone
+   forgets the grant; a «no» clears the flag and it stops asking), the app picks the nearest stop on the device (or, TEL-481, the nearest
    favourite within 2 km) and opens its card. Only
    that stop's code leaves the device, in the card's usual live and delay-stats requests to our worker, and it is in
    the app's URL (`#/stop/<code>`). A share or report from that card carries it only when the user sends it. It is not
