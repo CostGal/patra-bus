@@ -40,6 +40,7 @@ The router is `fetch()` in `worker/src/index.js` (lines 332-393). Path parsing f
 | `GET /stats` | Static HTML page, holds no data | none | Private stats page. |
 | `GET /api/admin/counts` | Counter totals as JSON | none | Needs `Authorization: Bearer <STATS_TOKEN>`. |
 | `/api/push/*` (any method) | `404` | none | Push was removed (TEL-256), section 10. |
+| `POST /api/slack/events` | `204` (or Slack's challenge) | none | From Slack only: wakes Kostas's Slack check, section 13. |
 
 Other behaviour:
 
@@ -81,6 +82,8 @@ KV namespace `patra-bus-token`, binding `KV`:
 | `token/{city}` | `{token, exp}` | until the token expires |
 | `report-day/{YYYY-MM-DD}` | number of reports forwarded that UTC day | 2 days |
 | `memo/{cache key}` | fallback copy of a cached answer | 60 s |
+| `slack/thread/{channel}/{ts}` | `1`: a Slack thread where Kostas was tagged (section 13) | 7 days |
+| `slack/fire-cooldown` | `1`: the Slack check was woken in the last minute | 60 s |
 
 Durable Objects (all SQLite-backed, class names in `worker/src/index.js`):
 
@@ -170,6 +173,7 @@ Names only. Values never go in the repo (CLAUDE.md rule 7).
 |---|---|---|
 | `NOTION_TOKEN`, `NOTION_DB_ID` | problem reports | Cloudflare secret; `.dev.vars` locally (use a test database) |
 | `STATS_TOKEN` | the `/stats` page | Cloudflare secret; `.dev.vars` locally |
+| `SLACK_SIGNING_SECRET`, `ROUTINE_FIRE_URL`, `ROUTINE_FIRE_TOKEN` | waking the Slack check (section 13) | Cloudflare secret, production only |
 
 - A production secret is set by Kostas with `npx wrangler secret put <NAME> --config worker/wrangler.toml` (staging: add `--env staging`). This changes a secret only; it deploys nothing.
 - Copy `worker/.dev.vars.example` to `worker/.dev.vars` (ignored by git). Every line is optional; without it only that feature answers `503`.
@@ -187,3 +191,17 @@ Installed apps update late (the service worker swaps files on the next visit), s
 - **`api` goes up only for a change old apps cannot read**, which the rules above should make rare.
 - The contract test `tests/worker-contract.test.mjs` (part of `npm test`) lists every field the app reads from `/version`, `/health`, live (with and without service), stats and errors. A new field passes; a removed, renamed or retyped one fails. A new field the app starts reading goes into the test's `CONTRACT` in the same PR.
 - The app reads `/version` once after boot (`web/js/app-update.js`, TEL-286) and shows «update the app» when it is older than `minApp`.
+
+## 13. Slack check wake-up (`POST /api/slack/events`, TEL-480)
+
+Kostas's Slack check is a Claude Code routine (scheduled task) that reads Slack messages for him and answers or
+brings them to him (TEL-479). This route starts it as soon as a message arrives, instead of waiting for the clock.
+
+- Slack («Telematica Bot», Event Subscriptions, bot events `message.channels` and `message.groups`) POSTs every
+  message of the channels the bot is in. The route checks Slack's signature (`SLACK_SIGNING_SECRET`, 5-minute window),
+  answers the one-time `url_verification`, and ignores Slack's retries (`X-Slack-Retry-Num`).
+- It keeps only human messages not sent by Kostas (`U0AE6A2EWN8`; Claude posts as him, so its own posts never wake
+  it) that tag him, or that reply in a thread where he was tagged (KV `slack/thread/…`, 7 days).
+- Then it calls the routine's API (`ROUTINE_FIRE_URL`, `Bearer ROUTINE_FIRE_TOKEN`) at most once a minute. The call
+  carries no Slack text: the routine reads Slack itself. The worker stores no message text, user or IP.
+- Without the three secrets it answers `503` and does nothing. Code: `worker/src/slack-events.js`.
