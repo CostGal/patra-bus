@@ -132,8 +132,8 @@ the usage keys (`KEEP_ON_RESET`, line 35), but no screen calls it today.
 - `?debug` puts `window.__app` (`map`, `sheet`, `ctx`, `data`) on the page (`app.js:818`).
 
 ## 7. Location
-The position stays on the device (CLAUDE.md rule 6). `location.js` does not use the network. On a cold start the nearest
-stop's code (never the coordinates) can reach our worker through the stop card it opens (`start-stop.js`, TEL-365). Two
+The position stays on the device (CLAUDE.md rule 6). `location.js` does not use the network. On a cold start the code of the nearest
+favourite within 2 km (TEL-481), else of the nearest stop (never the coordinates) can reach our worker through the stop card it opens (`start-stop.js`, TEL-365). Two
 requests with a position leave the phone:
 - **OSRM** (`walk.js:70`): start and end of a walk with 5 decimals (about 1 m), at most one request per second (`gapMs`, line 34),
   timeout 6 s, a minute of straight-line estimates after three failures or a 429. Without an answer `walkEstimate`
