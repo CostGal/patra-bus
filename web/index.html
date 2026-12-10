@@ -2,6 +2,9 @@
 <html lang="el" class="glass">
 <head>
   <meta charset="utf-8">
+  <!-- TEL-123: what the page may load. Only our own files, plus the API, the map tiles, OSRM and Photon (CLAUDE.md rules 4
+       and 6). The two inline scripts below are allowed by their hash: change one and tests/csp.test.mjs gives the new hash. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-lJIBd/ssBSnZmw+9CElH8o6g7sb1JSKVJRtiMM9jJN0=' 'sha256-YARn2KKT5NQd0fgpgMLYApCRtNTNZpxTB2ZvJrwLtdM='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.projectcodehq.com http://localhost:8787 https://tiles.openfreemap.org https://routing.openstreetmap.de https://photon.komoot.io; worker-src 'self' blob:; child-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <script id="boot-canvas">
     // TEL-365: on a cold start at home the page is the brand's grey from its very first frame, so the iPhone's launch
     // picture hands over without a light flash. The head script below confirms or clears it.
