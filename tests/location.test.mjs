@@ -28,7 +28,7 @@ function rig({ perm = null, secure = true, geo = true, storage = null, compassWa
     r.turn = (a) => { so.angle = a; r.sl.get('change')?.forEach((f) => f({})); };
   }
   r.store = storage || new Map();
-  const ls = { getItem: (k) => (r.store.has(k) ? r.store.get(k) : null), setItem: (k, v) => r.store.set(k, String(v)) };
+  const ls = { getItem: (k) => (r.store.has(k) ? r.store.get(k) : null), setItem: (k, v) => r.store.set(k, String(v)), removeItem: (k) => r.store.delete(k) };
   r.svc = createLocationService({ nav: { geolocation, permissions }, doc: r.doc, win: r.win, now: () => r.t, secure, storage: ls, compassWaitMs });
   r.events = [];
   r.svc.subscribe((fix, status) => r.events.push({ fix, status }));
@@ -369,7 +369,7 @@ test('subscribe: unsubscribe, one failing subscriber does not break others, no d
   assert.equal(r.events.length, n);
 });
 
-test('autoStart: only when no prompt would appear', async () => {
+test('autoStart: when granted, or allowed before (TEL-482)', async () => {
   const granted = rig({ perm: 'granted' });
   assert.equal(await granted.svc.autoStart(), true);
   assert.equal(granted.svc.status, 'locating');
@@ -386,6 +386,18 @@ test('autoStart: only when no prompt would appear', async () => {
   assert.equal(first.store.get('patra-bus:loc-granted'), '1');
   const again = rig({ storage: first.store });
   assert.equal(await again.svc.autoStart(), true);
+  // iPhone forgets the grant and says 'prompt': allowed before → ask again on open; never allowed → wait for the button
+  const iphone = rig({ perm: 'prompt', storage: new Map([['patra-bus:loc-granted', '1']]) });
+  assert.equal(await iphone.svc.autoStart(), true);
+  // a «no» clears the flag, so the next open does not ask
+  const no = rig({ storage: new Map([['patra-bus:loc-granted', '1']]) });
+  assert.equal(await no.svc.autoStart(), true);
+  no.watch().err({ code: 1 });
+  assert.equal(no.svc.status, 'denied');
+  assert.equal(no.store.has('patra-bus:loc-granted'), false);
+  const next = rig({ perm: 'prompt', storage: no.store });
+  assert.equal(await next.svc.autoStart(), false);
+  assert.equal(next.count('watch'), 0);
 });
 
 test('waitForFix resolves with the first fix, or null on timeout', async () => {

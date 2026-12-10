@@ -1,6 +1,10 @@
 // Done cards → Slack (TEL-454). Run by .github/workflows/done-feed.yml every evening, or by hand.
-// Every day at 21:00 Athens: one message with the Telematica cards of Code Tasks that became Done since 21:00 the day
-// before, each with the person who did it. On Sundays also the ranking of the week (the 7 days up to 21:00 Sunday).
+// Every evening (21:00 Athens): one message with the Telematica cards of Code Tasks that became Done and were not posted
+// yet, each with the person who did it. After a Sunday 21:00 also the ranking of that week (the 7 days up to 21:00 Sunday).
+// TEL-460: GitHub can start a scheduled run hours late (6/12: at 02:04 and 03:00), so the script does not trust the
+// clock. It keeps a small state between runs (file in the Actions cache: when it last posted, which cards it posted,
+// which week it ranked) and sends whatever is still unsent, whenever it runs. Without a state it starts from 21:00 the
+// day before.
 // Credit = the card's Owner, the person who did the work. Review and merge give no credit (Kostas, 2026-12-06).
 // Points are automatic (Kostas, 2026-12-06): from the size of the card's PR (field «PR»), lines added + removed,
 // leaving out generated data and lock files: up to 50 → 1, up to 300 → 2, more → 3. A card without a PR counts 1.
@@ -9,10 +13,13 @@
 // Read-only: it changes nothing in Notion. Posts nothing when there is nothing to say.
 // Env: NOTION_TASKS_TOKEN (Notion integration with read access to Code Tasks),
 //      SLACK_DONE_WEBHOOK (optional: without it, it only prints).
-// Usage: node scripts/done-feed.mjs [--day|--week|--auto] [--dry] [--scheduled]
-//   --auto (default): the day's cards, plus the week's ranking on Sundays. --day / --week: only that one.
-//   --scheduled: do nothing unless it is 21:xx in Athens (the workflow runs at both 18:03 and 19:03 UTC, for summer
-//   and winter time).
+// Usage: node scripts/done-feed.mjs [--day|--week|--auto] [--dry] [--scheduled] [--state=FILE] [--since=YYYY-MM-DDTHH:MM]
+//   --auto (default): the unsent cards, plus the week's ranking when one is due. --day / --week: only that one
+//   (--week posts the last finished week even if it was posted).
+//   --scheduled: skip when it is too early (before 21:00 Athens; late runs until 12:00 still count) or when it already
+//   posted in the last 12 hours (the workflow runs at both 18:03 and 19:03 UTC, for summer and winter time).
+//   --state: the state file (read, and written after a real post). --since: start from this Athens time instead
+//   (to catch up by hand).
 import { pathToFileURL } from 'node:url';
 
 const API = 'https://api.notion.com/v1';
@@ -87,6 +94,43 @@ export function closedAt(completed, edited) {
 }
 
 export const inRange = (c, w) => c.at > w.from && c.at <= w.to;
+
+// TEL-460: what still needs posting, given the state of the last post ({ last: ms, posted: { 'TEL-n': ms }, week }).
+// A card goes once: when it is Done, not in `posted`, and closed after the last post. With a state, 2 days of slack
+// catch a card whose close time moved back to 20:59 of its «Completed on» day (closedAt) after the last run.
+const DAY = 24 * 3600e3;
+// TEL-477: the slack never reaches back before the state's first post (`since`): cards from before it were posted
+// without being written down, so 8/12 counted the 6/12 cards again. An older state without `since` starts from `last`.
+export function pending(cards, state, now = Date.now()) {
+  const from = state?.last ?? ranges(new Date(now)).day.from;
+  const slack = state?.last ? 2 * DAY : 0;
+  const floor = Math.max(from - slack, state?.since ?? state?.last ?? -Infinity);
+  const posted = state?.posted || {};
+  return { from, cards: cards.filter((c) => !posted[c.tel] && c.at > floor && c.at <= now) };
+}
+
+// The week to rank, or null: the last week that ended (Sunday 21:00), if it was not ranked yet. Without a state, only
+// in the 30 hours after it ended, so a lost state does not post an old week again.
+export function weekDue(state, now = Date.now()) {
+  const { week } = ranges(new Date(now));
+  if (state?.week) return state.week < week.label[1] ? week : null;
+  return now - week.to < 30 * 3600e3 ? week : null;
+}
+
+// The state after a real post: drop cards posted more than 30 days ago, so the file stays small.
+export function nextState(state, sent, now = Date.now()) {
+  const posted = Object.fromEntries(Object.entries(state?.posted || {}).filter(([, t]) => now - t < 30 * DAY));
+  for (const c of sent) posted[c.tel] = now;
+  return { last: now, since: state?.since ?? state?.last ?? now, posted, week: state?.week ?? null };
+}
+
+// Scheduled runs: skip when too early in the evening, or when the other cron line already posted (summer time).
+export function skipScheduled(state, now = Date.now()) {
+  const h = athensHour(now);
+  if (h < 21 && h >= 12) return 'Before 21:00 in Athens: nothing to do.';
+  if (state?.last && now - state.last < 12 * 3600e3) return 'Already posted in the last 12 hours: nothing to do.';
+  return null;
+}
 const LIST = 'https://www.notion.so/bd2280668f61461982284b30d13d581c'; // Code Tasks
 
 // Per person: cards closed (and points) and cards still open (In progress or In review). Everyone is always listed.
@@ -110,11 +154,15 @@ function footer(done, week = false) {
 }
 
 // Short on purpose (Kostas, 2026-12-06): one line per person, numbers only. Nothing closed → no message.
-export function dayMessage(done, open, { label: d }) {
+// The title names the day; a late run (after midnight) still names the evening it belongs to. A catch-up names the span.
+export function dayMessage(done, open, { label: d, from }) {
   if (!done.length) return null;
+  const start = from == null ? d : athensDate(from + 3 * 3600e3);
+  const title = start < d ? `📊 *${short(start)}–${short(d)}*` : `📊 *Σήμερα ${short(d)}*`;
   const lines = tally(done, open).map(([name, s]) => `*${name}*   ✅ ${s.done}   🔄 ${s.open}`);
-  return [`📊 *Σήμερα ${short(d)}*`, ...lines, `_✅ έκλεισαν σήμερα · 🔄 ανοιχτές τώρα_`, footer(done)].join('\n');
+  return [title, ...lines, `_✅ έκλεισαν${start < d ? '' : ' σήμερα'} · 🔄 ανοιχτές τώρα_`, footer(done)].join('\n');
 }
+export const dayLabel = (now = Date.now()) => athensDate(now - 6 * 3600e3);
 
 export function weekMessage(done, open, { label: [from, to] }) {
   const medal = ['🥇', '🥈', '🥉'];
@@ -208,31 +256,60 @@ async function postSlack(text, dry) {
   if (!r?.ok) { console.log(`::error::Slack did not accept the message (${r?.status ?? 'no answer'})`); process.exitCode = 1; } // never print the hook
 }
 
+async function readState(file) {
+  if (!file) return null;
+  const { readFile } = await import('node:fs/promises');
+  try { const st = JSON.parse(await readFile(file, 'utf8')); return typeof st?.last === 'number' ? st : null; } catch { return null; }
+}
+async function writeState(file, st) {
+  if (!file) return;
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(file, JSON.stringify(st));
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const token = process.env.NOTION_TASKS_TOKEN;
   if (!token) { console.log('::error::NOTION_TASKS_TOKEN is missing'); process.exit(1); }
   const args = process.argv.slice(2);
+  const opt = (k) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) || null;
   const dry = args.includes('--dry');
   const mode = args.includes('--day') ? 'day' : args.includes('--week') ? 'week' : 'auto';
-  if (args.includes('--scheduled') && athensHour(new Date()) !== 21) { console.log('Not 21:xx in Athens: nothing to do.'); process.exit(0); }
-  const r = ranges();
-  if (args.includes('--test')) { // first test (TEL-454): from yesterday 00:00 Athens until now
-    const today = athensDate(new Date());
-    r.day = { from: athensTime(addDays(today, -1), 0), to: Date.now(), label: today, test: true };
+  const file = opt('state');
+  const since = opt('since');
+  const now = Date.now();
+  let state = await readState(file);
+  console.log(state ? `Last post: ${new Date(state.last).toISOString()}.` : 'No state from an earlier run.');
+  if (since) {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(since)) { console.log('::error::--since must look like 2026-12-06T09:00'); process.exit(1); }
+    state = { ...(state || {}), last: athensTime(since.slice(0, 10), +since.slice(11, 13), +since.slice(14, 16)), posted: state?.posted || {} };
+  }
+  if (args.includes('--scheduled') && !since) {
+    const why = skipScheduled(state, now);
+    if (why) { console.log(why); process.exit(0); }
   }
   const doDay = mode !== 'week';
-  const doWeek = mode === 'week' || (mode === 'auto' && r.isSunday);
+  const week = mode === 'week' ? ranges(new Date(now)).week : mode === 'auto' ? weekDue(state, now) : null;
   try {
-    const cards = await fetchDone(token, doWeek ? r.week.from : r.day.from);
+    const { from } = pending([], state, now);
+    const cards = await fetchDone(token, Math.min(from - 2 * DAY, week ? week.from : Infinity));
     const open = await fetchOpen(token);
-    if (doWeek) await addPoints(cards.filter((c) => inRange(c, r.week)), process.env.GITHUB_TOKEN);
     console.log(`Read ${cards.length} Done and ${open.length} open cards from Notion.`);
+    let next = state;
     if (doDay) {
-      let msg = dayMessage(cards.filter((c) => inRange(c, r.day)), open, r.day);
-      if (msg && r.day.test) msg = msg.replace(/^📊 \*Σήμερα [^*]*\*/, '🧪 *Δοκιμή · από χθες ως τώρα*');
-      if (msg) await postSlack(msg, dry); else console.log('::notice::Nothing became Done in this window.');
+      const todo = pending(cards, state, now).cards;
+      const msg = dayMessage(todo, open, { label: dayLabel(now), from });
+      if (msg) await postSlack(msg, dry); else console.log('::notice::Nothing new became Done since the last post.');
+      if (!process.exitCode) next = nextState(state, msg ? todo : [], now);
     }
-    if (doWeek) await postSlack(weekMessage(cards.filter((c) => inRange(c, r.week)), open, r.week), dry);
+    if (week) {
+      const inWeek = cards.filter((c) => inRange(c, week));
+      await addPoints(inWeek, process.env.GITHUB_TOKEN);
+      const failed = process.exitCode;
+      await postSlack(weekMessage(inWeek, open, week), dry);
+      if (process.exitCode === failed && next) next = { ...next, week: week.label[1] };
+    }
+    // Only a real post moves the state on; a refused message is tried again at the next run.
+    if (!dry && next && next !== state) await writeState(file, next);
   } catch (err) {
     console.log(`::error::${String(err?.message || err).replace(/\n/g, ' ').slice(0, 500)}`);
     process.exitCode = 1;

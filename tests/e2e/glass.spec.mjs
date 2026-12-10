@@ -128,7 +128,7 @@ test('report menu (TEL-358): the kinds grow out of the row as a card, and go bac
   await page.goto('/?demo#/');
   await page.click('#menu-btn');
   await expect.poll(() => page.evaluate(() => document.getElementById('menu-pop').style.clipPath)).toMatch(/^inset\(0px round \d/);
-  const row = page.locator('#menu-pop .pop-main button.pop-item');
+  const row = page.locator('#menu-pop .pop-main button.pop-item[aria-expanded]');
   const card = page.locator('#menu-pop .pop-sub');
   const rowBox = await row.boundingBox();
   // the first frame: still about the row's height, around the row. The spring steps by the time since the last
@@ -140,7 +140,7 @@ test('report menu (TEL-358): the kinds grow out of the row as a card, and go bac
     let t = real();
     performance.now = () => t;
     requestAnimationFrame(() => { t += 16; }); // asked before the click, so it runs before the card's first step
-    document.querySelector('#menu-pop .pop-main button.pop-item').click();
+    document.querySelector('#menu-pop .pop-main button.pop-item[aria-expanded]').click();
     requestAnimationFrame(() => {
       performance.now = real;
       const c = document.querySelector('#menu-pop .pop-sub');

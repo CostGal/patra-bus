@@ -37,6 +37,8 @@ const SCREENS = [
   { id: 'report', url: '/?demo#/report?kind=app', scroll: 1 },
   { id: 'report-kinds', url: '/?demo#/report' },
   { id: 'place', url: '/?demo#/place?id=home' }, // set Σπίτι (TEL-239)
+  { id: 'pin', url: '/?demo#/pin?lat=38.24660&lng=21.73460' }, // a point picked on the map (TEL-339)
+  { id: 'stop-notfound', url: '/?demo#/stop/00000' }, // a stop code that is not in the data (TEL-339)
   { id: 'setup', url: '/?demo&setup#/', steps: 2 },
   { id: 'boot', url: '/?demo&boot=hold#/' }, // boot screen (TEL-255), held on its last frame
 ];

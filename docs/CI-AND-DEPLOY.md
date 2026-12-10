@@ -15,8 +15,9 @@ All files are in `.github/workflows/`.
 | `worker-deploy.yml` (Worker deploy) | push to `main` that touches worker files (staging), a published Release (production), or by hand | Deploys the API worker (sections 6 and 9). | None. |
 | `health-check.yml` (Health check) | every 10 min, or by hand | Runs `scripts/health-check.mjs` (section 11). | Posts to Slack #alerts only when a check breaks or is fixed. |
 | `cf-usage.yml` (Cloudflare usage) | the 1st of each month, or by hand | Runs `scripts/cf-usage.mjs` (section 12). Read-only. | Posts one message to Slack #alerts. |
-| `done-feed.yml` (Done feed) | every day at 21:00 Athens, or by hand | Runs `scripts/done-feed.mjs` (section 13). Read-only on Notion. | Posts to Slack #9-done: the day's Done cards; on Sundays also the week's ranking. |
-| `merged-feed.yml` (Merged feed) | a PR merged into `main` or `dev` | Posts one line with the PR author tagged (section 15). No checkout, no permissions. | Posts to Slack #3-github-feed. |
+| `done-feed.yml` (Done feed) | every day at 21:00 Athens, or by hand | Runs `scripts/done-feed.mjs` (section 13). Read-only on Notion. | Posts to Slack #09-done: the Done cards not posted yet; after Sunday 21:00 also the week's ranking. |
+| `merged-feed.yml` (Merged feed) | a PR merged into `main` or `dev` | Posts one line with the PR author tagged (section 15). No checkout, no permissions. | Posts to Slack #03-github-feed. |
+| `usage-report.yml` (Usage report) | every Sunday afternoon, or by hand | Runs `scripts/usage-report.mjs` (section 16). Read-only. Its log shows no numbers. | Posts one message to a private Slack channel (Kostas, Amarildo). |
 
 ## 2. Required checks before a merge
 
@@ -98,6 +99,48 @@ What happens next:
 - Each of the two posts one line to Slack #deploys (Telematica Bot, repository secret `SLACK_DEPLOY_WEBHOOK`) when it ends: ✅ uploaded or ❌ not, with links to the run and the release (TEL-434). Staging deploys post nothing. A run waiting for approval posts nothing until it is approved.
 - Editing or deleting a release later deploys nothing and undoes nothing.
 
+Release notes for riders (TEL-24):
+
+- A routine on claude.ai/code/routines (owner: Fanis) starts when a release is published. Trigger: GitHub event «Release published» on `CostGal/patra-bus`. Connectors: GitHub, Slack.
+- It writes a short «What's new» for riders, in Greek and English, and posts it as a reply in the thread of the «✅ Ιστοσελίδα vX.Y.Z» line in `#02-deploys`. Someone copies it to the beta testers by hand.
+- It reads the PRs merged into `main` since the previous release, and for a big release also the PRs merged into `dev` (section 14).
+- It opens no PR and changes nothing in the repo or the release. The in-app «Τι νέο» screen comes in 1.0, on its own card.
+- If the ✅ line is not there after 15 minutes (or it is ❌), it posts to `#08-claude` instead, in a thread «TEL-24 · Release notes vX.Y.Z».
+- To change what it does, change the prompt below in a PR first, then paste it into the routine.
+
+Routine prompt:
+
+```
+A release of CostGal/patra-bus was just published. Do only the steps below.
+
+1. Read the release: its tag (vX.Y.Z) and its text. Find the previous published release. List the PRs merged
+   into main between the two tags (title and description of each).
+   If one of them is a PR from the branch dev into main, also list the PRs merged into dev after the previous
+   release and before that PR was merged: they hold the real changes. Skip PRs from main into dev (they only
+   copy main into dev, so those changes are already in the list).
+2. Write "What's new" for people who ride the bus, not for developers:
+   - Greek first, then English. At most 4 bullets each.
+   - Only changes a rider can notice. Plain words, no technical terms (no server, cache, API, worker, PR, deploy).
+   - Natural Greek, as a Greek speaker would say it, not a translation from English.
+   - If nothing changed for riders: one line «Βελτιώσεις στο παρασκήνιο, τίποτα νέο στην οθόνη.» /
+     "Behind-the-scenes improvements, nothing new on screen."
+   - No names of people, no PR numbers, no links except the release link at the end.
+   Format:
+   Τι νέο στην έκδοση X.Y.Z
+   • ...
+   What's new in version X.Y.Z
+   • ...
+   <release link>
+3. In Slack channel #02-deploys (C0CN0KAC4QZ), find the message from Telematica Bot that starts with
+   "✅ Ιστοσελίδα vX.Y.Z" for this tag. If it is not there yet, wait 3 minutes and look again, up to 15 minutes.
+4. If you found it: post the text as a reply in its thread. Nothing else in #02-deploys.
+   If not (or the line is ❌): post in #08-claude (C0CPV707S74) a new message
+   "TEL-24 · Release notes vX.Y.Z", say in one line that the ✅ line was not found, and put the text in its thread.
+
+Never: open a PR or issue, push, edit or comment on the release, post in any other channel, mention anyone,
+or write secrets or tokens anywhere.
+```
+
 How to roll back to the release before:
 
 1. Actions, Pages, "Run workflow", "Use workflow from": tab Tags, pick the older tag (for example `v0.9.0`), Run.
@@ -162,21 +205,31 @@ the staging share. 🟢 under 70%, 🟡 from 70%, 🔴 from 90%. ⚪ means that 
 ## 13. Done feed (TEL-454)
 
 `done-feed.yml` runs `scripts/done-feed.mjs` every day at 21:00 Athens (two crons, 18:03 and 19:03 UTC, for summer and
-winter time; the script skips the one that is not 21:xx in Athens) and by hand. It reads the Telematica cards of Code
-Tasks in Notion that are **Done** and posts to Slack **#9-done**:
+winter time) and by hand. It reads the Telematica cards of Code Tasks in Notion that are **Done** and posts to Slack **#09-done**.
 
-- every evening, if any card became Done since 21:00 the day before: one short line per person, ✅ cards closed and
+**It never trusts the clock (TEL-460).** GitHub can start a scheduled run hours late (6/12 the evening runs started
+at 02:04 and 03:00 and the old hour check skipped them, so nothing was sent). The script keeps a small state in the
+Actions cache (`.done-feed/state.json`: when it last posted, which cards it posted in the last 30 days, which week it
+ranked) and sends whatever is still unsent, whenever it runs. A scheduled run skips only when it is too early (12:00 to
+20:59 Athens: the winter 20:03 line) or when a post was made in the last 12 hours (the summer 22:03 line, or the second
+late run). A late run's message still names the evening it belongs to. Without a state (first run, or cache lost) it
+starts from 21:00 the day before. To catch up by hand: Run workflow with «since», e.g. `2026-12-06T09:00` (Athens time).
+
+- every evening, if any card became Done and was not posted yet: one short line per person, ✅ cards closed and
   🔄 cards still open (In progress or In review), and a link to Code Tasks. No card list: it is meant to be read at a glance;
-- on **Sundays**, also the **ranking** of the week (the 7 days up to 21:00 Sunday), one line per person with ✅, ⭐ points
+- after **Sunday** 21:00 (once, even if the run is late), also the **ranking** of the week (the 7 days up to 21:00 Sunday), one line per person with ✅, ⭐ points
   and 🔄. Points come from the size of the card's PR (field `PR`), counted automatically: lines added + removed,
   without generated data and lock files (`SKIP` in the script): up to 50 → 1, up to 300 → 2, more → 3. A card without a PR counts 1; a card without an
   Owner counts for nobody. Both are named.
 - **Credit = the card's `Owner`**, the person who did the work. Review and merge give no credit. Rule: `docs/WORKFLOW.md`.
+- **Never counted twice** (TEL-477): a card posted once is written in the state and not posted again; the state also
+  keeps when it began (`since`), and nothing closed before that is posted.
 - When a card closed: its last edit, if that was on its `Completed on` day (or it has none); otherwise 20:59 Athens on
-  its `Completed on` day, so a later edit does not post it again. A card closed after 21:00 goes in the next evening.
+  its `Completed on` day. That time decides the week of the ranking; the evening message goes by the list of posted
+  cards, so a card is sent once, even if it is edited again.
 - Nothing to post → no message. The run turns red only when Notion cannot be read or Slack refuses the message.
 - Secrets (repository, Kostas): `NOTION_TASKS_TOKEN` (a Notion integration with **read** access, connected to the Code
-  Tasks database only) and `SLACK_DONE_WEBHOOK` (an Incoming Webhook of the Slack app for #9-done).
+  Tasks database only) and `SLACK_DONE_WEBHOOK` (an Incoming Webhook of the Slack app for #09-done).
 - Try it by hand: Actions → «Done feed» → Run workflow (choose day/week, tick «Dry run» to post nothing). Locally:
   `NOTION_TASKS_TOKEN=… node scripts/done-feed.mjs --week --dry`.
 
@@ -196,14 +249,37 @@ the way the glass UI was built on its own branch before it went to `main` (TEL-8
 ## 15. Merged feed (TEL-445)
 
 `merged-feed.yml` runs when a PR is **merged** into `main` or `dev` (a PR closed without merge posts nothing) and posts
-one line to Slack **#3-github-feed**: the branch, the PR with its link, and the PR author **tagged** in Slack. If someone
+one line to Slack **#03-github-feed**: the branch, the PR with its link, and the PR author **tagged** in Slack. If someone
 else merged it, their GitHub name follows, without a tag. It complements the official GitHub app in the same channel,
 which cannot tag people.
 
 - GitHub login → Slack id is a small list in the workflow (`slack_id`): CostGal, ksainis2002-coder, fanistsob2001.
   A new person: add a line there. Their Slack id: profile → ⋮ → «Copy member ID». An unknown login shows as plain text.
-- Secret (repository, Kostas): `SLACK_GITHUB_FEED_WEBHOOK`, a Slack Incoming Webhook for #3-github-feed. Without it
+- Secret (repository, Kostas): `SLACK_GITHUB_FEED_WEBHOOK`, a Slack Incoming Webhook for #03-github-feed. Without it
   the run only prints the line. The run never fails because of Slack.
 - GitHub runs the copy of the workflow that is in the PR's target branch, so `dev` needs the file too (it gets it
   when `main` is merged into `dev`).
-- Check: the next merge shows in #3-github-feed with the author tagged; the line is also in the run's log.
+- Check: the next merge shows in #03-github-feed with the author tagged; the line is also in the run's log.
+
+## 16. Usage report (TEL-466)
+
+`usage-report.yml` posts the week's usage numbers per city to a **private** Slack channel with only Kostas and Amarildo
+(CLAUDE.md rule 4). It reads `GET /api/admin/counts`, the same answer the `/stats` page draws, so the numbers match.
+
+- When: Sunday 13:07 and 14:07 UTC (15:07 / 16:07 Athens in winter, 16:07 / 17:07 in summer), before the 17:00
+  meeting. The first run that starts posts; the other is skipped. The Monday of the last week posted is kept in the
+  Actions cache. The manual button («Run workflow») always posts fresh numbers.
+- Message, for Patras and Corfu: active devices this week (Monday to now) against last week, new devices and installs
+  this week, active devices this month so far, and the last 8 weeks of active devices on one line. Weeks are added up
+  from the 60 days of the answer; a week before them shows «–».
+- TEL-467: «Ξαναμπήκαν: N από M (P%)» per city: of this week's active devices (M), those also active the week before
+  (N, `returned_week`); «—» when M is 0 or there is no data. Same rule as «Came back» on `/stats`: counted only from
+  the first day of the answer with any `returned_week`. The first 1–2 weeks after the Release it comes out a little
+  low: some devices still run the old version, and if the Release is out mid-week, devices that already sent
+  `active_week` that week send no `returned_week` until the Monday. It is not a fall.
+- **The repo is public, so the log is public.** The script never prints a number, the message or the answer body:
+  only `sent`, `skipped` or an error status.
+- Claude gets fresh numbers by starting the manual run and reading the channel with Kostas's Slack connector. It never
+  holds `STATS_TOKEN`.
+- Secrets (repository, Kostas): `STATS_TOKEN` (the same value as the worker secret) and `SLACK_USAGE_WEBHOOK` (an
+  Incoming Webhook of the private channel). Missing either one makes the run red.

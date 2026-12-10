@@ -8,12 +8,9 @@ import { MAX_REPORT_BYTES, ForwardError, forwardReport, takeDailySlot } from './
 import { validateReport, isHoneypot } from '../../web/js/report.js';
 import { CITIES, DEFAULT_CITY, apiBase, isCity } from '../../web/js/cities.js';
 import { versionBody } from './version.js';
+import { UPSTREAM_TIMEOUT_MS, FAIL_TTL_S, APP_METRICS } from './constants.js';
 
 const TOKEN_MARGIN_MS = 5 * 60 * 1000;
-// TEL-399: every call to citybus.gr gives up after this long, so a hung upstream cannot hold a request open.
-export const UPSTREAM_TIMEOUT_MS = 8000;
-// TEL-399: after a failed live call, the same stop is not asked again for this long (same floor as a good answer).
-export const FAIL_TTL_S = 15;
 
 class UpstreamError extends Error {
   constructor(message, status = 502) {
@@ -360,8 +357,6 @@ async function reportRoute(request, env, cors) {
   return json(cors, { ok: true }, 200, { 'Cache-Control': 'no-store' });
 }
 
-// The only metrics the app may report; every other metric is the worker's own (`feedback`, TEL-396 data quality).
-export const APP_METRICS = ['open', 'install', 'new_device', 'active_week', 'active_month'];
 const MAX_COUNT_BYTES = 200;
 const COUNT_RATE_MAX = 20;
 const DEV_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;

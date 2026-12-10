@@ -1,0 +1,46 @@
+name: Usage report
+
+# TEL-466: every Sunday afternoon (before the 17:00 meeting) posts the week's usage numbers per city to a PRIVATE Slack
+# channel with only Kostas and Amarildo (CLAUDE.md rule 4). The manual button posts fresh numbers any day; Claude
+# uses it, then reads the channel, so it never holds STATS_TOKEN.
+# The repo is public, so this log is public: the script prints no numbers, only «sent», «skipped» or an error status.
+# Details: docs/CI-AND-DEPLOY.md, «Usage report». Scheduled runs only start from main.
+on:
+  schedule:
+    # Sunday 13:07 and 14:07 UTC = 15:07 / 16:07 Athens in winter, 16:07 / 17:07 in summer. The first run that
+    # starts posts; the other is skipped (one post per Athens week). GitHub can start them late.
+    - cron: '7 13 * * 0'
+    - cron: '7 14 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: usage-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # The Monday of the last week posted lives in the Actions cache (no numbers in it).
+      - uses: actions/cache/restore@v4
+        with:
+          path: .usage-report
+          key: usage-report-state-${{ github.run_id }}
+          restore-keys: usage-report-state-
+      - run: mkdir -p .usage-report && node scripts/usage-report.mjs --state=.usage-report/state.json ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
+        env:
+          STATS_TOKEN: ${{ secrets.STATS_TOKEN }}
+          SLACK_USAGE_WEBHOOK: ${{ secrets.SLACK_USAGE_WEBHOOK }}
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .usage-report
+          key: usage-report-state-${{ github.run_id }}

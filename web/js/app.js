@@ -1,7 +1,7 @@
 // App shell and integrator (owner: shell). Boots data + map + sheet, wires location, search, theme and the hash router.
 // Views are lazy-loaded modules with `mountX(container, ctx, params) -> { destroy() }` (docs/FRONTEND.md, section 2).
 import './boot-city.js'; // must stay first: picks the active city before any other module reads it
-import { h, icon, toast, lineBadge } from './ui.js';
+import { h, icon, toast, lineBadge, cardHead } from './ui.js';
 import { loadData, searchStops } from './data.js';
 import { bootScreen } from './boot.js';
 import { createMap } from './map.js';
@@ -20,6 +20,7 @@ import { haversine, fmtDist, nearestStops, inArea } from './geo.js';
 import { pickStartStop } from './start-stop.js';
 import { captureInstallPrompt, canInstall, createInstallHint } from './install-view.js';
 import { IS_DEV, mountDevBadge } from './dev-tools.js';
+import { shareLink } from './share.js';
 try { localStorage.removeItem('patra-bus:reminders'); } catch { /* no storage */ } // left by older versions (TEL-351)
 
 // Was the page opened on the home view (not a deep link)? Only then the first-run setup may appear.
@@ -74,7 +75,6 @@ const tripHash = (dest) => {
 };
 const msgEl = (text) => h('p', { class: 'state-msg' }, text);
 const errorState = (text, retry) => h('div', {}, msgEl(text), h('button', { type: 'button', class: 'btn primary', onclick: retry }, t('Δοκίμασε ξανά')));
-const backBtn = (to = '#/') => h('a', { class: 'btn round', href: cityHash(to), 'aria-label': t('Πίσω') }, icon('back'));
 
 function lineBadges(stop, max = 6) {
   return stop.lineCodes.slice(0, max).map((c) => lineBadge(data.lineByCode.get(c) || { code: c }));
@@ -180,6 +180,18 @@ const THEMES = [['auto', 'layers', N_('Αυτόματο')], ['light', 'sun', N_(
 // TEL-358: the kinds of report, picked in the menu; the kind is the form's title. The values are report.js's CATEGORIES.
 const REPORT_KINDS = [['data', 'alert', N_('Λάθος δεδομένα')], ['app', 'bug', N_('Πρόβλημα εφαρμογής')], ['idea', 'bulb', N_('Πρόταση')], ['other', 'dots', N_('Κάτι άλλο')]];
 let resetMenu = () => {}; // back to the menu's main rows, at once; set by buildMenu, called each time the menu opens
+// TEL-470: «Μοιράσου την εφαρμογή». The plain home address of the app (no hash, no query, no city, no stop): nothing
+// that tracks or tells where the user is (CLAUDE.md rules 4 and 6). Called inside the tap, so the share sheet may open.
+async function shareApp() {
+  const r = await shareLink({
+    title: APP_NAME,
+    text: t('Live αφίξεις λεωφορείων σε Πάτρα και Κέρκυρα'),
+    url: `${location.origin}${location.pathname.replace(/[^/]*$/, '')}`,
+  });
+  if (r === 'copied') toast(t('Ο σύνδεσμος αντιγράφηκε'));
+  else if (r === 'failed') toast(t('Δεν ήταν δυνατή η κοινοποίηση'));
+}
+
 function buildMenu() {
   resetMenu(); // a rebuild (language, city) must not leave the old card's spring running
   const item = (href, ico, label) => h('a', { class: 'pop-item', href: cityHash(href) }, icon(ico), label);
@@ -244,6 +256,8 @@ function buildMenu() {
     reportBtn,
     // TEL-409: only in a browser tab; the installed app has no use for it
     canInstall() ? item('#/install', 'install', t('Εγκατάσταση εφαρμογής')) : null,
+    // a plain button: the menu closes after it (popover click handler), the share sheet opens from the same tap
+    h('button', { type: 'button', class: 'pop-item', onclick: shareApp }, icon('share'), t('Μοιράσου την εφαρμογή')),
     item('#/settings', 'settings', t('Ρυθμίσεις και σχετικά')));
   menuPop.replaceChildren(main, kinds);
   // the menu under the card is inert, so a tap on it lands on the panel itself
@@ -821,14 +835,23 @@ function mountPin(container, c, p) {
   const near = nearestStops(data.stops, p, { limit: 5, maxMeters: 1500 });
   const sub = [`${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`];
   if (fix) sub.push(t('{d} από εσένα', { d: fmtDist(haversine(fix, p)) }));
-  container.replaceChildren(
-    h('div', { class: 'view-head' }, backBtn(), h('h1', {}, pinName(), h('span', { class: 'sub' }, sub.join(' · ')))),
+  // TEL-339 (UI-PROTOCOL U2–U5, U19): the shared card header (js/ui.js cardHead), ✕ goes home as before.
+  const head = cardHead({ title: pinName(), closeLabel: t('Κλείσιμο'), onClose: () => c.navigate('#/') });
+  container.replaceChildren(h('div', { class: 'sheet-inset' }, head.el,
+    h('p', { class: 'hint' }, sub.join(' · ')),
     h('section', { class: 'home-section' },
       h('h2', {}, t('Κοντινές στάσεις')),
       near.length ? h('div', { class: 'list' }, near.map((n) => stopRow(n.stop, n.meters)))
-        : h('p', { class: 'hint' }, t('Δεν υπάρχει στάση σε απόσταση 1,5 χλμ από αυτό το σημείο.'))));
+        : h('p', { class: 'hint' }, t('Δεν υπάρχει στάση σε απόσταση 1,5 χλμ από αυτό το σημείο.')))));
   c.map.setMarkers('pin', [{ ...p, kind: 'pin' }]);
-  return { destroy() { c.map.clearMarkers('pin'); } };
+  return { destroy() { head.destroy(); c.map.clearMarkers('pin'); } };
+}
+
+// A stop code that is not in the data (TEL-339): the shared card header with ✕ home, nothing else.
+function mountNotFound(container, c) {
+  const head = cardHead({ title: t('Η στάση δεν βρέθηκε'), closeLabel: t('Κλείσιμο'), onClose: () => c.navigate('#/') });
+  container.replaceChildren(h('div', { class: 'sheet-inset' }, head.el));
+  return { destroy() { head.destroy(); } };
 }
 
 // ---------------------------------------------------------------- trip (TEL-294)
@@ -1051,7 +1074,7 @@ async function route() {
     case 'stop': {
       const stop = data.stopByCode.get(String(arg));
       if (!stop) {
-        content.replaceChildren(h('div', { class: 'view-head' }, backBtn(), h('h1', {}, t('Η στάση δεν βρέθηκε'))));
+        view = mountNotFound(content, ctx);
         break;
       }
       document.title = `${stop.displayName} · ${title()}`;
@@ -1101,7 +1124,7 @@ async function route() {
       if (params.stop != null) {
         const stop = data.stopByCode.get(String(params.stop));
         if (!stop) {
-          content.replaceChildren(h('div', { class: 'view-head' }, backBtn(), h('h1', {}, t('Η στάση δεν βρέθηκε'))));
+          view = mountNotFound(content, ctx);
           break;
         }
         dest = { lat: stop.lat, lng: stop.lng, name: stop.displayName };

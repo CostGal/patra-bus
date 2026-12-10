@@ -24,6 +24,9 @@ touches Amarildo's area as well as Kostas's.
 Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as they are.
 1. **`main` is protected.** No push to `main`; everything lands by PR. Only Kostas merges. Claude merges only in
    Kostas's own session, when he says "merge" in chat for that PR and its checks have passed. In any other session, never.
+   One exception (Kostas, 2026-12-09, TEL-479): in Kostas's own Slack check, Claude may approve and merge a PR alone
+   only when it changes `.md` docs only (no code, no workflow, not this file), all checks are green and its review
+   found nothing. Anything else waits for Kostas's "merge".
 2. **One branch per card:** `<who>/TEL-<id>-<slug>`, inside this repo (no fork). `<who>` writes the code: `claude`,
    `kostas`, `amarildo` or `fanis` (e.g. `claude/TEL-210-stats-cache`). The id comes from the Notion card: no card, no branch. Big releases: branch `dev`, see `docs/CI-AND-DEPLOY.md` §14.
 3. **Every text the user sees exists in Greek and English.** Greek is the key in `t()`/`tn()`/`N_()` (`web/js/i18n.js`);
@@ -33,7 +36,8 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    One exception (Kostas, 2026-10-25, extended 2026-11-25, TEL-393): the anonymous daily counters of
    `worker/src/counters.js`: one number per day × metric × city, with no IP, device id, user id, stop or line code, or
    free text. The app sends only `{metric, city}` to `POST /api/count`: `open` at most once a day per device,
-   `active_week` at most once a week (Monday to Sunday, Athens time) and `active_month` at most once a calendar month
+   `active_week` at most once a week (Monday to Sunday, Athens time), `returned_week` once a week, on the first open of
+   a week, only when the device also sent `active_week` the week before, and `active_month` at most once a calendar month
    per device, `new_device` once, the first time the app ever opens on that device, and `install` once, the first time
    it opens as an installed app. The device remembers only that it already sent each one. Nothing is sent when the user
    switched it off in Settings or the browser sends Global Privacy Control. Previews and localhost are not counted. The
@@ -41,7 +45,9 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    `feedback`; `upstream` (live calls to citybus.gr), `upstream_fail` (calls that failed or timed out), `live_arr` and
    `sched_arr` (arrivals it returned as live or as scheduled). These carry nothing from the device, so the Settings
    switch does not apply to them. `push` is reserved and nothing records it. Only Kostas and Amarildo see the totals
-   (`/stats` on the worker, secret `STATS_TOKEN`; Kostas, 2026-11-30, TEL-416). A new metric or field needs this rule updated first.
+   (`/stats` on the worker, secret `STATS_TOKEN`; Kostas, 2026-11-30, TEL-416). The same totals go once a week (and on demand) to a private Slack channel with only the two of them; Claude
+   reads them there when one of them asks and never holds `STATS_TOKEN`, and the public Actions log shows no number
+   (Kostas, 2026-12-07, TEL-466). A new metric or field needs this rule updated first.
    Rate limit (TEL-402): the worker uses the request's IP only to limit requests: as the key of Cloudflare's Rate
    Limiting (`/api/report`, `/api/count`), and in a list in the memory of one running copy of the worker
    (`/api/report`, `/api/count`, `/api/admin/counts`), which keeps an IP while it has a request in the last 10 minutes
@@ -55,7 +61,9 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    5 decimals (~1 m): for the walk to a stop and for the walking legs of a trip; **Photon**
    (`geocode.js`) gets the typed text and a `lat`/`lon` bias rounded to 2 decimals (~1 km). A trip's start, when it is
    your location, is never put in the app URL or a share link. One more case (Kostas, 2026-11-22, TEL-365): on a cold
-   start at home with location already allowed, the app picks the nearest stop on the device and opens its card. Only
+   start at home with location already allowed (or allowed before: TEL-482, the app asks again on open, because iPhone
+   forgets the grant; a «no» clears the flag and it stops asking), the app picks the nearest stop on the device (or, TEL-481, the nearest
+   favourite within 2 km) and opens its card. Only
    that stop's code leaves the device, in the card's usual live and delay-stats requests to our worker, and it is in
    the app's URL (`#/stop/<code>`). A share or report from that card carries it only when the user sends it. It is not
    saved as a recent. A new location flow to anyone needs this rule updated first.
@@ -88,10 +96,15 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
   at deploy, so don't bump it by hand. The service worker caches nothing from `/api/` or other origins, except
   OpenFreeMap map assets.
 - **Anything the user touches** follows `docs/DESIGN.md`.
-- **Slack messages sent by Claude** (Kostas, 2026-12-06, TEL-452) all go to `#8-claude` (`C0CPV707S74`), never to
+- **Slack messages sent by Claude** (Kostas, 2026-12-06, TEL-452) all go to `#08-claude` (`C0CPV707S74`), never to
   another channel. One topic = one thread; its first message starts with the card, e.g. «TEL-435 · Custom domain».
   Every update is a reply in that same thread, not a new message. When the topic is closed, put ✅ on the thread's
   first message. Deploy (`#deploys`) and alert (`#alerts`) messages from GitHub Actions are not Claude's and stay where they are.
+  One exception (Kostas, 2026-12-06, TEL-24): the release-notes routine replies in `#02-deploys` (`C0CN0KAC4QZ`), in the
+  thread of the «✅ Ιστοσελίδα vX.Y.Z» line of that release, and nowhere else there (`docs/CI-AND-DEPLOY.md` §9).
+- **Slack channel names** (Kostas, 2026-12-07, TEL-473) start with a two-digit number, so Slack lists them in order:
+  `01-` … `09-`, then `10-`, `11-` … A new channel takes the next free number; a channel keeps its number when renamed.
+  Docs name a channel by its number and name (`#08-claude`) and, where Claude posts, by its ID too: an ID never changes.
 
 ## How to work
 - Plan first: a short plan in plain words, then wait for the OK before editing. One card = one branch = one PR; if the

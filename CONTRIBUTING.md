@@ -43,7 +43,7 @@ npm run dev:worker                               # http://localhost:8787/health
 ## 5. Deploy στο staging (worker)
 1. Κάνε push το branch σου.
 2. GitHub → **Actions** → **Worker deploy** → **Run workflow** → διάλεξε το branch σου, target **staging** → Run.
-3. Έλεγχος: https://patra-bus-staging.patra-bus.workers.dev/health και π.χ. `/api/patra/live/1011`.
+3. Έλεγχος: https://staging-api.projectcodehq.com/health και π.χ. `/api/patra/live/1011`.
 
 Το staging έχει δικό του KV, Durable Objects και secrets: δεν αγγίζει ποτέ τους χρήστες. Μοιράζεται όμως το ημερήσιο
 όριο του δωρεάν πλάνου του Cloudflare με το production (100.000 requests/ημέρα, 1.000 εγγραφές KV/ημέρα), οπότε όχι

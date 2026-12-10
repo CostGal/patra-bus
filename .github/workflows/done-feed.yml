@@ -1,11 +1,14 @@
 name: Done feed
 
-# TEL-454: every day at 21:00 Athens posts to Slack #9-done the Telematica cards that became Done since 21:00 the day
-# before, with who did them; on Sundays also the week's ranking (points from the size of each card's PR). Credit = the card's Owner.
+# TEL-454: every day at 21:00 Athens posts to Slack #9-done the Telematica cards that became Done and were not posted
+# yet, with who did them; after Sunday 21:00 also the week's ranking (points from the size of each card's PR). Credit = the card's Owner.
+# TEL-460: GitHub can start scheduled runs hours late, so the script keeps what it posted in the Actions cache and
+# sends whatever is still unsent, whenever it runs.
 # Read-only on Notion. Details: docs/CI-AND-DEPLOY.md, «Done feed». Scheduled runs only start from main.
 on:
   schedule:
-    # 21:03 Athens in winter (19:03 UTC) and in summer (18:03 UTC); the script skips the run that is not 21:xx Athens
+    # 21:03 Athens in winter (19:03 UTC) and in summer (18:03 UTC); the script skips the run that is too early or
+    # comes after a post in the last 12 hours, but not a run that starts late
     - cron: '3 18 * * *'
     - cron: '3 19 * * *'
   workflow_dispatch:
@@ -19,9 +22,17 @@ on:
         description: 'Dry run: print, do not post to Slack'
         type: boolean
         default: false
+      since:
+        description: 'Catch up from this Athens time, e.g. 2026-12-06T09:00 (empty: from the last post)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
+
+concurrency: # two runs at once would both post the same cards
+  group: done-feed
+  cancel-in-progress: false
 
 jobs:
   feed:
@@ -32,8 +43,20 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node scripts/done-feed.mjs --${{ inputs.mode || 'auto' }} ${{ inputs.dry && '--dry' || '' }} ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
+      # What was already posted lives in the Actions cache between runs (a new key each run, the newest is restored).
+      - uses: actions/cache/restore@v4
+        with:
+          path: .done-feed
+          key: done-feed-state-${{ github.run_id }}
+          restore-keys: done-feed-state-
+      - run: mkdir -p .done-feed && node scripts/done-feed.mjs --state=.done-feed/state.json --${{ inputs.mode || 'auto' }} ${{ inputs.dry && '--dry' || '' }} ${{ github.event_name == 'schedule' && '--scheduled' || '' }} ${SINCE:+"--since=$SINCE"}
         env:
           NOTION_TASKS_TOKEN: ${{ secrets.NOTION_TASKS_TOKEN }}
           SLACK_DONE_WEBHOOK: ${{ secrets.SLACK_DONE_WEBHOOK }}
           GITHUB_TOKEN: ${{ github.token }} # read-only: PR sizes for the points
+          SINCE: ${{ inputs.since }} # through env, not pasted into the shell line
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .done-feed
+          key: done-feed-state-${{ github.run_id }}

@@ -14,6 +14,10 @@ How the phone app in `web/` is built and what it keeps on the device. `web/` is 
   same file. `i18n-en.js` pulls the per-feature files in (`i18n-en.js:3-5`). The Greek text is the key: `t('Αναζήτηση')`.
   The rule that every visible string has Greek and English is CLAUDE.md rule 3.
 - A new file in `web/` must be added to the `SHELL` list in `sw.js:36`, or it is missing offline.
+- Content-Security-Policy (TEL-123): a `<meta>` at the top of `index.html` says what the page may load: our own files, the
+  API (`api.projectcodehq.com`, `localhost:8787` in dev), OpenFreeMap tiles, OSRM and Photon. A new outside address the app
+  calls goes into `connect-src` first. The two inline scripts are allowed by their hash; `tests/csp.test.mjs` prints the new
+  hash when one changes, and `tests/e2e/csp.spec.mjs` fails on anything the policy blocks.
 
 ## 2. Routing
 The router lives in `js/app.js` (`route()`, line 645) with helpers in `js/route.js`. A hash looks like `#/{view}/{arg}?{query}`
@@ -128,8 +132,10 @@ the usage keys (`KEEP_ON_RESET`, line 35), but no screen calls it today.
 - `?debug` puts `window.__app` (`map`, `sheet`, `ctx`, `data`) on the page (`app.js:818`).
 
 ## 7. Location
-The position stays on the device (CLAUDE.md rule 6). `location.js` does not use the network. On a cold start the nearest
-stop's code (never the coordinates) can reach our worker through the stop card it opens (`start-stop.js`, TEL-365). Two
+The position stays on the device (CLAUDE.md rule 6). `location.js` does not use the network. `autoStart` (TEL-482) starts
+location on open when it is granted, or when the flag `patra-bus:loc-granted` says it was allowed before (iPhone forgets
+the grant and reports `prompt`, so it may show its own prompt); a denial removes the flag. On a cold start the code of the nearest
+favourite within 2 km (TEL-481), else of the nearest stop (never the coordinates) can reach our worker through the stop card it opens (`start-stop.js`, TEL-365). Two
 requests with a position leave the phone:
 - **OSRM** (`walk.js:70`): start and end of a walk with 5 decimals (about 1 m), at most one request per second (`gapMs`, line 34),
   timeout 6 s, a minute of straight-line estimates after three failures or a 429. Without an answer `walkEstimate`

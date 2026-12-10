@@ -1,6 +1,7 @@
 // Anonymous daily usage counts (CLAUDE.md rule 4, worker/src/counters.js). The only thing sent is { metric, city }:
 // "new_device" once, the first time the app ever opens on the device; "open" at most once per device per Athens day;
 // "active_week" at most once per Athens week (Monday to Sunday) and "active_month" once per calendar month (TEL-397);
+// "returned_week" once a week, with "active_week", only when the device also sent "active_week" the week before (TEL-467);
 // "install" once, on the first launch as an installed app (iPhone included: there is no appinstalled event there). Nothing is sent when the user switched it off in Settings, when the
 // browser sends Global Privacy Control, in ?demo, or anywhere but the production site (previews, localhost).
 // The day, week and month already sent and the flags stay on the device (store.js), never on the server.
@@ -17,6 +18,14 @@ const DAY_FORMAT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Athens',
 export function weekOf(day) {
   const d = new Date(day + 'T12:00:00Z');
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+// Monday 'YYYY-MM-DD' -> the Monday of the week before. Arithmetic on UTC noon, like weekOf(), so a change of clock
+// (summer / winter time) or of year cannot move it.
+export function lastWeekOf(week) {
+  const d = new Date(week + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 7);
   return d.toISOString().slice(0, 10);
 }
 
@@ -64,9 +73,18 @@ export async function reportUsage({
       sent.push('open');
     }
     const week = weekOf(today);
-    if (settings.usageWeek !== week && (await post({ metric: 'active_week', city }))) {
+    // Read before active_week replaces it: usageWeek is only set after a successful POST, so it proves the device was
+    // counted that week.
+    const prevWeek = settings.usageWeek;
+    if (prevWeek !== week && (await post({ metric: 'active_week', city }))) {
       set('usageWeek', week);
       sent.push('active_week');
+      // returned_week: only together with this week's active_week. Never with new_device, so one open sends at most 5.
+      // Known limit (TEL-467): if this POST fails it is lost, not retried: next time usageWeek is already this week and
+      // nothing on the device says the week before was counted. The count can be a little low, never double.
+      if (prevWeek === lastWeekOf(week) && !sent.includes('new_device') && (await post({ metric: 'returned_week', city }))) {
+        sent.push('returned_week');
+      }
     }
     const month = today.slice(0, 7);
     if (settings.usageMonth !== month && (await post({ metric: 'active_month', city }))) {
