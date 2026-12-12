@@ -821,3 +821,56 @@ export function createMap(container, opts = {}) {
   map.on('error', (e) => { if (e?.error?.status || e?.error?.message) console.warn('[map]', e.error.message || e.error); });
   return api;
 }
+
+// ---- TEL-42: the map after the list ----
+// MapLibre is 785 KB of script. Loaded by a <script> in index.html it held up the first view on a slow phone, so the
+// list now comes first and the map right after it (Kostas, 2026-12-10). createMapLater() returns at once an object with
+// the same methods as createMap(): until the map exists, calls are kept in order and run on it when it does (or on the
+// no-map fallback, which ignores them). start() loads the script and builds the map; app.js calls it after the first view.
+const MAP_SCRIPT = new URL('../vendor/maplibre-gl/maplibre-gl.js', import.meta.url).href;
+let scriptP = null;
+export function loadMapScript(doc = globalThis.document) {
+  if (typeof maplibregl !== 'undefined') return Promise.resolve();
+  if (!scriptP) {
+    scriptP = new Promise((resolve, reject) => {
+      const s = doc.createElement('script');
+      s.src = MAP_SCRIPT;
+      s.onload = () => resolve();
+      s.onerror = () => { scriptP = null; reject(new Error('map script')); };
+      doc.head.append(s);
+    });
+  }
+  return scriptP;
+}
+
+const QUEUED = ['setStops', 'setCity', 'highlightStop', 'setUserFix', 'setVehicles', 'clearVehicles', 'setOverlay', 'clearOverlay',
+  'setMarkers', 'clearMarkers', 'flyTo', 'fitTo', 'recenter', 'setPadding', 'setTheme', 'setFollow', 'resetNorth'];
+
+// opts as createMap; opts.onFail(reason) runs once if there is no map after all (no script, no WebGL, init error).
+export function createMapLater(container, opts = {}, { load = loadMapScript, make = createMap } = {}) {
+  let real = null;
+  let started = null;
+  const queue = [];
+  let readyOk;
+  const ready = new Promise((r) => { readyOk = r; });
+  const api = {
+    available: true, // until we know otherwise: the views keep their map parts
+    reason: null,
+    ready,
+    start() {
+      if (started) return started;
+      started = load().then(() => make(container, opts), () => fallbackApi('script')).then((m) => {
+        real = m;
+        if (!m.available) { api.available = false; api.reason = m.reason; opts.onFail?.(m.reason); }
+        for (const [name, args] of queue.splice(0)) m[name]?.(...args);
+        return Promise.resolve(m.ready).catch(() => {});
+      }).then(() => readyOk());
+      return started;
+    },
+    selectedPin: (...a) => real?.selectedPin?.(...a),
+    getCenter: (...a) => (real ? real.getCenter(...a) : { ...city().center }),
+    stopPicture: (...a) => ready.then(() => real.stopPicture?.(...a)),
+  };
+  for (const name of QUEUED) api[name] = (...args) => (real ? real[name](...args) : void queue.push([name, args]));
+  return api;
+}
