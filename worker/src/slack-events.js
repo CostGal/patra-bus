@@ -39,6 +39,7 @@ export const PEOPLE = [
 const KOSTAS = PEOPLE[0];
 
 const hasSecrets = (env, person) => Boolean(env[person.urlVar] && env[person.tokenVar]);
+
 // One wake per minute at most (KV's shortest TTL): a burst of messages becomes one run, which reads every message
 // since its last check. Well under the routine's limit of 30 fires an hour.
 export const FIRE_COOLDOWN_S = 60;
