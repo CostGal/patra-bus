@@ -44,7 +44,7 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    worker counts by itself, from requests it already serves and only when it really calls citybus.gr (a cache miss):
    `feedback`; `upstream` (live calls to citybus.gr), `upstream_fail` (calls that failed or timed out), `live_arr` and
    `sched_arr` (arrivals it returned as live or as scheduled). These carry nothing from the device, so the Settings
-   switch does not apply to them. `push` is reserved and nothing records it. Only Kostas and Amarildo see the totals
+   switch does not apply to them. `push` adds 1 per reminder sent (see Push below). Only Kostas and Amarildo see the totals
    (`/stats` on the worker, secret `STATS_TOKEN`; Kostas, 2026-11-30, TEL-416). The same totals go once a week (and on demand) to a private Slack channel with only the two of them; Claude
    reads them there when one of them asks and never holds `STATS_TOKEN`, and the public Actions log shows no number
    (Kostas, 2026-12-07, TEL-466). A new metric or field needs this rule updated first.
@@ -53,6 +53,7 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    (`/api/report`, `/api/count`, `/api/admin/counts`), which keeps an IP while it has a request in the last 10 minutes
    and drops it at the next check after that, or when that copy stops. It does not store it anywhere else, count it or
    write it to logs, KV or Notion.
+   Push (Kostas, 2026-12-13, TEL-449): when the user sets an arrival reminder, the app sends our worker a Web Push subscription (endpoint and keys) with {city, stop, line, minutes}. This is the only device identifier the worker ever holds. It keeps it in the Durable Object `Reminder` only until the reminder is sent, the user cancels it, or 90 minutes pass, whichever comes first, and then deletes it. It is never stored anywhere else, never linked to the counters, and nothing of it is written to logs, KV or Notion. The payload is encrypted; the push service (Apple, Google, Mozilla) sees only that a message was sent. `/api/push/*` is rate-limited by IP like `/api/count`. The `push` counter adds 1 per reminder sent (day × city), nothing else.
 5. **Attributions stay visible:** OpenFreeMap / © OpenStreetMap, OSRM / FOSSGIS, Photon / komoot and citybus.gr in
    Settings (`settings-view.js`), and the map's own credit on the map (`AttributionControl` in `map.js`).
 6. **The user's location stays on the device.** It is not sent to our worker, not stored (localStorage holds only the
@@ -65,7 +66,7 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    favourite within 2 km) and opens its card. Only
    that stop's code leaves the device, in the card's usual live and delay-stats requests to our worker, and it is in
    the app's URL (`#/stop/<code>`). A share or report from that card carries it only when the user sends it. It is not
-   saved as a recent. A new location flow to anyone needs this rule updated first.
+   saved as a recent. Push (Kostas, 2026-12-13, TEL-449): with a reminder set, the worker holds the stop's code with the push subscription until it is sent, cancelled or 90 minutes pass. The user's location is never part of it. A new location flow to anyone needs this rule updated first.
 7. **No secrets in commits, PRs, issues or comments:** the citybus token, `NOTION_TOKEN`, `NOTION_DB_ID`,
    `VAPID_PRIVATE_KEY`, `STATS_TOKEN`, `SLACK_SIGNING_SECRET`, `ROUTINE_FIRE_TOKEN`. They live as Cloudflare secrets and, locally, in `worker/.dev.vars`
    (gitignored); not in `.dev.vars.example` either.
