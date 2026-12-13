@@ -1,10 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../worker/src/index.js';
-import { classify, handleEvent, slackSignature, verifySlack, fireRoutine, KOSTAS_SLACK_ID } from '../worker/src/slack-events.js';
+import {
+  classify, handleEvent, peopleToWake, slackSignature, verifySlack, fireRoutine, KOSTAS_SLACK_ID, AMARILDO_SLACK_ID, PEOPLE,
+} from '../worker/src/slack-events.js';
 
 const SECRET = 'test-signing-secret';
 const K = KOSTAS_SLACK_ID;
+const A = AMARILDO_SLACK_ID;
+const AMARILDO = PEOPLE.find((p) => p.name === 'amarildo');
+const AMARILDO_SECRETS = { ROUTINE_FIRE_URL_AMARILDO: 'https://fire.example/a', ROUTINE_FIRE_TOKEN_AMARILDO: 'ta' };
 
 function kv() {
   const m = new Map();
@@ -103,4 +108,83 @@ test('route: Slack retries do nothing', async () => {
 
 test('fireRoutine: returns the status', async () => {
   assert.equal(await fireRoutine(env(), async () => new Response('', { status: 429 })), 429);
+});
+
+// TEL-484: Amarildo's Slack check.
+
+const names = (people) => people.map((p) => p.name);
+
+test('amarildo: a tag wakes him, not Kostas', async () => {
+  const e = env(AMARILDO_SECRETS);
+  assert.deepEqual(names(await peopleToWake(e, msg({ text: `<@${A}> look` }))), ['amarildo']);
+  assert.ok(e.KV.m.has('slack/amarildo/thread/C1/100.1'));
+  assert.ok(!e.KV.m.has('slack/thread/C1/100.1'));
+});
+
+test('amarildo: a reply in a thread he was tagged in wakes him; an unknown thread does not', async () => {
+  const e = env(AMARILDO_SECRETS);
+  await peopleToWake(e, msg({ text: `<@${A}> look` }));
+  e.KV.m.delete('slack/amarildo/fire-cooldown');
+  assert.deepEqual(names(await peopleToWake(e, msg({ ts: '300.1', thread_ts: '999.0' }))), []);
+  assert.deepEqual(names(await peopleToWake(e, msg({ ts: '100.5', thread_ts: '100.1' }))), ['amarildo']);
+});
+
+test('amarildo: his own message never wakes him but marks the thread, so replies there do', async () => {
+  const e = env(AMARILDO_SECRETS);
+  assert.equal(classify(msg({ user: A, text: `<@${A}>` }), AMARILDO), 'own');
+  assert.deepEqual(names(await peopleToWake(e, msg({ user: A, ts: '400.1' }))), []);
+  assert.deepEqual([...e.KV.m.keys()], ['slack/amarildo/thread/C1/400.1']); // no cooldown, nothing else
+  assert.deepEqual(names(await peopleToWake(e, msg({ user: A, ts: '400.2', thread_ts: '400.1' }))), []); // his own reply
+  assert.deepEqual(names(await peopleToWake(e, msg({ ts: '400.3', thread_ts: '400.1' }))), ['amarildo']);
+});
+
+test('amarildo: a Kostas message in his thread wakes Amarildo, not Kostas', async () => {
+  const e = env(AMARILDO_SECRETS);
+  await peopleToWake(e, msg({ user: A, ts: '500.1' }));
+  assert.deepEqual(names(await peopleToWake(e, msg({ user: K, ts: '500.2', thread_ts: '500.1' }))), ['amarildo']);
+  assert.ok(!e.KV.m.has('slack/fire-cooldown'));
+  // Kostas tagging Amarildo wakes Amarildo too; Kostas's own thread is still never marked.
+  assert.equal(classify(msg({ user: K, text: `<@${A}>` }), AMARILDO), 'tag');
+  assert.equal(classify(msg({ user: K, text: `<@${K}>` })), null);
+});
+
+test('amarildo: a tag of both wakes both, with separate cooldowns', async () => {
+  const e = env(AMARILDO_SECRETS);
+  assert.deepEqual(names(await peopleToWake(e, msg({ text: `<@${K}> <@${A}>` }))), ['kostas', 'amarildo']);
+  // Kostas's cooldown ends; Amarildo's still holds.
+  e.KV.m.delete('slack/fire-cooldown');
+  assert.deepEqual(names(await peopleToWake(e, msg({ ts: '100.2', text: `<@${K}> <@${A}>` }))), ['kostas']);
+  // Amarildo's ends; Kostas's (just set) holds.
+  e.KV.m.delete('slack/amarildo/fire-cooldown');
+  assert.deepEqual(names(await peopleToWake(e, msg({ ts: '100.3', text: `<@${K}> <@${A}>` }))), ['amarildo']);
+  assert.equal(await handleEvent(e, msg({ ts: '100.4', text: `<@${A}>` }), AMARILDO), false); // his cooldown
+});
+
+test('amarildo: without his secrets he is never woken and Kostas works as before', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => { calls.push({ url, init }); return new Response('{}'); });
+  const e = env();
+  const ctx = ctxCollect();
+  const res = await worker.fetch(await slackReq({ type: 'event_callback', event: msg({ text: `<@${K}> <@${A}>` }) }), e, ctx);
+  assert.equal(res.status, 204);
+  await Promise.all(ctx.jobs);
+  assert.deepEqual(calls.map((c) => c.url), ['https://fire.example/x']);
+  assert.ok(![...e.KV.m.keys()].some((k) => k.startsWith('slack/amarildo/')));
+  // His secrets alone do not open the route: Kostas's are still needed.
+  const r2 = await worker.fetch(await slackReq({ type: 'url_verification', challenge: 'c' }), { KV: kv(), SLACK_SIGNING_SECRET: SECRET, ...AMARILDO_SECRETS }, ctx);
+  assert.equal(r2.status, 503);
+});
+
+test('route: a tag of Amarildo fires his routine with his token and no Slack text', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => { calls.push({ url, init }); return new Response('{}'); });
+  const ctx = ctxCollect();
+  const res = await worker.fetch(await slackReq({ type: 'event_callback', event: msg({ user: K, text: `<@${A}> secret words` }) }), env(AMARILDO_SECRETS), ctx);
+  assert.equal(res.status, 204);
+  await Promise.all(ctx.jobs);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://fire.example/a');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer ta');
+  assert.ok(!calls[0].init.body.includes('secret words'));
+  assert.equal(JSON.parse(calls[0].init.body).text, 'Woken by Slack (TEL-484): a new message for Amarildo. Run the Slack check now.');
 });
