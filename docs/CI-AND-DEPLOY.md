@@ -171,6 +171,7 @@ it works again, with how long it lasted. A problem that stays is not repeated.
 | `nobeacon` | `api.projectcodehq.com` sends a `NEL` or `Report-To` header (CLAUDE.md rule 4) | Cloudflare dashboard → projectcodehq.com → Network → Network Error Logging: Off |
 | `versions` | `APP_VERSION`/`APP_BUILD` in the live `js/i18n.js` differ from `app`/`build` in the worker's `/version` | a Release where only one of «Pages» and «Worker deploy» finished: run the other one again from the tag |
 | `citybus` | the worker's live answer for stop 1011 is not 200 (citybus.gr down, token, or the worker) | `/stats` (`upstream_fail`), `docs/UPSTREAM-API.md` |
+| `token` | a city on the worker's `/health` has no citybus token or one with under 1 hour left, so the worker's renewal timer (TEL-149) is broken. Skipped for a worker without the timer | Cloudflare → worker → Logs (`token/…: renew failed`), `docs/WORKER.md` §4 |
 | `google` | Google Safe Browsing lists the site or the worker (what makes Chrome and Safari show «Deceptive website») | Google Search Console → Security issues → request a review |
 | `certs` | an HTTPS certificate of any of the three hosts (site, custom domain, workers.dev) expires in under 14 days | all renew by themselves; this means a renewal broke |
 

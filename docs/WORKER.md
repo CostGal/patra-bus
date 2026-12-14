@@ -34,7 +34,7 @@ The router is `fetch()` in `worker/src/index.js` (lines 332-393). Path parsing f
 | `GET /api/{city}/stats/:route/:stop` | Delay summary, see section 9 | 10 min | Codes must be 1-8 digits, else 400. |
 | `GET /api/live/:code`, `/api/stops`, `/api/lines`, `/api/stats/:route/:stop` | Same as above, for Patras | same | Aliases. |
 | `GET /version` | `{api, minApp, app, build}` | none | Oldest app version this worker serves, and the release and commit it runs (section 12). |
-| `GET /health` | `{ok, tokenExp, cities: {id: {tokenExp}}, now}` | none | `tokenExp` is `null` when no token is stored. |
+| `GET /health` | `{ok, tokenExp, cities: {id: {tokenExp}}, tokenTimer, now}` | none | `tokenExp` is `null` when no token is stored. `tokenTimer: true` = this worker renews tokens on a timer (TEL-149). |
 | `POST /api/report` | `{ok: true}` | none | Problem report, section 7. |
 | `POST /api/count` | `204`, no body | none | Anonymous counter, section 8. |
 | `GET /stats` | Static HTML page, holds no data | none | Private stats page. |
@@ -66,7 +66,9 @@ Other behaviour:
 
 - The token is inside the HTML of the city page (`https://{city}.citybus.gr/el/stops`) as `const token = '…'`. The page URL comes from `web/js/cities.js`.
 - It is stored in KV as `token/{city}` with the expiry date (`exp`) read from the JWT. The KV entry expires with the token.
-- It is fetched only when needed: no token stored, or fewer than 5 minutes left. There is no timer.
+- A request fetches it when needed: no token stored, or fewer than 5 minutes left.
+- A timer (cron trigger, every 10 min, TEL-149) renews each city's token when it has under 6 hours left (`renewTokens()`), so normally no user waits for a scrape and `/health` shows a real expiry for both cities. Most runs only read KV; the city page is fetched about once per 48 hours per city. Staging runs the same timer.
+- A scraped token never replaces a stored one that expires later (TEL-148); each scrape logs both expiry dates (never the token).
 - On upstream `401` or `403`, the worker scrapes a fresh token and retries once, now with a `Referer` header.
 - One scrape at a time per city (per isolate): requests that arrive meanwhile wait for the same scrape (TEL-399).
 - A scraped token that has already expired is not stored or used; the request fails with `502`.
