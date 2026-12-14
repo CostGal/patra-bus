@@ -269,6 +269,8 @@ which cannot tag people.
 - When: Sunday 13:07 and 14:07 UTC (15:07 / 16:07 Athens in winter, 16:07 / 17:07 in summer), before the 17:00
   meeting. The first run that starts posts; the other is skipped. The Monday of the last week posted is kept in the
   Actions cache. The manual button («Run workflow») always posts fresh numbers.
+- GitHub can start a scheduled run many hours late (14/12/2026: Sunday's runs started Monday 06:21 Athens). A
+  scheduled run that starts on Monday reports the week that just ended (Monday to Sunday), not the new week.
 - Message, for Patras and Corfu: active devices this week (Monday to now) against last week, new devices and installs
   this week, active devices this month so far, and the last 8 weeks of active devices on one line. Weeks are added up
   from the 60 days of the answer; a week before them shows «–».

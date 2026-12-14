@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { summarizeCounts } from '../worker/src/admin.js';
-import { mondayOf, cityReport, message, alreadyPosted, firstDay, backText, WEEKS } from '../scripts/usage-report.mjs';
+import { mondayOf, cityReport, message, alreadyPosted, firstDay, backText, reportDay, WEEKS } from '../scripts/usage-report.mjs';
 
 // Sunday 13 Dec 2026, 16:00 Athens.
 const NOW = new Date('2026-12-13T14:00:00Z');
@@ -87,4 +87,16 @@ test('Ξαναμπήκαν: counted from the first day with data; M = 0 -> —; 
   assert.equal(backText({ n: 0, of: 0 }), '—');
   assert.equal(backText(null), '—');
   assert.equal(backText({ n: 6, of: 10 }), '6 από 10 (60%)');
+});
+
+test('a late scheduled run on Monday reports the week that just ended', () => {
+  assert.equal(reportDay('2026-12-14', true), '2026-12-13');
+  assert.equal(reportDay('2026-12-14', false), '2026-12-14'); // the manual button: this week so far
+  assert.equal(reportDay('2026-12-13', true), '2026-12-13');
+  const late = summarizeCounts(rows, new Date('2026-12-14T04:21:00Z')); // Monday 06:21 Athens
+  const text = message(late, reportDay(late.today, true));
+  assert.match(text, /από Δευτέρα 7\/12 ως Κυριακή 13\/12/);
+  assert.match(text, /αυτή την εβδομάδα: 15 \(\+50% από την προηγούμενη\)/);
+  assert.match(text, /Δεκέμβριο ως 13\/12: 14/);
+  assert.equal(cityReport(late, 'patra', '2026-12-13').weeks.at(-1).from, '2026-12-07');
 });
