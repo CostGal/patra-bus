@@ -366,6 +366,9 @@ My words:
 
 **Scheduled workflow** (cron): a GitHub Action that starts by itself on a timetable, like an alarm clock that rings every 30 minutes. It only runs from the `main` branch.
 Where it shows up in Telematica: `.github/workflows/health-check.yml` (`schedule:` with a `cron:` line, every 10 minutes).
+
+**Cron trigger** (Cloudflare): the same alarm clock, but for the worker: Cloudflare starts it by itself on a timetable, with no user request.
+Where it shows up in Telematica: `[triggers]` in `worker/wrangler.toml`, every 10 minutes, to renew the citybus token before it expires (TEL-149).
 My words:
 
 **Secret** (Cloudflare secret): a private value stored on the server and hidden from the code in git, like a safe's combination.

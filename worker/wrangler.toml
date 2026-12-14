@@ -11,6 +11,12 @@ routes = [{ pattern = "api.projectcodehq.com", custom_domain = true }]
 
 # Deployed only by the GitHub Action "Worker deploy" (docs/CI-AND-DEPLOY.md), never from a computer. KV "patra-bus-token" holds only the scraped tokens (one key per city: token/{city}).
 # `wrangler dev --local` keeps using local KV storage, not this namespace.
+# TEL-149: every 10 min the worker checks each city's stored citybus token and renews it when it has under 6 hours
+# left (renewTokens in src/index.js). Most runs only read KV; the city page is fetched about once per 48 h per city.
+# Staging inherits it and runs the same timer against its own KV.
+[triggers]
+crons = ["*/10 * * * *"]
+
 [[kv_namespaces]]
 binding = "KV"
 id = "f69d669e1cac4ac68b732266017c4453"

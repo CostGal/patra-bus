@@ -78,6 +78,11 @@ async function scrapeToken(env, city) {
   const left = exp - Math.floor(Date.now() / 1000);
   // A token that has already expired is never stored or used.
   if (left <= 0) throw new UpstreamError('token expired');
+  // TEL-148: the page may still hand out the same (or an older) token near its expiry. Never replace a stored token
+  // with one that expires sooner; log the exp of each scrape (a date, not the token) so the logs answer TEL-148.
+  const saved = await env.KV.get(`token/${city.id}`, 'json').catch(() => null);
+  console.log(`token/${city.id}: scraped exp ${exp}, stored exp ${saved?.exp ?? 'none'}`);
+  if (saved?.token && Number.isFinite(saved.exp) && saved.exp > exp) return token;
   try {
     await env.KV.put(`token/${city.id}`, JSON.stringify({ token, exp }), { expirationTtl: Math.max(60, left) });
   } catch (err) {
@@ -85,6 +90,30 @@ async function scrapeToken(env, city) {
     console.error(`token/${city.id}: KV put failed: ${err.message}`);
   }
   return token;
+}
+
+// TEL-149: the cron trigger (wrangler.toml [triggers]) renews each city's token before it expires, so no user waits
+// for a scrape and /health always shows a real expiry for both cities. Only the city page is fetched, never the API,
+// and only when the stored token has under TOKEN_RENEW_MS left (about once per 48 h per city). Returns, per city,
+// what it did: 'kept' | 'renewed' | 'failed'.
+const TOKEN_RENEW_MS = 6 * 60 * 60 * 1000;
+export async function renewTokens(env, now = Date.now()) {
+  const out = {};
+  for (const city of Object.values(CITIES)) {
+    try {
+      const saved = await env.KV.get(`token/${city.id}`, 'json');
+      if (saved?.token && saved.exp * 1000 >= now + TOKEN_RENEW_MS) {
+        out[city.id] = 'kept';
+        continue;
+      }
+      await refreshToken(env, city);
+      out[city.id] = 'renewed';
+    } catch (err) {
+      console.error(`token/${city.id}: renew failed: ${err?.message}`);
+      out[city.id] = 'failed';
+    }
+  }
+  return out;
 }
 
 async function call(city, path, headers) {
@@ -426,7 +455,8 @@ export default {
       if (pathname === '/health') {
         const cities = {};
         for (const id of Object.keys(CITIES)) cities[id] = { tokenExp: (await env.KV.get(`token/${id}`, 'json'))?.exp ?? null };
-        return json(cors, { ok: true, tokenExp: cities[DEFAULT_CITY]?.tokenExp ?? null, cities, now: Date.now() });
+        // tokenTimer (TEL-149): this worker renews tokens on a timer, so the health check may alert on a missing one.
+        return json(cors, { ok: true, tokenExp: cities[DEFAULT_CITY]?.tokenExp ?? null, cities, tokenTimer: true, now: Date.now() });
       }
       if (pathname === '/version') return json(cors, versionBody(env), 200, { 'Cache-Control': 'no-store' });
       const route = parseRoute(pathname);
@@ -462,5 +492,10 @@ export default {
       console.error(`${pathname}: internal ${err?.name || 'Error'}: ${err?.message}`);
       return json(cors, { error: 'internal', status: 500 }, 500, nc);
     }
+  },
+
+  // TEL-149: cron trigger (wrangler.toml [triggers]).
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(renewTokens(env));
   },
 };

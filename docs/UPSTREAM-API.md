@@ -28,7 +28,7 @@ Other endpoints exist (trips, sequence, `/api/v1/112/lines/{code}/points` withou
 - A `Referer` (the city page origin) is sent only as a fallback when the first call gets 401 or 403 (`worker/src/index.js` `upstream()`, `scripts/fetch-static.mjs` `get()`, `scripts/record-fixtures.mjs` `getLive()`).
 - Token source: the HTML of the city page contains `const token = '...'` once. The worker, `fetch-static` and `record-fixtures` scrape it with the same regex.
 - Shape: HS256 JWT, payload only `{exp}`, valid 48 hours.
-- The worker keeps it in KV `token/{city}` (`worker/src/index.js` `getToken()`). The scripts hold it in memory only. It is never written to a committed file.
+- The worker keeps it in KV `token/{city}` (`worker/src/index.js` `getToken()`) and renews it on a timer before it expires (`renewTokens()`, TEL-149; `docs/WORKER.md` §4). The scripts hold it in memory only. It is never written to a committed file.
 
 ## Response shapes
 
