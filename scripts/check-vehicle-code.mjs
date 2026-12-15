@@ -11,7 +11,7 @@ import { CITIES, apiBase } from '../web/js/cities.js';
 import { isLive } from '../web/js/arrivals.js';
 
 // Stops in route order. Patras route 6011 (line 601, ΕΡΜΟΥ - ΠΑΝΕΠΙΣΤΗΜΙΟΥ): 265 is the 2nd stop after the
-// terminus, so its departures should turn from scheduled to live. Corfu route 23 (line 07, ΣΑΡΟΚΟ - ΚΑΤΩΜΕΡΙ).
+// terminus, so its departures should turn from scheduled to live. Corfu route 19 (line 07, ΣΑΡΟΚΟ (ΠΟΛΗ) - ΥΨΟΣ).
 const WATCH = [
   { city: 'patra', line: '601', stops: ['265', '289', '316'] },
   { city: 'corfu', line: '07', stops: ['402', '405'] },
