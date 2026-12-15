@@ -68,7 +68,7 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    the app's URL (`#/stop/<code>`). A share or report from that card carries it only when the user sends it. It is not
    saved as a recent. Push (Kostas, 2026-12-13, TEL-449): with a reminder set, the worker holds the stop's code with the push subscription until it is sent, cancelled or 90 minutes pass. The user's location is never part of it. A new location flow to anyone needs this rule updated first.
 7. **No secrets in commits, PRs, issues or comments:** the citybus token, `NOTION_TOKEN`, `NOTION_DB_ID`,
-   `VAPID_PRIVATE_KEY`, `STATS_TOKEN`, `SLACK_SIGNING_SECRET`, `ROUTINE_FIRE_TOKEN`. They live as Cloudflare secrets and, locally, in `worker/.dev.vars`
+   `VAPID_PRIVATE_KEY`, `STATS_TOKEN`, `SLACK_SIGNING_SECRET`, `ROUTINE_FIRE_TOKEN`, `ROUTINE_FIRE_URL_AMARILDO`, `ROUTINE_FIRE_TOKEN_AMARILDO`. They live as Cloudflare secrets and, locally, in `worker/.dev.vars`
    (gitignored); not in `.dev.vars.example` either.
 8. **Every PR follows `.github/pull_request_template.md`** (task id, what changed, phone screenshots, how it was
    checked) and needs the required checks `test` (CI) and `merge-window`. What they do: `docs/CI-AND-DEPLOY.md`.

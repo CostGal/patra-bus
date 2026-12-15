@@ -34,13 +34,13 @@ The router is `fetch()` in `worker/src/index.js` (lines 332-393). Path parsing f
 | `GET /api/{city}/stats/:route/:stop` | Delay summary, see section 9 | 10 min | Codes must be 1-8 digits, else 400. |
 | `GET /api/live/:code`, `/api/stops`, `/api/lines`, `/api/stats/:route/:stop` | Same as above, for Patras | same | Aliases. |
 | `GET /version` | `{api, minApp, app, build}` | none | Oldest app version this worker serves, and the release and commit it runs (section 12). |
-| `GET /health` | `{ok, tokenExp, cities: {id: {tokenExp}}, now}` | none | `tokenExp` is `null` when no token is stored. |
+| `GET /health` | `{ok, tokenExp, cities: {id: {tokenExp}}, tokenTimer, now}` | none | `tokenExp` is `null` when no token is stored. `tokenTimer: true` = this worker renews tokens on a timer (TEL-149). |
 | `POST /api/report` | `{ok: true}` | none | Problem report, section 7. |
 | `POST /api/count` | `204`, no body | none | Anonymous counter, section 8. |
 | `GET /stats` | Static HTML page, holds no data | none | Private stats page. |
 | `GET /api/admin/counts` | Counter totals as JSON | none | Needs `Authorization: Bearer <STATS_TOKEN>`. |
 | `/api/push/*` (any method) | `404` | none | Push was removed (TEL-256), section 10. |
-| `POST /api/slack/events` | `204` (or Slack's challenge) | none | From Slack only: wakes Kostas's Slack check, section 13. |
+| `POST /api/slack/events` | `204` (or Slack's challenge) | none | From Slack only: wakes Kostas's and Amarildo's Slack checks, section 13. |
 
 Other behaviour:
 
@@ -66,7 +66,9 @@ Other behaviour:
 
 - The token is inside the HTML of the city page (`https://{city}.citybus.gr/el/stops`) as `const token = '…'`. The page URL comes from `web/js/cities.js`.
 - It is stored in KV as `token/{city}` with the expiry date (`exp`) read from the JWT. The KV entry expires with the token.
-- It is fetched only when needed: no token stored, or fewer than 5 minutes left. There is no timer.
+- A request fetches it when needed: no token stored, or fewer than 5 minutes left.
+- A timer (cron trigger, every 10 min, TEL-149) renews each city's token when it has under 6 hours left (`renewTokens()`), so normally no user waits for a scrape and `/health` shows a real expiry for both cities. Most runs only read KV; the city page is fetched about once per 48 hours per city. Staging runs the same timer.
+- A scraped token never replaces a stored one that expires later (TEL-148); each scrape logs both expiry dates (never the token).
 - On upstream `401` or `403`, the worker scrapes a fresh token and retries once, now with a `Referer` header.
 - One scrape at a time per city (per isolate): requests that arrive meanwhile wait for the same scrape (TEL-399).
 - A scraped token that has already expired is not stored or used; the request fails with `502`.
@@ -84,6 +86,8 @@ KV namespace `patra-bus-token`, binding `KV`:
 | `memo/{cache key}` | fallback copy of a cached answer | 60 s |
 | `slack/thread/{channel}/{ts}` | `1`: a Slack thread where Kostas was tagged (section 13) | 7 days |
 | `slack/fire-cooldown` | `1`: the Slack check was woken in the last minute | 60 s |
+| `slack/amarildo/thread/{channel}/{ts}` | `1`: a Slack thread where Amarildo was tagged or wrote (section 13, TEL-484) | 7 days |
+| `slack/amarildo/fire-cooldown` | `1`: Amarildo's Slack check was woken in the last minute | 60 s |
 
 Durable Objects (all SQLite-backed, class names in `worker/src/index.js`):
 
@@ -174,6 +178,7 @@ Names only. Values never go in the repo (CLAUDE.md rule 7).
 | `NOTION_TOKEN`, `NOTION_DB_ID` | problem reports | Cloudflare secret; `.dev.vars` locally (use a test database) |
 | `STATS_TOKEN` | the `/stats` page | Cloudflare secret; `.dev.vars` locally |
 | `SLACK_SIGNING_SECRET`, `ROUTINE_FIRE_URL`, `ROUTINE_FIRE_TOKEN` | waking the Slack check (section 13) | Cloudflare secret, production only |
+| `ROUTINE_FIRE_URL_AMARILDO`, `ROUTINE_FIRE_TOKEN_AMARILDO` | waking Amarildo's Slack check (section 13, TEL-484); without them only he is not woken | Cloudflare secret, production only |
 
 - A production secret is set by Kostas with `npx wrangler secret put <NAME> --config worker/wrangler.toml` (staging: add `--env staging`). This changes a secret only; it deploys nothing.
 - Copy `worker/.dev.vars.example` to `worker/.dev.vars` (ignored by git). Every line is optional; without it only that feature answers `503`.
@@ -192,10 +197,12 @@ Installed apps update late (the service worker swaps files on the next visit), s
 - The contract test `tests/worker-contract.test.mjs` (part of `npm test`) lists every field the app reads from `/version`, `/health`, live (with and without service), stats and errors. A new field passes; a removed, renamed or retyped one fails. A new field the app starts reading goes into the test's `CONTRACT` in the same PR.
 - The app reads `/version` once after boot (`web/js/app-update.js`, TEL-286) and shows «update the app» when it is older than `minApp`.
 
-## 13. Slack check wake-up (`POST /api/slack/events`, TEL-480)
+## 13. Slack check wake-up (`POST /api/slack/events`, TEL-480, TEL-484)
 
 Kostas's Slack check is a Claude Code routine (scheduled task) that reads Slack messages for him and answers or
-brings them to him (TEL-479). This route starts it as soon as a message arrives, instead of waiting for the clock.
+brings them to him (TEL-479). Amarildo has his own (TEL-484). This route starts them as soon as a message arrives,
+instead of waiting for the clock. Each person is one entry of `PEOPLE` in the code: Slack id, two secrets, KV keys,
+the text of the wake call.
 
 - Slack («Telematica Bot», Event Subscriptions, bot events `message.channels` and `message.groups`) POSTs every
   message of the channels the bot is in. The route checks Slack's signature (`SLACK_SIGNING_SECRET`, 5-minute window),
@@ -204,4 +211,10 @@ brings them to him (TEL-479). This route starts it as soon as a message arrives,
   it) that tag him, or that reply in a thread where he was tagged (KV `slack/thread/…`, 7 days).
 - Then it calls the routine's API (`ROUTINE_FIRE_URL`, `Bearer ROUTINE_FIRE_TOKEN`) at most once a minute. The call
   carries no Slack text: the routine reads Slack itself. The worker stores no message text, user or IP.
-- Without the three secrets it answers `503` and does nothing. Code: `worker/src/slack-events.js`.
+- Amarildo (`U0ADZ9QM7PF`, TEL-484): the same, for messages not sent by him (Claude posts as him), with his own KV
+  keys (`slack/amarildo/thread/…`, `slack/amarildo/fire-cooldown`), his own 60 s cooldown and his own secrets
+  (`ROUTINE_FIRE_URL_AMARILDO`, `ROUTINE_FIRE_TOKEN_AMARILDO`). One difference: his own message marks its thread
+  (7 days) and wakes nothing, so later replies there by others wake him. Messages by Kostas (and Kostas's Claude) wake
+  Amarildo like anyone else's; the sender is skipped only for that same person. One message that tags both wakes both.
+- Without `SLACK_SIGNING_SECRET` or Kostas's two secrets it answers `503` and does nothing. Without Amarildo's two
+  secrets Amarildo is simply not woken and Kostas works as before. Code: `worker/src/slack-events.js`.

@@ -53,3 +53,17 @@ test('TEL-435: beaconHeaders finds NEL / Report-To (rule 4), case-insensitive', 
   assert.deepEqual(beaconHeaders(new Headers({ NEL: '{"report_to":"cf-nel"}', 'Report-To': '{}' })), ['nel', 'report-to']);
   assert.deepEqual(beaconHeaders(new Headers({ nel: '{}' })), ['nel']);
 });
+
+// TEL-149: the citybus token per city, from the worker's /health.
+test('tokenProblems: every city needs a token with at least an hour left', async () => {
+  const { tokenProblems, TOKEN_MIN_LEFT_S } = await import('../scripts/health-check.mjs');
+  const now = 1_000_000;
+  const ok = { cities: { patra: { tokenExp: now + 40 * 3600 }, corfu: { tokenExp: now + TOKEN_MIN_LEFT_S } } };
+  assert.deepEqual(tokenProblems(ok, now), []);
+  const bad = tokenProblems({ cities: { patra: { tokenExp: now + 600 }, corfu: { tokenExp: null } } }, now);
+  assert.equal(bad.length, 2);
+  assert.match(bad[0], /^patra: .* 10 λεπτά$/);
+  assert.match(bad[1], /^corfu: δεν υπάρχει κλειδί$/);
+  assert.equal(tokenProblems(null, now).length, 1, 'no body is a problem');
+  assert.equal(tokenProblems({ cities: {} }, now).length, 1, 'no cities is a problem');
+});
