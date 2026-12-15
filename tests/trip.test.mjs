@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  LIMITS, candidateTrips, shortlist, chooseDeparture, rideFor, departuresAt, retime, leaveState, rankItineraries,
+  LIMITS, candidateTrips, shortlist, chooseDeparture, rideFor, departuresAt, retime, leaveState, rankItineraries, reasonsOf,
   planTrips, walkItinerary, transferCandidates, shortlistTransfers, buildTransfer, hideWeakTransfers,
 } from '../web/js/trip.js';
 import { haversine } from '../web/js/geo.js';
@@ -313,7 +313,7 @@ test('planTrips: onUpdate fires first with estimates, the final result has pendi
   assert.equal(out.itineraries[0].legs[0].source, 'osrm');
 });
 
-test('rankItineraries: earlier arrival, then less walking, then live before scheduled; no bus last', () => {
+test('rankItineraries: live first, then earlier arrival, then less walking; no bus last', () => {
   const mk = (arriveMin, o = {}) => ({
     id: o.id, kind: 'direct', arriveAt: arriveMin == null ? null : NOW + arriveMin * 60000 + (o.sec || 0) * 1000,
     legs: [{ kind: 'walk', seconds: (o.walk ?? 5) * 60 }, { kind: 'bus', rideSec: o.ride ?? 0, departSource: o.src ?? 'live' }, { kind: 'walk', seconds: 0 }],
@@ -323,6 +323,22 @@ test('rankItineraries: earlier arrival, then less walking, then live before sche
   assert.deepEqual(order([mk(20, { id: 'walky', walk: 12 }), mk(20, { id: 'short', walk: 4 })]), ['short', 'walky']);
   assert.deepEqual(order([mk(20, { id: 'sched', src: 'scheduled' }), mk(20, { id: 'live' })]), ['live', 'sched']);
   assert.deepEqual(order([mk(null, { id: 'none-b', ride: 900 }), mk(null, { id: 'none-a', ride: 600 }), mk(99, { id: 'ok' })]), ['ok', 'none-a', 'none-b']);
+  // TEL-451 topic 1: a live bus beats a scheduled one that arrives sooner
+  assert.deepEqual(order([mk(15, { id: 'sched', src: 'scheduled' }), mk(22, { id: 'live' })]), ['live', 'sched']);
+  // more than 1 km of walking drops below, even when sooner (walk legs without meters: 1.3 m/s)
+  assert.deepEqual(order([mk(15, { id: 'far', walk: 14 }), mk(25, { id: 'near', walk: 5 })]), ['near', 'far']);
+});
+
+test('reasonsOf: why the first result is recommended', () => {
+  const mk = (arriveMin, o = {}) => ({
+    id: o.id, kind: 'direct', arriveAt: NOW + arriveMin * 60000,
+    legs: [{ kind: 'walk', seconds: (o.walk ?? 5) * 60 }, { kind: 'bus', rideSec: 0, departSource: o.src ?? 'live' }, { kind: 'walk', seconds: 0 }],
+  });
+  const why = (xs) => reasonsOf(rankItineraries(xs));
+  assert.deepEqual(why([mk(20, { id: 'a' })]), [], 'nothing to compare with');
+  assert.deepEqual(why([mk(20, { id: 'a', walk: 3 }), mk(25, { id: 'b', src: 'scheduled', walk: 6 })]), ['live', 'fastest', 'least-walk']);
+  assert.deepEqual(why([mk(25, { id: 'a' }), mk(18, { id: 'b', src: 'scheduled' })]), ['live']);
+  assert.deepEqual(why([mk(20, { id: 'a', walk: 5 }), mk(20, { id: 'b', walk: 5, sec: 30 })]), ['fastest']);
 });
 
 test('walkItinerary shape', () => {
