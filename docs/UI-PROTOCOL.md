@@ -1,4 +1,4 @@
-# UI protocol (v0.2, TEL-245)
+# UI protocol (v0.5, TEL-245)
 
 Every change a user can see follows this file. It turns the locked stop card style (`docs/DESIGN.md` §10, TEL-227) into
 numbered rules, so the same look and motion hold on every card, header and sheet. `docs/DESIGN.md` keeps the reasons
@@ -27,7 +27,7 @@ and the exact values (§4 "Stop header", §4 "Glass target"); this file says wha
 | U5 | Low is one row, centred in the card, as tall as the buttons. Buttons and actions appear from mid. | auto |
 | U6 | Chips fill their row from mid, with the same inset (U2). At low they are the small badges under the name. | eye |
 | U7 | Glass is clear: a light tint and a light blur (DESIGN §4 "Glass target"). The sheet takes a medium tint and blur so its text stays readable over the map (TEL-375). Light mode gets a little more shadow on buttons. | eye |
-| U25 | A row where you pick one of a few (the stop's line chips, the trip's options, a segmented control in Settings, the theme row in the menu, a line's directions) is one glass capsule with the lens of U24. The chips have no pill of their own: the lens is the only pill. Capsule 62 px tall, the pill 54, 4 px around it. With reduced transparency or more contrast: separate solid pills, no lens. | eye |
+| U25 | A row where you pick one of a few (the stop's line chips, a segmented control in Settings, the theme row in the menu, a line's directions) is one glass capsule with the lens of U24. The chips have no pill of their own: the lens is the only pill. Capsule 62 px tall, the pill 54, 4 px around it. With reduced transparency or more contrast: separate solid pills, no lens. The trip's options are not such a row: they are cards, one per option, as in Apple Maps (U1); the first is «Προτεινόμενο» (TEL-176). | eye |
 
 ### Motion
 
@@ -89,3 +89,4 @@ Kostas may try something that breaks the protocol:
   only); low and mid keep the floor and "…".
 - **v0.3** (2026-11-15, TEL-315, Kostas): U24, the chip lens that follows the finger (like the iOS 26 tab bar).
 - **v0.4** (2026-11-15, TEL-334, Kostas): U25, every pick-one row is one glass capsule with the lens (from TEL-315).
+- **v0.5** (2026-12-15, TEL-176, Kostas): U25 no longer covers the trip's options: they are cards (TEL-451 mockup A).

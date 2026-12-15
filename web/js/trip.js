@@ -531,13 +531,13 @@ export function rankItineraries(its) {
 }
 
 // Why the first of ranked itineraries is the recommended one, as keys for the screen: 'live' (live, and another
-// is not), 'fastest' (arrives first, by the minute), 'least-walk' (walks at least a minute less than every other).
+// is not; never for a walk), 'fastest' (arrives first, by the minute), 'least-walk' (walks at least a minute less than every other).
 // Empty when there is nothing to compare with.
 export function reasonsOf(ranked) {
   const [top, ...rest] = ranked || [];
   if (!top || !rest.length || top.arriveAt == null) return [];
   const out = [];
-  if (isLiveIt(top) && rest.some((x) => !isLiveIt(x))) out.push('live');
+  if (top.kind !== 'walk' && isLiveIt(top) && rest.some((x) => !isLiveIt(x))) out.push('live');
   const min = (it) => Math.floor(it.arriveAt / 60000);
   if (rest.every((x) => x.arriveAt == null || min(top) <= min(x))) out.push('fastest');
   if (rest.every((x) => Math.round(walkSecOf(x) / 60) - Math.round(walkSecOf(top) / 60) >= 1)) out.push('least-walk');
