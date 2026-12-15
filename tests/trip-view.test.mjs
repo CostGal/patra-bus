@@ -272,3 +272,11 @@ test('no trip: the message says why (TEL-317), one per reason of planTrips', asy
   const reasons = src.match(/reason \(only when itineraries is empty\): (.+)/)[1].match(/'([a-z-]+)'/g).map((s) => s.slice(1, -1));
   for (const r of reasons) if (!['no-data', 'no-route'].includes(r)) assert.notEqual(noTripText(r)[0], noTripText('no-route')[0], r);
 });
+
+test('optionsModel: the first of two or more is «Προτεινόμενο», with its reasons (TEL-176)', () => {
+  const [a, b] = optionsModel([direct(), direct({}, { departSource: 'scheduled', arriveAt: NOW + 40 * 60000 })], NOW);
+  assert.equal(a.rec, true);
+  assert.ok(a.reasons.includes('Live') && a.reasons.includes('φτάνει πρώτο'), a.reasons.join());
+  assert.equal(b.rec, false);
+  assert.equal(optionsModel([direct()], NOW)[0].rec, false, 'nothing to compare with');
+});
