@@ -66,6 +66,10 @@ Other endpoints exist (trips, sequence, `/api/v1/112/lines/{code}/points` withou
 - So `etaSec = departureMins * 60 + departureSeconds`, and the scheduled clock time is `fetchedAt + etaSec`. This stays stable between fetches (for example 22:45:33).
 - A scheduled row that duplicates a live bus of the same line (within a small time window) is dropped, so the bus does not show twice (`dropScheduledDuplicates()`).
 
+## `vehicleCode` (checked 2026-12-15, TEL-485)
+
+Checked with `scripts/check-vehicle-code.mjs` on Tuesday 2026-12-15, 13:18–14:39: a 30-minute and a 20-minute run, Patras line 601 (stops 265 → 289 → 316, 265 is the 2nd stop of route 6011) and, in the first run only, Corfu line 07 (stops 402 → 405). Every code kept the same value at every stop it was seen at (8 codes on Patras line 601, 7 of them seen at all 3 stops; 2 on Corfu line 07, at both stops). The minutes counted down to 0 at one stop after another, and it dropped out of each stop's answer once it reached 0 there. A scheduled trip that turned live at 265, 289 and 316 kept its code (route 6011, 14:45). Two forms were seen. The trip form `YYYYMMDD_route_mask_HH_MM` has the HH_MM of the departure from the terminus. The mask is 7 digits with one 1, which so far matches the day of the week, Monday first (`1000000` on a Monday, `0000100` on a Friday, `0100000` on a Tuesday). Scheduled rows always had this form, and live rows had it when the bus matched a timetable trip. The number form, such as `1620331632811368635`, was seen only on live buses that had no scheduled row before. Limits: one weekday, one Patras line, no live bus in Corfu (only scheduled rows, route 19), and no bus seen switching between the two forms. The app does not use `vehicleCode` yet. Treat it as a string, never as a number.
+
 ## Edge cases
 
 - 404 on `/stops/live/{code}` means no departures at that time (confirmed 2026-10-10: 404 at night, data in the morning). The worker turns it into `200 {vehicles: [], noService: true}` and caches it for 15 s (`liveBody()` in `worker/src/index.js`, `noServiceResult()` in `web/js/arrivals.js`).
@@ -86,6 +90,5 @@ Patras stop `1011` `ΠΑΝΕΠΙΣΤΗΜΙΟΥ & ΑΡΕΘΑ` (lines 201, 606, 60
 
 Seen on 2026-10-10 and not verified. Do not build on them.
 
-- `vehicleCode` looks like `YYYYMMDD_route_..._HH_MM`. The HH_MM matched departure times from the terminus, so it may be a source of the timetable. It is not used.
 - The live answer for a terminus stop lists only 1 or 2 departures, about 25 minutes ahead.
 - Route 2015 (confidence 0.25 in `routes.json`) probably has its stop order reversed: the departures of its "first" stop 372 belong to route 2021.
