@@ -81,11 +81,21 @@ test('start: N-2 empty, failed or no service is no proof it passed -> from the b
 });
 
 test('start: got on at N-1 (gone from N-1\'s full list, close to the destination) -> 409 too_close', () => {
-  assert.deepEqual(startGetoff(POS, CODE, { a: ans([other(30)]), b: ans([other(200)]), d: ans([bus(60)]) }, T0), { error: 'too_close' });
-  // Not when N-1's answer proves nothing.
+  assert.deepEqual(startGetoff(POS, CODE, { a: ans([other(30)]), b: ans([other(200)]), d: ans([bus(150)]) }, T0), { error: 'too_close' });
+  // 2.5 minutes from the destination proves nothing when N-1's answer proves nothing.
   for (const b of [EMPTY, null, NO_SERVICE]) {
-    assert.ok(!startGetoff(POS, CODE, { a: ans([other(30)]), b, d: ans([bus(60)]) }, T0).error, JSON.stringify(b));
+    assert.ok(!startGetoff(POS, CODE, { a: ans([other(30)]), b, d: ans([bus(150)]) }, T0).error, JSON.stringify(b));
   }
+});
+
+test('start, bus alone: lists empty after it passed; within a minute of the next stop is the proof', () => {
+  // Got on at N-2: N-2's list is empty, the bus is 40 s from N-1.
+  assert.deepEqual(startGetoff(POS, CODE, { a: EMPTY, b: ans([bus(40)]) }, T0), { sent: 1, seen: NEAR_1 | LIVE_1 });
+  // 90 s from N-1 with N-2 empty: not enough, from the beginning.
+  assert.equal(startGetoff(POS, CODE, { a: EMPTY, b: ans([bus(90)]) }, T0).sent, 0);
+  // Got on at N-1: both lists empty (or failed), 30 s from the destination -> too close.
+  assert.deepEqual(startGetoff(POS, CODE, { a: EMPTY, b: EMPTY, d: ans([bus(30)]) }, T0), { error: 'too_close' });
+  assert.deepEqual(startGetoff(POS, CODE, { a: null, b: null, d: ans([bus(30)]) }, T0), { error: 'too_close' });
 });
 
 test('start: the destination is the route\'s 2nd stop -> only «next stop» from the start', () => {
@@ -129,6 +139,37 @@ test('left: never seen there, or seen only far away (a short list may drop it), 
   assert.equal(d.seen & NEAR_2, 0);
   d = decideGetoff(row({ seen: d.seen }), POS, { a: ans([other(60)]), b: ans([bus(650)]) }, T0, STEPS);
   assert.equal(d.send, undefined);
+});
+
+test('left, bus alone: an empty list after the close sighting, then within a minute of the next stop', () => {
+  const seenA = NEAR_2 | LIVE_2;
+  // N-2 empty, 90 s from N-1: not yet.
+  assert.equal(decideGetoff(row({ seen: seenA }), POS, { a: EMPTY, b: ans([bus(90)]) }, T0, STEPS).send, undefined);
+  // N-2 empty (or failed), 50 s from N-1: left N-2.
+  for (const a of [EMPTY, null, NO_SERVICE]) {
+    const d = decideGetoff(row({ seen: seenA }), POS, { a, b: ans([bus(50)]) }, T0, STEPS);
+    assert.equal(d.send?.left, 2, JSON.stringify(a));
+  }
+  // N-1 empty, 50 s from the destination: left N-1.
+  const d = decideGetoff(row({ sent: 1, seen: NEAR_1 | LIVE_1 }), POS, { a: null, b: EMPTY, d: ans([bus(50)]) }, T0, STEPS);
+  assert.equal(d.send?.left, 1);
+  assert.equal(d.done, true);
+  // 90 s from the destination: not yet.
+  assert.equal(decideGetoff(row({ sent: 1, seen: NEAR_1 }), POS, { a: null, b: EMPTY, d: ans([bus(90)]) }, T0, STEPS).send, undefined);
+});
+
+test('left: still in that stop\'s own list is never «left», even within a minute of the next stop', () => {
+  // Two stops a few seconds apart: 5 s from N-2 and 40 s from N-1 at once.
+  assert.equal(decideGetoff(row({ seen: NEAR_2 }), POS, { a: ans([bus(5)]), b: ans([bus(40)]) }, T0, STEPS).send, undefined);
+  assert.equal(decideGetoff(row({ sent: 1, seen: NEAR_1 }), POS, { a: null, b: ans([bus(5)]), d: ans([bus(40)]) }, T0, STEPS).send, undefined);
+});
+
+test('needsDestination: only once the bus may be past N-1', async () => {
+  const { needsDestination } = await import('../worker/src/getoff.js');
+  assert.equal(needsDestination(row(), ans([bus(900)])), false, 'in N-1\'s list');
+  assert.equal(needsDestination(row(), EMPTY), false, 'far away, never close to N-1, «2 stops» still to come');
+  assert.equal(needsDestination(row({ seen: NEAR_1 }), EMPTY), true);
+  assert.equal(needsDestination(row({ sent: 1 }), null), true);
 });
 
 test('left N-1: «next stop is yours», then the alert is done; a scheduled bus says live: false', () => {
@@ -226,6 +267,35 @@ test('object: a whole trip -> exactly two notifications (N-2, N-1), push +2, the
     assert.deepEqual(w.counts.map((c) => c.metric), ['push', 'push']);
     assert.deepEqual(w.counts.map((c) => c.city), ['patra', 'patra']);
     assert.equal(w.rows().length, 0);
+  } finally { w.restore(); }
+});
+
+test('object: a bus alone on the line (empty lists once passed) -> still exactly two notifications', async () => {
+  // Nothing else runs: each stop's list holds only this bus until it passes, then it is empty.
+  const timeline = [
+    { 574: [bus(200)], 575: [bus(280)], 576: [bus(350)] },
+    { 574: [bus(30)], 575: [bus(110)], 576: [bus(180)] },
+    { 574: [], 575: [bus(70)], 576: [bus(140)] }, // N-2 empty: 70 s from N-1 is not yet proof
+    { 574: [], 575: [bus(40)], 576: [bus(110)] }, // 40 s from N-1: left N-2
+    { 574: [], 575: [bus(5)], 576: [bus(75)] },
+    { 574: [], 575: [], 576: [bus(45)] }, // N-1 empty, 45 s from the destination: left N-1
+    { 574: [], 575: [], 576: [] },
+  ];
+  let step = 0;
+  const w = await world((stop) => ans(timeline[step][stop] ?? [], T0 + step * MIN_GAP_MS));
+  try {
+    await w.obj.add(getoff(), T0);
+    const sentAt = [];
+    for (step = 0; step < timeline.length; step++) {
+      w.obj.memo?.clear(); w.obj.sql.exec('UPDATE alerts SET next = 0');
+      const before = w.pushes.length;
+      await w.obj.run(T0 + step * MIN_GAP_MS);
+      if (w.pushes.length > before) sentAt.push(step);
+    }
+    assert.deepEqual((await w.payloads()).map((p) => [p.left, p.live]), [[2, true], [1, true]]);
+    assert.deepEqual(sentAt, [3, 5]);
+    assert.equal(w.rows().length, 0);
+    assert.deepEqual(w.counts.map((c) => c.metric), ['push', 'push']);
   } finally { w.restore(); }
 });
 

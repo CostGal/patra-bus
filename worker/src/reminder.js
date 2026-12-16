@@ -14,7 +14,7 @@ import { isCity } from '../../web/js/cities.js';
 import { recordCount } from './counters.js';
 import { sendPush, validSubscription, vapidKeys } from './webpush.js';
 import { STOP_RE, ROUTE_RE } from './constants.js';
-import { stopsBefore, startGetoff, decideGetoff } from './getoff.js';
+import { stopsBefore, startGetoff, decideGetoff, needsDestination } from './getoff.js';
 
 export const LIFETIME_MS = 90 * 60 * 1000;
 export const MIN_GAP_MS = 15 * 1000; // between two runs of one city's object: the citybus.gr floor per stop
@@ -271,7 +271,8 @@ export class ReminderBase {
     }
     const a = row.sent === 0 && pos.before2 ? await this.ask(row.city, pos.before2, ctx, now) : null;
     const b = await this.ask(row.city, pos.before1, ctx, now);
-    const d = decideGetoff(row, pos, { a, b }, now, STEPS);
+    const dest = needsDestination(row, b) ? await this.ask(row.city, row.stop, ctx, now) : null;
+    const d = decideGetoff(row, pos, { a, b, d: dest }, now, STEPS);
     if (d.send) {
       if (!stillThere(row)) return;
       const r = await send(row, d.send);
