@@ -25,6 +25,8 @@ id = "f69d669e1cac4ac68b732266017c4453"
 # TEL-435: namespace of this worker's keys in caches.default (shared by every worker on the zone). Unset = "prod".
 CACHE_NS = "prod"
 ALLOWED_ORIGIN = "https://costgal.github.io,http://localhost:8080,https://patra-bus-dev.patra-bus.workers.dev,https://*-patra-bus-dev.patra-bus.workers.dev"
+# TEL-488: the `sub` of every VAPID token: the app's address, never an email (docs/WORKER.md §10).
+VAPID_SUBJECT = "https://costgal.github.io/patra-bus/"
 
 [[durable_objects.bindings]]
 name = "STATS"
@@ -33,6 +35,11 @@ class_name = "Stats"
 [[durable_objects.bindings]]
 name = "COUNTERS"
 class_name = "Counters"
+
+# TEL-488: arrival reminders (CLAUDE.md rules 4 and 6, Push). One object per city.
+[[durable_objects.bindings]]
+name = "REMINDER"
+class_name = "Reminder"
 
 [[migrations]]
 tag = "v1"
@@ -52,6 +59,12 @@ new_sqlite_classes = ["Counters"]
 tag = "v4"
 deleted_classes = ["Reminder", "Routine"]
 
+# TEL-488: Web Push built again from zero (TEL-449). A new, empty `Reminder` class under the name v4 deleted; nothing of
+# the old data exists. Like v1-v4, never edited or removed once deployed. Staging inherits it.
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["Reminder"]
+
 # TEL-402: Workers Rate Limiting binding, per IP and per Cloudflare location, approximate. period is 10 or 60 only.
 # namespace_id is ours (unique in the account): production 4021/4022, staging 4023/4024, so the two never share counts.
 [[ratelimits]]
@@ -64,6 +77,12 @@ name = "COUNT_LIMIT"
 namespace_id = "4022"
 simple = { limit = 30, period = 60 }
 
+# TEL-488: every /api/push/* by IP (CLAUDE.md rule 4). Production 4025, staging 4026.
+[[ratelimits]]
+name = "PUSH_LIMIT"
+namespace_id = "4025"
+simple = { limit = 20, period = 60 }
+
 # --- Staging (TEL setup-safe-collab) -------------------------------------------------------------------------------
 # A separate worker "patra-bus-staging" with its own KV, Durable Objects and secrets: nothing here touches production
 # or its users. Deployed only by the GitHub Action "Worker deploy" (target: staging), from any branch.
@@ -73,6 +92,7 @@ simple = { limit = 30, period = 60 }
 # Secrets (set once by Kostas, never in the repo), all optional: without them that feature answers 503.
 #   npx wrangler secret put STATS_TOKEN       --env staging --config worker/wrangler.toml
 #   NOTION_TOKEN / NOTION_DB_ID only with a separate test database, never the production one.
+#   VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY (TEL-488): a pair of its own, not production's (docs/WORKER.md §10, §11).
 [env.staging]
 name = "patra-bus-staging"
 # routes and workers_dev are inherited from the top level when missing: without these lines a staging deploy would
@@ -86,6 +106,7 @@ binding = "KV"
 [env.staging.vars]
 CACHE_NS = "staging"
 ALLOWED_ORIGIN = "http://localhost:8080,https://patra-bus-dev.patra-bus.workers.dev,https://*-patra-bus-dev.patra-bus.workers.dev"
+VAPID_SUBJECT = "https://costgal.github.io/patra-bus/"
 
 # TEL-402: Workers Rate Limiting binding, per IP and per Cloudflare location, approximate. period is 10 or 60 only.
 # namespace_id is ours (unique in the account): production 4021/4022, staging 4023/4024, so the two never share counts.
@@ -99,6 +120,11 @@ name = "COUNT_LIMIT"
 namespace_id = "4024"
 simple = { limit = 30, period = 60 }
 
+[[env.staging.ratelimits]]
+name = "PUSH_LIMIT"
+namespace_id = "4026"
+simple = { limit = 20, period = 60 }
+
 [[env.staging.durable_objects.bindings]]
 name = "STATS"
 class_name = "Stats"
@@ -106,3 +132,7 @@ class_name = "Stats"
 [[env.staging.durable_objects.bindings]]
 name = "COUNTERS"
 class_name = "Counters"
+
+[[env.staging.durable_objects.bindings]]
+name = "REMINDER"
+class_name = "Reminder"

@@ -12,7 +12,7 @@ Where it shows up in Telematica: the `Agent-ready` select on Code Tasks (it repl
 My words:
 
 **Alarm** (Durable Object alarm): a wake-up call a program sets for itself, like an alarm clock that starts the code at an exact time.
-Where it shows up in Telematica: nowhere now. The old push reminders and routines used it; they were removed (TEL-256).
+Where it shows up in Telematica: the `Reminder` Durable Object wakes itself every 15 s or more while it has arrival reminders to watch (`worker/src/reminder.js`, TEL-488).
 My words:
 
 **All rights reserved**: the default legal state of a piece of work: people may look at it, but copying or using it needs the owner's permission, like a library book you can read but not photocopy and sell.
@@ -289,7 +289,7 @@ Where it shows up in Telematica: closed on weekdays 08:30–17:30 Athens time, h
 My words:
 
 **Migration** (Durable Object migration): a note in `worker/wrangler.toml` telling Cloudflare that a new kind of Durable Object now exists, like registering a new shelf in a warehouse before you put boxes on it.
-Where it shows up in Telematica: the `[[migrations]]` blocks `v1`–`v3` in `worker/wrangler.toml` (`v3` adds `Counters`, TEL-193).
+Where it shows up in Telematica: the `[[migrations]]` blocks `v1`–`v5` in `worker/wrangler.toml` (`v3` adds `Counters`, TEL-193; `v4` deletes the old push classes, TEL-256; `v5` adds a new `Reminder`, TEL-488).
 My words:
 
 **Mod** (Claude Code plugin): a small add-on that changes how Claude Code itself looks or behaves, like a phone case with a pocket for your cards.
@@ -333,7 +333,7 @@ Where it shows up in Telematica: `.github/pull_request_template.md`; only Kostas
 My words:
 
 **Push subscription**: the address of one phone's notification inbox, which a server uses to send it a message, like a postal address for notifications.
-Where it shows up in Telematica: nowhere now (push was removed, TEL-270 and TEL-256).
+Where it shows up in Telematica: the app sends one with each arrival reminder; the worker keeps it at most 90 minutes in the `Reminder` Durable Object (TEL-488, CLAUDE.md rules 4 and 6).
 My words:
 
 **PWA** (progressive web app): a website that can be installed and work like an app, even partly offline, like a bookmark with superpowers.
@@ -452,7 +452,7 @@ Where it shows up in Telematica: citybus.gr and its REST API.
 My words:
 
 **VAPID**: a pair of keys that proves to push services that our server is the one sending a notification, like a signed delivery slip.
-Where it shows up in Telematica: nowhere now (push was removed, TEL-256).
+Where it shows up in Telematica: the secrets `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` and `vapidAuth()` in `worker/src/webpush.js` (TEL-488).
 My words:
 
 **vehicleCode**: the ID of one bus trip that citybus.gr sends with each arrival, like a booking number.
@@ -468,7 +468,7 @@ Where it shows up in Telematica: the founders' proposal (TEL-1) suggests 4 years
 My words:
 
 **Web Push**: the standard way a server sends a notification to a phone even when the app is closed, like a postal delivery to your door.
-Where it shows up in Telematica: nowhere now (removed in TEL-270 and TEL-256).
+Where it shows up in Telematica: the arrival reminder (TEL-488): `worker/src/webpush.js` encrypts and sends, `worker/src/reminder.js` decides when.
 My words:
 
 **WebKit**: the browser engine inside Safari and every iPhone browser, like the engine block that all iPhone browsers share.
