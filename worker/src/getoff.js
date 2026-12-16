@@ -7,10 +7,14 @@
 // it leaves the stop 1 before it (N-1). The stops N-2 and N-1 are not stored: they come from the route's stop order
 // in web/data (the same files the app reads), every time.
 //
-// «Left a stop» (Amarildo, 2026-12-16): the bus's vehicleCode was in that stop's list, close to it, and is then
-// missing from a successful, non-empty answer of the same stop. A failed call, a timeout or an empty list
-// (also «no service») never counts as left. «Close» (NEAR_S) guards against a list that only shows the first few
-// buses: a bus seen 10 minutes away that drops out is more likely pushed off the list than arrived.
+// «Left a stop» (Amarildo, 2026-12-16), always from successful answers, and only while the bus is no longer in that
+// stop's own list:
+//   - it was in that stop's list, close to it, and is then missing from a successful, non-empty answer of that stop;
+//     «close» (NEAR_S) guards against a list that only shows the first few buses: a bus seen 10 minutes away that
+//     drops out is more likely pushed off the list than arrived; or
+//   - it shows up at most AT_NEXT_S from the next stop (N-1 for N-2, the destination for N-1): positive evidence,
+//     for a bus alone on the line, whose stop's list is simply empty once it has passed.
+// A failed call, a timeout or an empty list (also «no service») is never by itself a sign that it left.
 // vehicleCode stays the same from stop to stop (docs/UPSTREAM-API.md, TEL-485). A scheduled bus leaves the list at its
 // timetable time, not when it really arrives, so every notification says whether the bus was live (`live`).
 import patraRoutes from '../../web/data/routes.json' with { type: 'json' };
@@ -28,6 +32,7 @@ export const VEHICLE_RE = /^(\d{8}_\d{1,8}_\d{7}_\d{2}_\d{2}|\d{15,20})$/;
 
 export const NEAR_S = 180; // a sighting this close to the stop (seconds) can later count as «left»
 export const WATCH_S = 240; // from this close on, check every STEP (20 s), so the «close» sighting is not missed
+export const AT_NEXT_S = 60; // this close to the next stop (seconds) means it has left the one before
 
 // Bits of the row's `seen`: seen close to N-2 / N-1, and whether it was live then.
 export const NEAR_2 = 1;
@@ -87,37 +92,53 @@ export function startGetoff(pos, vehicle, { a, b, d }, now) {
     seen = sight(seen, b, vb, now, NEAR_1, LIVE_1);
     return { sent, seen };
   }
-  // Not in N-2's full list but close to N-1: it is between them (the user got on at N-2 or before).
-  if (vb && remaining(b, vb, now) <= NEAR_S && (!pos.before2 || full(a))) {
-    return { sent: 1, seen: sight(seen, b, vb, now, NEAR_1, LIVE_1) };
+  // Not in N-2's list and either close to N-1 with N-2's list full, or within a minute of N-1: it is between them
+  // (the user got on at N-2 or before).
+  if (vb) {
+    const left = remaining(b, vb, now);
+    if ((left <= NEAR_S && (!pos.before2 || full(a))) || left <= AT_NEXT_S) {
+      return { sent: 1, seen: sight(seen, b, vb, now, NEAR_1, LIVE_1) };
+    }
+    return { sent, seen: sight(seen, b, vb, now, NEAR_1, LIVE_1) };
   }
-  if (vb) return { sent, seen: sight(seen, b, vb, now, NEAR_1, LIVE_1) };
-  // Not in N-1's full list but close to the destination: it is past N-1 already.
+  // The same one stop on: it is past N-1 already, the destination is next.
   const vd = findBus(d, vehicle);
-  if (vd && remaining(d, vd, now) <= NEAR_S && full(b)) return { error: 'too_close' };
+  if (vd) {
+    const left = remaining(d, vd, now);
+    if ((left <= NEAR_S && full(b)) || left <= AT_NEXT_S) return { error: 'too_close' };
+  }
   return { sent, seen };
 }
 
-// One run for one alert. `answers` = {a, b} as above (a only while the first notification is still to come).
-// -> {send?: payload, sent, seen, done, next}. `done`: delete the row once this step is over.
-export function decideGetoff(row, pos, { a, b }, now, steps) {
+// Whether the destination's answer is needed this run: only when the bus is not in N-1's list and may be past it.
+export const needsDestination = (row, b) => !findBus(b, row.vehicle) && (row.sent >= 1 || Boolean(row.seen & NEAR_1));
+
+// One run for one alert. `answers` = {a, b, d} as above (a only while the first notification is still to come, d only
+// when needsDestination()). -> {send?: payload, sent, seen, done, next}. `done`: delete the row once this step is over.
+export function decideGetoff(row, pos, { a, b, d }, now, steps) {
   let { sent, seen } = row;
   let leftA = false;
   let leftB = false;
+  const vb = findBus(b, row.vehicle);
+  const vd = findBus(d, row.vehicle);
   if (sent === 0 && pos.before2) {
     const va = findBus(a, row.vehicle);
     if (va) seen = sight(seen, a, va, now, NEAR_2, LIVE_2);
-    else if (seen & NEAR_2 && full(a)) leftA = true;
+    else if ((seen & NEAR_2 && full(a)) || (vb && remaining(b, vb, now) <= AT_NEXT_S)) leftA = true;
   }
-  const vb = findBus(b, row.vehicle);
   if (vb) seen = sight(seen, b, vb, now, NEAR_1, LIVE_1);
-  else if (seen & NEAR_1 && full(b)) leftB = true;
+  else if ((seen & NEAR_1 && full(b)) || (vd && remaining(d, vd, now) <= AT_NEXT_S)) leftB = true;
 
   const base = { kind: 'getoff', id: row.id, city: row.city, stop: row.stop, route: row.route };
   // Past N-1: the last notification. If the first never went out, it is not sent late.
-  if (leftB) return { send: { ...base, left: 1, live: Boolean(seen & LIVE_1) }, sent: 2, seen, done: true };
+  if (leftB) {
+    // Live as last seen at N-1; if it was never seen there, as it is now on the way to the destination.
+    const live = seen & (NEAR_1 | LIVE_1) || !vd ? Boolean(seen & LIVE_1) : Boolean(vd.live);
+    return { send: { ...base, left: 1, live }, sent: 2, seen, done: true };
+  }
   if (leftA && sent === 0) {
-    return { send: { ...base, left: 2, live: Boolean(seen & LIVE_2) }, sent: 1, seen, done: false, next: now + steps.step };
+    const live = seen & (NEAR_2 | LIVE_2) || !vb ? Boolean(seen & LIVE_2) : Boolean(vb.live);
+    return { send: { ...base, left: 2, live }, sent: 1, seen, done: false, next: now + steps.step };
   }
   // Next check: by how far the bus is from the stop being watched now.
   const watchRes = sent === 0 && pos.before2 ? a : b;

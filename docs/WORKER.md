@@ -202,12 +202,15 @@ The get-off alert («κατέβα», TEL-488 PR C, `worker/src/getoff.js`):
 
 - Same checks and limits as the reminder. `vehicleCode` must be a string in one of the two forms of `docs/UPSTREAM-API.md` (trip form, or a number of 15-20 digits; 19 seen). The route must be in the city's `web/data/…/routes.json` and the destination on it, not its first stop and not twice (`400` with `route` or `stop`).
 - The stops before the destination (N-2, N-1) come from that route's stop order, the same file the app reads, bundled into the worker. They are not stored: the row keeps `{city, stop, route, vehicleCode}` as rule 4 says, and N-2 / N-1 are worked out again on every run. If the route data changes under an alert, the alert is dropped. Known gap: a new `routes.json` reaches the worker only with its next deploy (the deploy workflow does not watch `web/data/`).
-- **«Left a stop»** (Amarildo, 2026-12-16): the bus's `vehicleCode` was in that stop's list **close to it** (≤ 3 minutes, `NEAR_S`) and is then missing from a **successful, non-empty** answer of the same stop. A failed call, a timeout, an empty list and «no service» never count. «Close» guards against a list that only shows the first few buses. From 4 minutes away (`WATCH_S`) the stop is checked every 20 s, so the close sighting is not missed.
+- **«Left a stop»** (Amarildo, 2026-12-16), only while the `vehicleCode` is no longer in that stop's own list, and only from successful answers:
+  - it was in that stop's list **close to it** (≤ 3 minutes, `NEAR_S`) and is then missing from a **successful, non-empty** answer of the same stop. «Close» guards against a list that only shows the first few buses; or
+  - it shows up **within a minute** (`AT_NEXT_S`) of the next stop: N-1 for leaving N-2, the destination for leaving N-1. This is for a bus alone on the line, whose stop's list is simply empty once it has passed.
+  - A failed call, a timeout, an empty list and «no service» are never by themselves a sign that it left. From 4 minutes away (`WATCH_S`) the stop is checked every 20 s, so the close sighting is not missed. The destination is asked only when the bus may be past N-1 (`needsDestination()`: not in N-1's list, and past N-2 or seen close to N-1).
 - Leaving N-2 sends `{kind: 'getoff', id, city, stop, route, left: 2, live}`, leaving N-1 sends `left: 1` and ends the alert. `live` is whether the bus was live at that sighting: a scheduled bus leaves the list at its timetable time, not when it really arrives, so the app can word it with care. If N-1 is left before «2 stops» went out, only `left: 1` is sent. A send is never retried (the bus has moved on); `404`/`410` ends the alert.
 - **At registration** the object asks N-2, N-1 and, if the bus is in neither, the destination, to see where the bus already is (the user may get on at N-2 or N-1):
   - in N-2's list: both notifications to come;
-  - not in N-2's non-empty list and close to N-1: past N-2, only `left: 1` to come;
-  - not in N-1's non-empty list and close to the destination: `409 too_close`, nothing is kept (the next stop is the destination);
+  - not in N-2's non-empty list and close to N-1, or within a minute of N-1: past N-2, only `left: 1` to come;
+  - not in N-1's non-empty list and close to the destination, or within a minute of it: `409 too_close`, nothing is kept (the next stop is the destination; the app says so in Greek and English, TEL-490);
   - anything unclear (empty, failed, not seen): both to come, and the «left» rule decides;
   - a destination that is the route's 2nd stop has no N-2: only `left: 1`.
 - These registration calls go through the same 15 s memo per stop as the runs (`ask()` in `reminder.js`, which also remembers a failure), so the object never asks one stop twice in 15 s.
