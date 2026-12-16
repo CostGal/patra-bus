@@ -138,7 +138,7 @@ test('Reminder: add keeps only the alert fields and sets the alarm; nothing abou
     const [row] = w.rows();
     assert.deepEqual(
       { ...row },
-      { id: out.id, kind: 'reminder', city: 'patra', endpoint: ENDPOINT, p256dh: RFC.uaPublic, auth: RFC.auth, stop: '1011', route: '6011', minutes: 5, vehicle: null, sent: 0, tries: 0, created: T0, next: T0 },
+      { id: out.id, kind: 'reminder', city: 'patra', endpoint: ENDPOINT, p256dh: RFC.uaPublic, auth: RFC.auth, stop: '1011', route: '6011', minutes: 5, vehicle: null, sent: 0, seen: 0, tries: 0, created: T0, next: T0 },
     );
     assert.equal(w.state.storage.alarm, T0, 'the first check right away');
   } finally { w.restore(); }

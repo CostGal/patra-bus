@@ -184,7 +184,7 @@ Routes (every other `/api/push/*`, also the old paths `/api/push/key`, `/api/pus
 
 The Durable Object `Reminder` (binding `REMINDER`, migration `v5`): one object per city (name `patra`, `corfu`), table `alerts`.
 
-- A row holds the subscription (endpoint and keys) and `{city, stop, route, minutes}`, plus `created`, `next` (next check), `tries` (failed sends) and, for PR C, `vehicle` and `sent`. Nothing else: no IP, device id or location.
+- A row holds the subscription (endpoint and keys) and `{city, stop, route, minutes}`, plus `created`, `next` (next check), `tries` (failed sends) and, for PR C, `vehicle`, `sent` and `seen`. Nothing else: no IP, device id or location.
 - Deleted when the notification is sent, when the user cancels it, when the push service answers `404`/`410` (the subscription is gone), after 3 failed sends, or 90 minutes after it was made, whichever comes first. The alarm is set no later than that 90th minute, so the row never outlives it. Never written to logs, KV or Notion; logs carry only an error's name.
 - At most 5 alerts per subscription (`429 too_many`) and 2000 per city (`503 push_full`).
 - An alarm runs only while the city has alerts. Each run asks every stop it needs once, through `liveBody()` (the same 15 s cache key as the app), and runs are at least 15 s apart (`MIN_GAP_MS`), so this object never asks one stop more often than every 15 s. A failed alarm is never rethrown, because Cloudflare would retry it within seconds.

@@ -90,12 +90,13 @@ export class ReminderBase {
     this.state = state;
     this.env = env;
     this.sql = state.storage.sql;
-    // vehicle: the bus of a get-off alert (PR C). sent: notifications already sent. tries: failed sends.
+    // For the get-off alert (PR C): vehicle = the bus's vehicleCode, sent = how far it got, seen = at which stops the
+    // bus has been seen (bit flags). tries: failed sends.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alerts (
       id TEXT PRIMARY KEY, kind TEXT NOT NULL, city TEXT NOT NULL,
       endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
       stop TEXT NOT NULL, route TEXT NOT NULL, minutes INTEGER, vehicle TEXT,
-      sent INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0,
+      sent INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0,
       created INTEGER NOT NULL, next INTEGER NOT NULL)`);
     this.sql.exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)');
   }
