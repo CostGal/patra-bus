@@ -414,10 +414,9 @@ test.describe('touch', () => {
     await expect.poll(settled).toBe(true);
     await expect(page.locator('#menu-pop')).toBeVisible();
   });
-  // TEL-345: the same hold-and-drag on the other two lens rows: the stop's line filter and the trip's options
+  // TEL-345: the same hold-and-drag on the stop's line filter (the trip's options are cards since TEL-176, no lens)
   for (const [name, url, row, keyOf, perm] of [
     ['stop line filter', '/?demo#/stop/1011', '.stopv-chipbar > .stopv-chips', 'key', false],
-    ['trip options', '/?demo#/trip?stop=1011', '.tripv-optbar > .tripv-opts', 'key', true],
   ]) {
     test(`${name}: a drag from the chosen chip picks where it lets go (TEL-345)`, async ({ page, context }) => {
       if (perm) { await context.grantPermissions(['geolocation']); await context.setGeolocation({ latitude: 38.2466123, longitude: 21.7346123 }); }

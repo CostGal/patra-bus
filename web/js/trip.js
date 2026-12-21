@@ -505,23 +505,43 @@ export function walkItinerary(walk, from, to, now = Date.now()) {
 const walkSecOf = (it) => it.legs.reduce((s, l) => s + (l.kind === 'walk' ? l.seconds || 0 : 0), 0);
 const estTotalOf = (it) => it.legs.reduce((s, l) => s + (l.kind === 'walk' ? l.seconds || 0 : l.rideSec || 0), 0);
 
-// Earlier arrival (+ the handicap of a transfer, rankPenaltySec), then a direct bus before a transfer, then less
-// walking, then live over scheduled. Itineraries without a known arrival go last.
+// Order of the results (Kostas, TEL-451 topic 1, 2026-12-06): 1) live first, 2) earlier arrival (+ the handicap of a
+// transfer, rankPenaltySec), 3) less walking. A trip that walks more than FAR_WALK_M drops below the others even when
+// it arrives sooner. Ties: a direct bus before a transfer. A walk-only trip counts as live (its time is sure).
+// Itineraries without a known arrival go last.
+export const FAR_WALK_M = 1000;
+const walkMOf = (it) => it.legs.reduce((s, l) => s + (l.kind === 'walk' ? (Number.isFinite(l.meters) ? l.meters : (l.seconds || 0) * 1.3) : 0), 0);
+const isLiveIt = (it) => it.kind === 'walk' || busLegOf(it)?.departSource === 'live';
 export function rankItineraries(its) {
   const walkMin = (it) => Math.round(walkSecOf(it) / 60);
-  const isLive = (it) => (busLegOf(it)?.departSource === 'live' ? 1 : 0);
   const at = (it) => (it.arriveAt == null ? null : it.arriveAt + (it.rankPenaltySec || 0) * 1000);
   const isXfer = (it) => it.kind === 'transfer';
+  const far = (it) => (walkMOf(it) > FAR_WALK_M ? 1 : 0);
   return [...its].sort((a, b) => {
     const A = at(a), B = at(b);
     if (A == null || B == null) return A == null && B == null ? estTotalOf(a) - estTotalOf(b) : A == null ? 1 : -1;
+    if (far(a) !== far(b)) return far(a) - far(b);
+    if (isLiveIt(a) !== isLiveIt(b)) return isLiveIt(a) ? -1 : 1;
     const ma = Math.floor(A / 60000), mb = Math.floor(B / 60000);
     if (ma !== mb) return ma - mb;
     if (isXfer(a) !== isXfer(b)) return isXfer(a) ? 1 : -1; // a direct bus wins ties
     if (walkMin(a) !== walkMin(b)) return walkMin(a) - walkMin(b);
-    if (isLive(a) !== isLive(b)) return isLive(b) - isLive(a);
     return A - B;
   });
+}
+
+// Why the first of ranked itineraries is the recommended one, as keys for the screen: 'live' (live, and another
+// is not; never for a walk), 'fastest' (arrives first, by the minute), 'least-walk' (walks at least a minute less than every other).
+// Empty when there is nothing to compare with.
+export function reasonsOf(ranked) {
+  const [top, ...rest] = ranked || [];
+  if (!top || !rest.length || top.arriveAt == null) return [];
+  const out = [];
+  if (top.kind !== 'walk' && isLiveIt(top) && rest.some((x) => !isLiveIt(x))) out.push('live');
+  const min = (it) => Math.floor(it.arriveAt / 60000);
+  if (rest.every((x) => x.arriveAt == null || min(top) <= min(x))) out.push('fastest');
+  if (rest.every((x) => Math.round(walkSecOf(x) / 60) - Math.round(walkSecOf(top) / 60) >= 1)) out.push('least-walk');
+  return out;
 }
 
 // ---------------------------------------------------------------- orchestration

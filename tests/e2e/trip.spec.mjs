@@ -21,7 +21,7 @@ const watchStart = (page) => {
   page.on('request', (r) => { if (/21\.7346/.test(r.url())) asked.push(r.url()); });
   return asked;
 };
-const chips = (page) => page.locator('.tripv .tripv-opt');
+const chips = (page) => page.locator('.tripv .tripv-card-head'); // one per option card (TEL-176)
 
 test.describe('trip, with location', () => {
   test.use({ permissions: ['geolocation'], geolocation: { latitude: 38.2466123, longitude: 21.7346123 } });
@@ -153,7 +153,8 @@ test.describe('trip on the map', () => {
     const rides = async () => (await calls(page)).filter((x) => x.k === 'setOverlay').map((x) => x.fc).join('|');
     const n = (await calls(page)).length;
     const was = await rides();
-    await chips(page).nth(1).click();
+    // the second card sits under the open one, below mid: a tap there without dragging the sheet up first
+    await chips(page).nth(1).dispatchEvent('click');
     await expect.poll(async () => (await calls(page)).slice(n).some((x) => x.k === 'fitTo')).toBe(true);
     const after = (await calls(page)).slice(n);
     expect(after.some((x) => x.k === 'setMarkers' && x.id === 'trip')).toBe(true);

@@ -4,15 +4,15 @@
 // A bus says where its time comes from: LIVE, ΠΡΟΓΡ. (timetable) or ΕΚΤΙΜ. (we computed it). Every time in the model
 // carries its source; on screen only the option chips mark an estimate (grey, orange (*)); tiles and steps show plain
 // numbers, as Google Maps does (TEL-294, Kostas). No ~ anywhere.
-// Imports: ui, i18n, geo, arrivals-view (arrivalTile) and trip (retime, leaveState) only (guard: tests/trip-view.test.mjs).
+// Imports: ui, i18n, geo, arrivals-view (arrivalTile) and trip (retime, leaveState, reasonsOf) only (guard: tests/trip-view.test.mjs).
 import { h, icon, lineBadge, fmtClock } from './ui.js';
 import { t, tn, N_, etaTxt, etaWords } from './i18n.js';
 import { fmtDist } from './geo.js';
 import { arrivalTile } from './arrivals-view.js';
-import { retime, leaveState } from './trip.js';
+import { retime, leaveState, reasonsOf } from './trip.js';
 import { drawTrip, clearTrip } from './trip-map.js';
 
-const MAX_OPTS = 3; // option chips
+const MAX_OPTS = 3; // option cards
 const PLAN_MS = 20000; // plan() again every 20 s while the page is visible, never faster (CLAUDE.md: live ≥ 15 s)
 const MIN_LAST_WALK_M = 25; // a last walk shorter than this is not a step
 
@@ -133,11 +133,17 @@ export function tripModel(it, now = Date.now(), dest = '') {
   return { id: it.id, title, chip, peek, summary, steps, notes };
 }
 
-// The model of the whole result: the chips (≤ 3) and the walking note, which depends on the order.
+// The model of the whole result: the option cards (≤ 3), in rank order (js/trip.js). The first is «Προτεινόμενο»
+// when there is another to compare with, with the reasons why (TEL-451 topic 1, TEL-176).
+const REASON = { live: N_('Live'), fastest: N_('φτάνει πρώτο'), 'least-walk': N_('λιγότερο περπάτημα') };
 export function optionsModel(itineraries, now = Date.now(), dest = '') {
   const its = (itineraries || []).slice(0, MAX_OPTS);
-  const models = its.map((it) => tripModel(it, now, dest));
+  const models = its.map((it) => ({ ...tripModel(it, now, dest), rec: false, reasons: [] }));
   if (its.length > 1 && its[0].kind === 'walk') models[0].notes.push(t('Με τα πόδια φτάνεις πιο γρήγορα.'));
+  if (its.length > 1) {
+    models[0].rec = true;
+    models[0].reasons = reasonsOf(its).map((k) => t(REASON[k]));
+  }
   return models;
 }
 
@@ -188,27 +194,12 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       round('back', t('Πίσω'), () => onBack?.()),
       h('div', { class: 'tripv-titles' }, title, peek, h('span', { class: 'tripv-peek-end', 'aria-hidden': 'true', 'data-peek-end': '' })), // low ends under it (js/sheet.js)
       round('close', t('Κλείσιμο'), () => ctx.navigate('#/'))));
-  // the option chips; the bar holds the glass lens that slides to the chosen one (js/glass.js)
-  // TEL-348 (U25): coded as the ☰ menu's theme row: bar[data-lens] > row[role=radiogroup] > button[role=radio], the
-  // chosen one aria-checked, the row rebuilt on every choice (that moves the lens, js/glass.js)
-  const opts = h('div', { class: 'tripv-opts', role: 'radiogroup', 'aria-label': t('Επιλογές διαδρομής') });
-  const optBar = h('div', { class: 'tripv-optbar', 'data-lens': true, hidden: true }, opts);
-  // radios: the arrow keys move between the options and choose them, as native radios do
-  opts.addEventListener('keydown', (e) => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key] || 0;
-    if (!step) return;
-    const list = [...opts.children], i = list.indexOf(document.activeElement);
-    if (i < 0) return;
-    e.preventDefault();
-    const next = list[(i + step + list.length) % list.length];
-    root.dispatchEvent(new CustomEvent('sheet:hold', { bubbles: true })); // only the lens moves (TEL-348)
-    choose(next.dataset.key);
-    [...opts.children].find((c) => c.dataset.key === next.dataset.key)?.focus({ preventScroll: true });
-  });
-  const sum = h('div', { class: 'tripv-sum tabular', hidden: true });
+  // the options: one card each, in rank order; the chosen one is open (its tiles and steps), the others are one row
+  // that opens on a tap (TEL-176, Kostas 2026-12-15: cards as in Apple Maps, U25 changed for the trip)
+  const cards = h('ol', { class: 'tripv-cards', 'aria-label': t('Επιλογές διαδρομής') });
   const body = h('div', { class: 'tripv-main' });
   const status = h('p', { class: 'visually-hidden', role: 'status' });
-  root.append(head, optBar, sum, body, status);
+  root.append(head, cards, body, status);
 
   let said = '', sayTimer = 0, lastSayKey = '', lastTitle = '';
   const say = (text) => {
@@ -254,11 +245,11 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   const mark = () => h('span', { class: 'tripv-mark', 'aria-hidden': 'true' }, '*');
   const timeEl = (tm, extra = '') => (tm ? h('span', { class: `tripv-time tabular${extra}` },
     h('span', { 'aria-hidden': 'true' }, tm.text), h('span', { class: 'visually-hidden' }, ` ${SAY_SRC()[tm.source] || ''}`)) : h('span', { class: 'tripv-time' }));
-  // the option chip: the line pill points into the time pill, in the line's colour (Kostas, TEL-294: design «M»)
+  // the option's spoken name
   const chipLabel = (n, eta, total) => (eta
     ? (isEst(eta) ? t('Επιλογή {n}: φτάνεις σε περίπου {dur}', { n, dur: eta.text }) : t('Επιλογή {n}: φτάνεις σε {dur}', { n, dur: eta.text }))
     : t('Επιλογή {n}: {dur} συνολικά', { n, dur: total ? total.text : '–' }));
-  let chipPills = []; // [{ pill, btn, it, n, total }]: their minutes tick every second
+  let chipPills = []; // [{ pill, btn, it, n, total }]: the cards' minutes tick every second
 
   function stepEl(s, now) {
     if (s.tile) {
@@ -288,7 +279,6 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   // tap: the user picked a chip, so the map fits the trip again.
   function choose(id, tap = false) {
     if (dead) return;
-    if (tap) root.dispatchEvent(new CustomEvent('sheet:hold', { bubbles: true })); // only the lens moves (TEL-348, js/sheet.js)
     const it = its.find((x) => x.id === id) || its[0] || null;
     chosenId = it ? it.id : null;
     draw();
@@ -327,7 +317,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     if (!result && !failed) { // loading: the header is there from the start, so low and mid do not jump
       title.textContent = t('Διαδρομή');
       peek.replaceChildren();
-      optBar.hidden = true; sum.hidden = true;
+      cards.hidden = true;
       const list = h('ul', { class: 'tripv-skel' }, skeleton(), skeleton());
       list.children[1].dataset.midEnd = '0.33';
       body.replaceChildren(h('p', { class: 'tripv-wait' }, t('Ψάχνω διαδρομή…')), list);
@@ -339,7 +329,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       const msg = offline ? t('Δεν υπάρχει σύνδεση με το διαδίκτυο.') : t('Η υπηρεσία πληροφόρησης δεν ανταποκρίνεται αυτή τη στιγμή.');
       title.textContent = t('Διαδρομή');
       peek.replaceChildren();
-      optBar.hidden = true; sum.hidden = true;
+      cards.hidden = true;
       body.replaceChildren(stateBlock('alert', msg, offline ? t('Χωρίς σύνδεση δεν μπορώ να δω πότε περνάει το λεωφορείο.') : null, t('Δοκίμασε ξανά'), () => runPlan(true)));
       say(msg);
       return;
@@ -347,7 +337,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     if (!its.length) {
       title.textContent = t('Διαδρομή');
       peek.replaceChildren();
-      optBar.hidden = true; sum.hidden = true;
+      cards.hidden = true;
       const [why, hint] = noTripText(result.reason);
       body.replaceChildren(stateBlock('route', t(why), t(hint), t('Άλλος προορισμός'), () => onOtherDest?.()));
       say(t(why));
@@ -359,51 +349,49 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     title.textContent = m.title.text;
     peek.replaceChildren(...[...(m.chip.kind === 'walk' ? [icon('walk')] : m.peek.lines.map(badge)), peekFlag(m.peek.flag), h('span', { class: 'tripv-peek-to' }, m.peek.text)].filter(Boolean));
 
-    // chips: one per option, the chosen one under the lens; focus stays on the same chip after a rebuild
-    const focused = opts.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    // cards: one per option; focus stays on the same card after a rebuild
+    const focused = cards.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     chipPills = [];
-    opts.replaceChildren(...models.map((x, i) => {
+    let midSet = false;
+    cards.replaceChildren(...models.map((x, i) => {
       const on = x.id === m.id;
-      const shown = x.chip.eta || x.chip.total; // in how many minutes you arrive; the total only when there is no arrival
-      const pill = shown ? h('span', { class: `tripv-tp tabular${isEst(shown) ? ' is-est' : ''}${x.chip.kind === 'walk' ? ' solo' : ''}` }, shown.text) : null;
-      let kids;
-      if (x.chip.kind === 'walk') {
-        kids = [icon('walk'), pill];
-      } else {
-        const lines = x.chip.lines;
-        const last = lines[lines.length - 1];
-        const lastBadge = badge(last);
-        const duo = h('span', { class: 'tripv-duo' }, lastBadge, pill);
-        duo.style.setProperty('--lc', lastBadge.style.background || 'var(--border)');
-        kids = [...lines.slice(0, -1).flatMap((c) => [badge(c), h('span', { class: 'tripv-sep', 'aria-hidden': 'true' }, '›')]), duo];
-      }
-      const btn = h('button', { type: 'button', role: 'radio', class: 'tripv-opt', 'aria-checked': String(on), 'data-key': x.id, tabindex: on ? '0' : '-1',
-        'aria-label': chipLabel(i + 1, x.chip.eta, x.chip.total), onclick: () => choose(x.id, true) }, ...kids.filter(Boolean));
+      // closed cards: in how many minutes you arrive (the total only when there is no arrival); the open one has its tiles
+      const shown = x.chip.eta || x.chip.total;
+      const pill = shown && !on ? h('span', { class: `tripv-tp tabular${isEst(shown) ? ' is-est' : ''}` }, shown.text) : null;
+      const first = its[i].legs.find((l) => l.kind === 'bus');
+      const what = x.chip.kind === 'walk'
+        ? [icon('walk'), h('span', { class: 'tripv-what' }, t('Με τα πόδια'))]
+        : [...x.chip.lines.flatMap((c, j) => [j ? h('span', { class: 'tripv-sep', 'aria-hidden': 'true' }, '›') : null, badge(c)]), first ? peekFlag(flagOf(first)) : null];
+      const btn = h('button', { type: 'button', class: 'tripv-card-head', 'aria-expanded': String(on), 'data-key': x.id,
+        'aria-label': chipLabel(i + 1, x.chip.eta, x.chip.total) + (x.rec ? `, ${t('Προτεινόμενο')}` : ''), onclick: () => { if (!on) choose(x.id, true); } },
+        x.rec ? h('span', { class: 'tripv-rec' }, h('span', { class: 'tripv-tag' }, t('Προτεινόμενο')),
+          x.reasons.length ? h('span', { class: 'tripv-why' }, x.reasons.join(' · ')) : null) : null,
+        h('span', { class: 'tripv-row' }, h('span', { class: 'tripv-lines' }, ...what.filter(Boolean)), pill));
       if (pill && x.chip.eta) chipPills.push({ pill, btn, it: its[i], n: i + 1, total: x.chip.total });
-      return btn;
+      const kids = [btn];
+      if (on) {
+        // the tiles are for the eye; a screen reader hears the one sentence instead
+        if (x.summary.text) kids.push(h('div', { class: 'tripv-sum tabular' }, ...[
+          h('p', { class: 'visually-hidden' }, x.summary.text),
+          h('div', { class: 'tripv-stats', 'aria-hidden': 'true' }, x.summary.stats.map((s) => h('div', { class: `tripv-stat tripv-stat-${s.key}` },
+            icon(s.icon), h('span', { class: 'tripv-stat-n' }, s.value.text), h('span', { class: 'tripv-stat-l' }, s.label)))),
+          x.summary.estimated ? estFlag() : null].filter((y) => y != null)));
+        const steps = h('ol', { class: 'tripv-steps' }, x.steps.map((s) => stepEl(s, now)));
+        // where mid ends (js/sheet.js): a third into the second step of the open card, so it is clear the list goes on
+        const rows = steps.children;
+        const midEnd = i === 0 ? rows[1] || rows[0] : null;
+        if (midEnd) { midEnd.dataset.midEnd = rows[1] ? '0.33' : '1'; midSet = true; }
+        kids.push(steps);
+        if (x.notes.length) kids.push(h('ul', { class: 'tripv-notes' }, x.notes.map((n) => h('li', {}, icon('info'), h('span', {}, n)))));
+      }
+      return h('li', { class: `tripv-card${on ? ' is-open' : ''}${x.rec ? ' is-rec' : ''}` }, ...kids);
     }));
-    if (focused) [...opts.children].find((c) => c.dataset.key === focused)?.focus({ preventScroll: true });
-    optBar.hidden = false;
-
-    sum.hidden = !m.summary.text;
-    // the tiles are for the eye; a screen reader hears the one sentence instead
-    sum.replaceChildren(...[
-      h('p', { class: 'visually-hidden' }, m.summary.text),
-      h('div', { class: 'tripv-stats', 'aria-hidden': 'true' }, m.summary.stats.map((s) => h('div', { class: `tripv-stat tripv-stat-${s.key}` },
-        icon(s.icon),
-        h('span', { class: 'tripv-stat-n' }, s.value.text),
-        h('span', { class: 'tripv-stat-l' }, s.label)))),
-      m.summary.estimated ? estFlag() : null].filter((x) => x != null)); // (replaceChildren would print a null as "null")
-
-    const steps = h('ol', { class: 'tripv-steps' }, m.steps.map((s) => stepEl(s, now)));
-    // where mid ends (js/sheet.js): a third into the second step, so it is clear the list goes on (as the stop card)
-    const rows = steps.children;
-    const midEnd = rows[1] || rows[0];
-    if (midEnd) midEnd.dataset.midEnd = rows[1] ? '0.33' : '1';
-    body.replaceChildren(...[steps,
-      m.notes.length ? h('ul', { class: 'tripv-notes' }, m.notes.map((n) => h('li', {}, icon('info'), h('span', {}, n)))) : null,
-      h('p', { class: 'tripv-legend' }, t('LIVE = το λεωφορείο φαίνεται τώρα · ΠΡΟΓΡ. = ώρα από το πρόγραμμα'), ' · ',
-        h('span', { class: 'tripv-legend-mark' }, mark()), t('= εκτίμηση, μπορεί να διαφέρει'))].filter(Boolean));
+    // the open card is not the first: mid ends a third into the first card's row (it still shows the answer)
+    if (!midSet) cards.firstElementChild?.firstElementChild?.setAttribute('data-mid-end', '1');
+    if (focused) [...cards.querySelectorAll('.tripv-card-head')].find((c) => c.dataset.key === focused)?.focus({ preventScroll: true });
+    cards.hidden = false;
+    body.replaceChildren(h('p', { class: 'tripv-legend' }, t('LIVE = το λεωφορείο φαίνεται τώρα · ΠΡΟΓΡ. = ώρα από το πρόγραμμα'), ' · ',
+      h('span', { class: 'tripv-legend-mark' }, mark()), t('= εκτίμηση, μπορεί να διαφέρει')));
     lastTitle = m.title.text;
     // spoken when the option or the kind of leave line changes, not on every minute of the countdown
     const sayKey = `${m.title.kind}|${m.id}`;

@@ -51,4 +51,9 @@ export const PAIRS = [
   ['Επιλογή {n}: φτάνεις σε περίπου {dur}', 'Option {n}: you arrive in about {dur}'],
   ['LIVE = το λεωφορείο φαίνεται τώρα · ΠΡΟΓΡ. = ώρα από το πρόγραμμα', 'LIVE = the bus is seen now · SCHED. = time from the timetable'],
   ['= εκτίμηση, μπορεί να διαφέρει', '= estimate, may differ'],
+  // TEL-176: the option cards
+  ['Προτεινόμενο', 'Suggested'],
+  ['φτάνει πρώτο', 'arrives first'],
+  ['λιγότερο περπάτημα', 'less walking'],
+  ['Με τα πόδια', 'On foot'],
 ];
