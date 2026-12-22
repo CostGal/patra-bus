@@ -805,7 +805,7 @@ export function createMap(container, opts = {}) {
     fitTo(points, o = {}) {
       const pts = (points || []).filter(okPoint);
       if (!pts.length) return;
-      lastFit = { pts, o };
+      lastFit = { pts, o, at: Date.now() };
       doFit();
     },
     // Glides the point (default: the user's location, if known) to the centre of the part of the map left clear, at the
@@ -817,7 +817,15 @@ export function createMap(container, opts = {}) {
       map.easeTo({ center: ll(to), padding: safePadding(), duration: 450, essential: false });
     },
     setPadding(p) {
+      const prev = pad;
       pad = { top: 0, bottom: 0, left: 0, right: 0, ...p };
+      // A fit asked with settle: true follows the sheet for 3 s after it, while the sheet takes its real height (a
+      // trip's card replacing the loading rows), so the start of the trip does not end up under it (TEL-178).
+      const moved = prev.bottom !== pad.bottom || prev.top !== pad.top;
+      if (moved && lastFit?.o.settle && Date.now() - lastFit.at < 3000) {
+        clearTimeout(refitTimer);
+        refitTimer = setTimeout(() => { if (lastFit) doFit(); }, 150);
+      }
       // Kept for the next fit or fly only: the map stays still when the sheet moves (Kostas, TEL-222: only a touch on
       // the map moves the map)
     },

@@ -298,7 +298,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   const tripKey = (it) => `${it.id}|` + it.legs.map((l) => (l.kind === 'bus'
     ? `b${l.routeCode}:${l.boardIndex}-${l.alightIndex}${l.orderEstimated ? '~' : ''}`
     : `w${l.geometry?.length || 0}`)).join(',');
-  const fit = () => { if (fitPts?.length) ctx.map.fitTo(fitPts, { maxZoom: 16 }); };
+  const fit = () => { if (fitPts?.length) ctx.map.fitTo(fitPts, { maxZoom: 16, settle: true }); };
   function mapTrip(it, tap) {
     if (!ctx.map) return; // #app.no-map: the list works on its own
     try {
