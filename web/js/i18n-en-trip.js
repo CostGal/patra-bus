@@ -56,4 +56,10 @@ export const PAIRS = [
   ['φτάνει πρώτο', 'arrives first'],
   ['λιγότερο περπάτημα', 'less walking'],
   ['Με τα πόδια', 'On foot'],
+  // TEL-178: main and sub message
+  ['από «{stop}» · φτάνεις {clock}', 'from “{stop}” · arrive {clock}'],
+  ['από «{stop}»', 'from “{stop}”'],
+  ['φτάνεις {clock}', 'arrive {clock}'],
+  ['ή', 'or'],
+  ['Δες τις άλλες επιλογές', 'See the other options'],
 ];

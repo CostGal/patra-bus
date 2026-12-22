@@ -250,6 +250,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     ? (isEst(eta) ? t('Επιλογή {n}: φτάνεις σε περίπου {dur}', { n, dur: eta.text }) : t('Επιλογή {n}: φτάνεις σε {dur}', { n, dur: eta.text }))
     : t('Επιλογή {n}: {dur} συνολικά', { n, dur: total ? total.text : '–' }));
   let chipPills = []; // [{ pill, btn, it, n, total }]: the cards' minutes tick every second
+  let counts = []; // [{ el, at }]: the open card's minutes to the bus, ticked every second
 
   function stepEl(s, now) {
     if (s.tile) {
@@ -310,6 +311,28 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       btnText ? h('button', { type: 'button', class: 'btn primary', onclick }, btnText) : null);
   }
 
+  // the open card's head: main (line + minutes to the bus, or the walk) and sub (chain, stop, arrival)
+  function openHead(x, it, now) {
+    const bus = it.legs.find((l) => l.kind === 'bus');
+    const arrive = x.chip.arrive;
+    if (x.chip.kind === 'walk' || !bus) {
+      return [h('span', { class: 'tripv-main-msg' }, icon('walk'), h('span', { class: 'tripv-count tabular' }, x.chip.total?.text || '')),
+        arrive ? h('span', { class: 'tripv-sub-msg' }, t('φτάνεις {clock}', { clock: arrive.text })) : null];
+    }
+    const flag = flagOf(bus);
+    const cnt = h('span', { class: `tripv-count tabular${flag === 'live' ? ' is-live' : ''}` }, bus.departAt != null ? countText(bus.departAt, now) : '–');
+    if (bus.departAt != null) counts.push({ el: cnt, at: bus.departAt });
+    const chain = h('span', { class: 'tripv-chain', 'aria-hidden': 'true' }, ...it.legs.flatMap((l, j) => {
+      if (l.kind === 'walk' && j === it.legs.length - 1 && (l.meters ?? 0) < MIN_LAST_WALK_M) return [];
+      const el = l.kind === 'walk' ? h('span', { class: 'tripv-chain-w' }, icon('walk'), dur(l.seconds)) : badge(l.lineCode);
+      return [j ? h('span', { class: 'tripv-sep' }, '›') : null, el];
+    }).filter(Boolean));
+    const where = arrive ? t('από «{stop}» · φτάνεις {clock}', { stop: bus.board.displayName, clock: arrive.text }) : t('από «{stop}»', { stop: bus.board.displayName });
+    return [h('span', { class: 'tripv-main-msg' }, ...it.legs.filter((l) => l.kind === 'bus').map((l) => badge(l.lineCode)), cnt, peekFlag(flag)),
+      h('span', { class: 'tripv-sub-msg' }, chain, h('span', {}, where))];
+  }
+  const countText = (at, now) => { const m = Math.floor((at - now) / 60000); return m < 1 ? t('τώρα') : `${m}′`; };
+
   function draw() {
     if (dead) return;
     const now = Date.now();
@@ -349,43 +372,62 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     title.textContent = m.title.text;
     peek.replaceChildren(...[...(m.chip.kind === 'walk' ? [icon('walk')] : m.peek.lines.map(badge)), peekFlag(m.peek.flag), h('span', { class: 'tripv-peek-to' }, m.peek.text)].filter(Boolean));
 
-    // cards: one per option; focus stays on the same card after a rebuild
+    // cards: one per option; focus stays on the same card after a rebuild. The open card (TEL-178, Kostas 2026-12-22,
+    // after the other-apps research): a main message (the line and a big «3′» to the bus) and a sub message (the trip
+    // as a chain 🚶 › 601 › 🚶, the stop and the arrival). No stop count before you board. Under it one line names the
+    // other options and sends the sheet up; the tiles and the steps follow, past mid.
     const focused = cards.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-    chipPills = [];
+    chipPills = []; counts = [];
     let midSet = false;
-    cards.replaceChildren(...models.map((x, i) => {
+    const lis = [];
+    models.forEach((x, i) => {
       const on = x.id === m.id;
-      // closed cards: in how many minutes you arrive (the total only when there is no arrival); the open one has its tiles
-      const shown = x.chip.eta || x.chip.total;
+      const it = its[i];
+      const first = it.legs.find((l) => l.kind === 'bus');
+      const shown = x.chip.eta || x.chip.total; // closed cards: in how many minutes you arrive (the total when no arrival)
       const pill = shown && !on ? h('span', { class: `tripv-tp tabular${isEst(shown) ? ' is-est' : ''}` }, shown.text) : null;
-      const first = its[i].legs.find((l) => l.kind === 'bus');
       const what = x.chip.kind === 'walk'
         ? [icon('walk'), h('span', { class: 'tripv-what' }, t('Με τα πόδια'))]
         : [...x.chip.lines.flatMap((c, j) => [j ? h('span', { class: 'tripv-sep', 'aria-hidden': 'true' }, '›') : null, badge(c)]), first ? peekFlag(flagOf(first)) : null];
+      const kids = [x.rec ? h('span', { class: 'tripv-rec' }, h('span', { class: 'tripv-tag' }, t('Προτεινόμενο')),
+        x.reasons.length ? h('span', { class: 'tripv-why' }, x.reasons.join(' · ')) : null) : null];
+      if (on) kids.push(...openHead(x, it, now));
+      else kids.push(h('span', { class: 'tripv-row' }, h('span', { class: 'tripv-lines' }, ...what.filter(Boolean)), pill));
       const btn = h('button', { type: 'button', class: 'tripv-card-head', 'aria-expanded': String(on), 'data-key': x.id,
         'aria-label': chipLabel(i + 1, x.chip.eta, x.chip.total) + (x.rec ? `, ${t('Προτεινόμενο')}` : ''), onclick: () => { if (!on) choose(x.id, true); } },
-        x.rec ? h('span', { class: 'tripv-rec' }, h('span', { class: 'tripv-tag' }, t('Προτεινόμενο')),
-          x.reasons.length ? h('span', { class: 'tripv-why' }, x.reasons.join(' · ')) : null) : null,
-        h('span', { class: 'tripv-row' }, h('span', { class: 'tripv-lines' }, ...what.filter(Boolean)), pill));
-      if (pill && x.chip.eta) chipPills.push({ pill, btn, it: its[i], n: i + 1, total: x.chip.total });
-      const kids = [btn];
-      if (on) {
-        // the tiles are for the eye; a screen reader hears the one sentence instead
-        if (x.summary.text) kids.push(h('div', { class: 'tripv-sum tabular' }, ...[
-          h('p', { class: 'visually-hidden' }, x.summary.text),
-          h('div', { class: 'tripv-stats', 'aria-hidden': 'true' }, x.summary.stats.map((s) => h('div', { class: `tripv-stat tripv-stat-${s.key}` },
-            icon(s.icon), h('span', { class: 'tripv-stat-n' }, s.value.text), h('span', { class: 'tripv-stat-l' }, s.label)))),
-          x.summary.estimated ? estFlag() : null].filter((y) => y != null)));
-        const steps = h('ol', { class: 'tripv-steps' }, x.steps.map((s) => stepEl(s, now)));
-        // where mid ends (js/sheet.js): a third into the second step of the open card, so it is clear the list goes on
-        const rows = steps.children;
-        const midEnd = i === 0 ? rows[1] || rows[0] : null;
-        if (midEnd) { midEnd.dataset.midEnd = rows[1] ? '0.33' : '1'; midSet = true; }
-        kids.push(steps);
-        if (x.notes.length) kids.push(h('ul', { class: 'tripv-notes' }, x.notes.map((n) => h('li', {}, icon('info'), h('span', {}, n)))));
+        ...kids.filter(Boolean));
+      if (pill && x.chip.eta) chipPills.push({ pill, btn, it, n: i + 1, total: x.chip.total });
+      lis.push(h('li', { class: `tripv-card${on ? ' is-open' : ''}${x.rec ? ' is-rec' : ''}` }, btn));
+      if (!on) return;
+      // the other options, in one line: «ή 🚶 24′ · ή 601 22:16 ↑»; mid ends with it
+      const others = models.map((y, j) => [y, its[j]]).filter(([y]) => y.id !== x.id);
+      if (others.length) {
+        const hint = h('button', { type: 'button', class: 'tripv-hint', 'aria-label': t('Δες τις άλλες επιλογές'), onclick: () => ctx.sheet?.snap('full') },
+          ...others.flatMap(([y, yit], j) => {
+            const b = yit.legs.find((l) => l.kind === 'bus');
+            const part = y.chip.kind === 'walk'
+              ? h('span', { class: 'tripv-hint-o' }, t('ή'), ' ', icon('walk'), ' ', y.chip.total?.text || '')
+              : h('span', { class: 'tripv-hint-o' }, t('ή'), ' ', ...y.chip.lines.map(badge), ' ', b?.departAt != null ? fmtClock(b.departAt) : (y.chip.total?.text || ''));
+            return [j ? h('span', { class: 'tripv-sep', 'aria-hidden': 'true' }, '·') : null, part];
+          }).filter(Boolean),
+          h('span', { class: 'tripv-hint-up', 'aria-hidden': 'true' }, '↑'));
+        hint.dataset.midEnd = '1'; midSet = true;
+        lis.push(h('li', { class: 'tripv-hint-li' }, hint));
+      } else {
+        btn.dataset.midEnd = '1'; midSet = true;
       }
-      return h('li', { class: `tripv-card${on ? ' is-open' : ''}${x.rec ? ' is-rec' : ''}` }, ...kids);
-    }));
+      // past mid: the tiles, the steps and the notes of the open option
+      const det = [];
+      if (x.summary.text) det.push(h('div', { class: 'tripv-sum tabular' }, ...[
+        h('p', { class: 'visually-hidden' }, x.summary.text),
+        h('div', { class: 'tripv-stats', 'aria-hidden': 'true' }, x.summary.stats.map((s) => h('div', { class: `tripv-stat tripv-stat-${s.key}` },
+          icon(s.icon), h('span', { class: 'tripv-stat-n' }, s.value.text), h('span', { class: 'tripv-stat-l' }, s.label)))),
+        x.summary.estimated ? estFlag() : null].filter((y) => y != null)));
+      det.push(h('ol', { class: 'tripv-steps' }, x.steps.map((s) => stepEl(s, now))));
+      if (x.notes.length) det.push(h('ul', { class: 'tripv-notes' }, x.notes.map((n) => h('li', {}, icon('info'), h('span', {}, n)))));
+      lis.push(h('li', { class: 'tripv-detail' }, ...det));
+    });
+    cards.replaceChildren(...lis);
     // the open card is not the first: mid ends a third into the first card's row (it still shows the answer)
     if (!midSet) cards.firstElementChild?.firstElementChild?.setAttribute('data-mid-end', '1');
     if (focused) [...cards.querySelectorAll('.tripv-card-head')].find((c) => c.dataset.key === focused)?.focus({ preventScroll: true });
@@ -444,6 +486,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     const text = titleOf(it, now).text;
     if (text !== lastTitle) { lastTitle = text; title.textContent = text; }
     for (const el of tiles) el.tick(now);
+    for (const c of counts) { const tx = countText(c.at, now); if (c.el.textContent !== tx) c.el.textContent = tx; }
     for (const c of chipPills) { // the chips' minutes count down with the clock
       const eta = etaOf(c.it, now);
       if (eta && c.pill.textContent !== eta.text) { c.pill.textContent = eta.text; c.btn.setAttribute('aria-label', chipLabel(c.n, eta, c.total)); }
