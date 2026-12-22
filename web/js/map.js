@@ -145,16 +145,10 @@ export function createMap(container, opts = {}) {
     ? { fill: '#1e2227', stroke: '#8ab4f8', text: '#e8eaed', halo: '#0f1216', accent: '#8ab4f8', casing: '#1e2227', walk: '#8ab4f8' }
     : { fill: '#ffffff', stroke: '#1a73e8', text: '#202124', halo: '#ffffff', accent: '#1a73e8', casing: '#ffffff', walk: '#4a78b8' });
 
-  // Trip focus (TEL-178): while a trip is on the map, only its stops are drawn and the base map fades behind it.
+  // Trip focus (TEL-178): while a trip is on the map, only its stops are drawn.
   let focusCodes = null; // Set of stop codes, or null
   const shownStops = () => (focusCodes
     ? { ...stopsFc, features: stopsFc.features.filter((f) => focusCodes.has(f.properties.code)) } : stopsFc);
-  function addDim() {
-    if (!focusCodes || map.getLayer('trip-dim')) return;
-    const before = map.getStyle().layers.find((l) => l.id.startsWith('ov-') || l.id.startsWith('user-acc'))?.id || symbolBefore;
-    map.addLayer({ id: 'trip-dim', type: 'background',
-      paint: { 'background-color': theme === 'dark' ? '#0f1216' : '#f3f3f1', 'background-opacity': 0.62 } }, before);
-  }
 
   function addStops() {
     const c = palette();
@@ -277,7 +271,7 @@ export function createMap(container, opts = {}) {
     map.addLayer({ id: 'user-acc-line', type: 'line', source: 'user-acc', paint: { 'line-color': c.accent, 'line-opacity': 0.35, 'line-width': 1 } }, before);
   }
 
-  const widthExpr = (w) => ['interpolate', ['exponential', 1.5], ['zoom'], 10, w * 0.35, 15, w, 19, w * 2.2];
+  const widthExpr = (w) => ['interpolate', ['exponential', 1.5], ['zoom'], 10, w * 0.6, 13, w * 0.85, 15, w, 19, w * 2.2]; // thicker when zoomed out, so a whole trip reads (TEL-178)
   function addOverlay(id) {
     const o = overlays.get(id);
     if (!o) return;
@@ -292,12 +286,12 @@ export function createMap(container, opts = {}) {
       map.addLayer({
         id: `${src}-casing`, type: 'line', source: src, filter: lineFilter,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': c.casing, 'line-width': widthExpr(7.5), 'line-dasharray': [0.01, 1.7] },
+        paint: { 'line-color': c.casing, 'line-width': widthExpr(6.5) },
       }, before);
       map.addLayer({
         id: `${src}-line`, type: 'line', source: src, filter: lineFilter,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': walk, 'line-width': widthExpr(4.5), 'line-dasharray': [0.01, 1.7] },
+        paint: { 'line-color': walk, 'line-width': widthExpr(3.5), 'line-dasharray': [2, 1.2] }, // short dashes, not dots (TEL-178)
       }, before);
     } else {
       const w = o.style.kind === 'ride' ? 7 : 5;
@@ -325,7 +319,6 @@ export function createMap(container, opts = {}) {
     styleReady = true;
     addPlaces(map, theme, lang());
     symbolBefore = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
-    addDim();
     addUserAccuracy();
     for (const id of overlays.keys()) addOverlay(id);
     addStops();
@@ -579,15 +572,17 @@ export function createMap(container, opts = {}) {
     const m = 28; // breathing room around the points
     // Nothing visible left once the padding is taken off (hidden / collapsing layout): the next resize or snap refits.
     if (container.clientWidth - sp.left - sp.right - 2 * m < 40 || container.clientHeight - sp.top - sp.bottom - 2 * m - 24 < 40) return;
-    // Zoom from cameraForBounds (with a margin), but centre with the real padding ourselves: letting fitBounds apply
-    // the padding itself double-counts it and pushes points under the sheet.
+    // Zoom worked out from the points' size on screen now. cameraForBounds adds the map's current padding to the one it
+    // is given, so after one padded move it found no fit and fell back to an unpadded fitBounds (TEL-178).
     try {
-      const cam = map.cameraForBounds(b, {
-        padding: { top: sp.top + m + 24, bottom: sp.bottom + m, left: sp.left + m, right: sp.right + m }, maxZoom, // +24 on top: pins grow upwards from their tip
-      });
-      if (!cam) throw new Error('no fit');
-      const big = Math.abs(cam.zoom - map.getZoom()) > 1.5 || metersBetween(api.getCenter(), { lat: b.getCenter().lat, lng: b.getCenter().lng }) > 1500;
-      const to = { center: b.getCenter(), zoom: cam.zoom, bearing: map.getBearing(), padding: sp, essential: false };
+      const nw = map.project(b.getNorthWest()), se = map.project(b.getSouthEast());
+      const w = Math.max(Math.abs(se.x - nw.x), 1), hgt = Math.max(Math.abs(se.y - nw.y), 1);
+      const availW = container.clientWidth - sp.left - sp.right - 2 * m, availH = container.clientHeight - sp.top - sp.bottom - 2 * m - 24; // +24: pins grow upwards
+      const zoom = Math.min(maxZoom, map.getZoom() + Math.log2(Math.min(availW / w, availH / hgt)));
+      if (!Number.isFinite(zoom)) throw new Error('no fit');
+      const c = b.getCenter();
+      const big = Math.abs(zoom - map.getZoom()) > 1.5 || metersBetween(api.getCenter(), { lat: c.lat, lng: c.lng }) > 1500;
+      const to = { center: c, zoom, bearing: map.getBearing(), padding: sp, essential: false };
       if (big) map.flyTo({ ...to, duration: 1200, curve: 1.2 }); // one smooth arc out and in, not a jump (TEL-178)
       else map.easeTo({ ...to, duration: 700 });
     } catch { map.fitBounds(b, { maxZoom, duration: 0 }); }
@@ -714,8 +709,6 @@ export function createMap(container, opts = {}) {
     setFocus(codes) {
       focusCodes = codes ? new Set([...codes].map(String)) : null;
       if (!styleReady) return;
-      if (!focusCodes && map.getLayer('trip-dim')) map.removeLayer('trip-dim');
-      addDim();
       map.getSource('stops')?.setData(shownStops());
     },
     clearOverlay(id) {
