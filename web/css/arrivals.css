@@ -23,7 +23,13 @@
 .stopv-head:not(.has-lines) ~ .stopv-acts { margin-top: 14px; }
 .stopv-head.is-up .stopv-titles { grid-column: 1 / -1; grid-row: 2; padding-bottom: 9px; } /* the same gap to the chips as at mid */
 .stopv-head.is-up .stopv-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 29px; white-space: normal; overflow-wrap: break-word; }
-.stopv-report { align-self: center; } /* quiet: the last thing on the card before the stop's number */
+/* TEL-168: the last row of the card, before the stop's number, as in Apple Maps: a card of its own, like the arrivals */
+.stopv-report { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 52px; padding: 0 14px 0 var(--space-4); border: 0; border-radius: var(--radius-card);
+  background: var(--card); color: var(--card-foreground); font: inherit; font-size: var(--text-md); font-weight: var(--weight-medium); text-align: left; cursor: pointer; }
+.stopv .stopv-report .icon { flex: none; width: 20px; height: 20px; color: var(--primary); }
+.stopv-report span { flex: 1; min-width: 0; }
+.stopv .stopv-report .icon:last-child { width: 18px; height: 18px; color: var(--muted-foreground); }
+.stopv-report:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .stopv-code { margin: 0; color: var(--muted-foreground); font-size: .85rem; text-align: center; }
 
 /* share, ✕ and ☆ are the card's round button, .g-circle (css/ui-kit.css) */

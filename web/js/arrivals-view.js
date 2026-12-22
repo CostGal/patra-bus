@@ -300,6 +300,7 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
   const tMO = new MutationObserver(() => setUp(upRow()));
   if (sheetEl) tMO.observe(sheetEl, { attributes: true, attributeFilter: ['class', 'data-state'] });
   const onUpper = () => setUp(upRow());
+  if (sheetEl && upRow()) head.classList.add('is-up'); // opened with the sheet already up (back from the report, TEL-168): nothing will cross that point
   sheetEl?.addEventListener('sheet:upper', onUpper);
   const onLeaveUp = () => setUp(false);
   sheetEl?.addEventListener('sheet:leave-full', onLeaveUp);
@@ -331,8 +332,8 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
   const status = h('p', { class: 'visually-hidden', role: 'status' });
   const codeLine = h('p', { class: 'stopv-code' }, t('Στάση {code}', { code }));
   // TEL-168: the report form, about this stop's data. The form gets the stop's code from app.js (reportCtx) and shows it.
-  const reportBtn = h('button', { type: 'button', class: 'btn ghost sm stopv-small stopv-report', onclick: () => ctx.navigate('#/report?kind=data') },
-    icon('alert'), t('Αναφορά προβλήματος'));
+  const reportBtn = h('button', { type: 'button', class: 'stopv-report', onclick: () => ctx.navigate('#/report?kind=data') },
+    icon('alert'), h('span', {}, t('Αναφορά προβλήματος')), icon('chevron'));
   root.append(head, banner, chipBar, acts, body, h('footer', { class: 'stopv-foot' }, foot, refreshBtn), reportBtn, codeLine, status);
   // where the chips go at low (TEL-227): centred on the line under the name, at 85% (LOW_SCALE), as many as fit.
   // Measured with the bar without its transform; css/glass.css moves and scales it by (1 - --l) of that, around the

@@ -185,7 +185,7 @@ The dictionary does not look at the city, so a Corfu word that is in it is accen
   (`platform.js` `mode === 'app'`), after the setup closes and the boot screen has left (`app.js`, `boot()`). `welcomeSeen` is set when it opens, not when it
   closes. Its emblem is the logo (`icon.svg`). It links to `#/report`. `?welcome` previews it without the flag. Motion: a spring for the card, keyframes for the
   decorations; with reduced motion a fade of at most 180 ms.
-- **Problem report** (`report-view.js`, `report.js`): category, text (10 to 2000 characters), optional email, a hidden honeypot field and
+- **Problem report** (`report-view.js`, `report.js`): opened from the menu or from a stop's last row (it then names the stop, and ✕, a pull down and the end all go back to it); category, text (10 to 2000 characters), optional email, a hidden honeypot field and
   the diagnostics shown before sending. Sent as `POST /api/report` with only the typed text plus `diag`. `diag` is a whitelist
   (`report.js:106-121`): app version, city, language, screen name and public stop/line code, os, browser, install mode, viewport
   size, online, theme, service worker on, demo. Never the URL query, coordinates, user agent or IP. The Worker checks it again
