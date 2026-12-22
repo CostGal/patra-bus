@@ -209,15 +209,18 @@ export function mergePlaces(local, remote) {
   return out;
 }
 
-// The street a query with an unknown house number means. Photon returns a street as several segments with the same
-// name; take the group of its best match and the segment nearest the group's average point (the middle of the street).
-// null when there is no street among the features.
-function pickStreet(ok) {
+const pt = (f) => ({ lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0] });
+// The street a query with a house number means. Photon returns a street as several parts with the same name, not always
+// all of them: the parts named like its best match. [] when there is no street among the features.
+function streetParts(ok) {
   const roads = ok.filter((f) => f.properties?.osm_key === 'highway' && f.properties?.name);
-  if (!roads.length) return null;
-  const k = searchKey(roads[0].properties.name);
-  const group = roads.filter((f) => searchKey(f.properties.name) === k);
-  const pt = (f) => ({ lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0] });
+  const k = roads.length && searchKey(roads[0].properties.name);
+  return roads.filter((f) => searchKey(f.properties.name) === k);
+}
+// The part nearest the parts' average point (the middle of the street), or null.
+function pickStreet(ok) {
+  const group = streetParts(ok);
+  if (!group.length) return null;
   const mid = group.reduce((a, f) => ({ lat: a.lat + pt(f).lat / group.length, lng: a.lng + pt(f).lng / group.length }), { lat: 0, lng: 0 });
   return group.reduce((a, b) => (haversine(mid, pt(b)) < haversine(mid, pt(a)) ? b : a));
 }
@@ -230,17 +233,33 @@ export function streetPlace(features) {
 }
 
 // TEL-497: the number's own spot on that street, estimated from our address file ("Πανεπιστημίου 226" lies between 224
-// and 240). Same shape as a Photon address, always `approx: true`. [] when the street or the number is not covered.
+// and 240). Same shape as a Photon address. Its area comes from the part of the street nearest the spot, not from the
+// street's middle: a long street crosses several. `locality` is the neighbourhood at that part's own middle, so it is
+// used only when that is near. `approx: true` unless the spot is sure and lies where Photon has the street (streets with
+// the same name share one entry in the file). [] when the street or the number is not covered.
+const SAME_AREA_M = 500;
+const STREET_PAD = 0.002; // degrees (~200 m) around the box of all the parts
+function onStreet(parts, at) {
+  const boxes = parts.map((f) => f.properties.extent || [pt(f).lng, pt(f).lat, pt(f).lng, pt(f).lat]); // west, north, east, south
+  const edge = (i, pick) => pick(...boxes.map((b) => b[i]));
+  return at.lng >= edge(0, Math.min) - STREET_PAD && at.lng <= edge(2, Math.max) + STREET_PAD
+    && at.lat >= edge(3, Math.min) - STREET_PAD && at.lat <= edge(1, Math.max) + STREET_PAD;
+}
 async function numberPlace(features, qNum) {
-  const street = pickStreet((features || []).filter((f) => mapPhoton(f)));
-  if (!street) return [];
-  const { name, city: town, district } = street.properties; // not `locality`: that is the middle segment's area
+  const ok = (features || []).filter((f) => mapPhoton(f));
+  const parts = streetParts(ok);
+  if (!parts.length) return [];
+  const { name } = parts[0].properties;
   const at = await findAddress(latinToGreek(name) ?? name, qNum);
   if (!at) return [];
+  const far = (f) => haversine(at, pt(f));
+  const here = onStreet(parts, at);
+  const part = parts.reduce((a, b) => (far(b) < far(a) ? b : a));
+  const { locality, city: town, district } = here ? part.properties : {};
   const place = mapPhoton({
     geometry: { coordinates: [at.lng, at.lat] },
-    properties: { street: name, housenumber: qNum, type: 'house', city: town, district },
-  }, { approx: true });
+    properties: { street: name, housenumber: qNum, type: 'house', locality: far(part) <= SAME_AREA_M ? locality : null, city: town, district },
+  }, { approx: !(at.sure && here) });
   return place ? [place] : [];
 }
 
@@ -250,7 +269,9 @@ async function typedPlace(q) {
   if (!qNum) return [];
   const street = stripNumber(q);
   const at = await findAddress(latinToGreek(street) ?? street, qNum);
-  return at && inArea(at) ? [{ kind: 'place', name: `${street} ${qNum}`, subtitle: `${t('Διεύθυνση')} · ${t('κατά προσέγγιση')}`, ...at, approx: true }] : [];
+  if (!at || !inArea(at)) return [];
+  const subtitle = t('Διεύθυνση') + (at.sure ? '' : ` · ${t('κατά προσέγγιση')}`);
+  return [{ kind: 'place', name: `${street} ${qNum}`, subtitle, lat: at.lat, lng: at.lng, ...(at.sure ? {} : { approx: true }) }];
 }
 
 // One Photon request → its raw features (cached per text and coarse position, so "Κορίνθου 5" and
@@ -289,10 +310,11 @@ async function fetchFeatures(text, ref, signal) {
   }
 }
 
-// At most two requests per search. The second runs only when the first gave no usable place (with a number: no place
-// with that number):
-//   Greek + number  → as typed, then the street without the number: the number's estimated spot, else the street
-//   Latin + number  → in Greek letters, then that without the number, the same way
+// At most two requests per search. The second runs only when the first gave no usable place (with a number: no sure
+// spot):
+//   Greek + number  → the street without the number (usually cached: it was typed just before) and the number's spot
+//                     from our file; when that is not sure, as typed: an exact house, else that spot, else the street
+//   Latin + number  → the same, in Greek letters
 //   Latin, no number → as typed (keeps "Lidl", "Jumbo"), then in Greek letters
 //   Greek, no number → as typed only
 async function photon(q, near, signal) {
@@ -301,10 +323,11 @@ async function photon(q, near, signal) {
   const greek = latinToGreek(q);
   const normal = (features) => features.map((f) => mapPhoton(f, { queryNumber: qNum })).filter(Boolean);
   const first = qNum && greek ? greek : q;
+  const street = qNum ? await fetchFeatures(stripNumber(first), ref, signal) : [];
+  const spot = qNum ? await numberPlace(street, qNum) : [];
+  if (spot.length && !spot[0].approx) return spot;
   const places = normal(await fetchFeatures(first, ref, signal));
   if (qNum && !places.some((p) => !p.approx)) {
-    const street = await fetchFeatures(stripNumber(first), ref, signal);
-    const spot = await numberPlace(street, qNum);
     return spot.length || places.length ? [...spot, ...places] : streetPlace(street);
   }
   if (places.length) return places;
