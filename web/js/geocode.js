@@ -5,6 +5,7 @@ import { t, N_, lang } from './i18n.js';
 import { searchKey } from './text.js';
 import { haversine, inArea } from './geo.js';
 import { city } from './cities.js';
+import { findAddress } from './addresses.js';
 
 const PHOTON = 'https://photon.komoot.io/api/';
 // TEL-309: without `lang`, Photon picks the names from the browser's Accept-Language, and a Greek phone that also lists
@@ -208,22 +209,39 @@ export function mergePlaces(local, remote) {
   return out;
 }
 
-// Street fallback: one place for a street whose house number OSM lacks. Photon returns a street as several
-// segments with the same name; take the group of its best match and the segment nearest the group's average
-// point (the middle of the street). No street among them → the first usable feature. Always `approx: true`.
+// The street a query with an unknown house number means. Photon returns a street as several segments with the same
+// name; take the group of its best match and the segment nearest the group's average point (the middle of the street).
+// null when there is no street among the features.
+function pickStreet(ok) {
+  const roads = ok.filter((f) => f.properties?.osm_key === 'highway' && f.properties?.name);
+  if (!roads.length) return null;
+  const k = searchKey(roads[0].properties.name);
+  const group = roads.filter((f) => searchKey(f.properties.name) === k);
+  const pt = (f) => ({ lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0] });
+  const mid = group.reduce((a, f) => ({ lat: a.lat + pt(f).lat / group.length, lng: a.lng + pt(f).lng / group.length }), { lat: 0, lng: 0 });
+  return group.reduce((a, b) => (haversine(mid, pt(b)) < haversine(mid, pt(a)) ? b : a));
+}
+
+// Street fallback: one place for a street whose house number OSM lacks: its middle. No street among the features →
+// the first usable one. Always `approx: true`.
 export function streetPlace(features) {
   const ok = (features || []).filter((f) => mapPhoton(f));
-  if (!ok.length) return [];
-  const roads = ok.filter((f) => f.properties?.osm_key === 'highway' && f.properties?.name);
-  let pick = ok[0];
-  if (roads.length) {
-    const k = searchKey(roads[0].properties.name);
-    const group = roads.filter((f) => searchKey(f.properties.name) === k);
-    const pt = (f) => ({ lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0] });
-    const mid = group.reduce((a, f) => ({ lat: a.lat + pt(f).lat / group.length, lng: a.lng + pt(f).lng / group.length }), { lat: 0, lng: 0 });
-    pick = group.reduce((a, b) => (haversine(mid, pt(b)) < haversine(mid, pt(a)) ? b : a));
-  }
-  return [mapPhoton(pick, { approx: true })];
+  return ok.length ? [mapPhoton(pickStreet(ok) || ok[0], { approx: true })] : [];
+}
+
+// TEL-497: the number's own spot on that street, estimated from our address file ("Πανεπιστημίου 226" lies between 224
+// and 240). Same shape as a Photon address, always `approx: true`. [] when the street or the number is not covered.
+async function numberPlace(features, qNum) {
+  const street = pickStreet((features || []).filter((f) => mapPhoton(f)));
+  if (!street) return [];
+  const { name, city: town, district, locality } = street.properties;
+  const at = await findAddress(latinToGreek(name) ?? name, qNum);
+  if (!at) return [];
+  const place = mapPhoton({
+    geometry: { coordinates: [at.lng, at.lat] },
+    properties: { street: name, housenumber: qNum, type: 'house', city: town, district, locality },
+  }, { approx: true });
+  return place ? [place] : [];
 }
 
 // One Photon request → its raw features (cached per text and coarse position, so "Κορίνθου 5" and
@@ -262,9 +280,10 @@ async function fetchFeatures(text, ref, signal) {
   }
 }
 
-// At most two requests per search. The second runs only when the first gave no usable place:
-//   Greek + number  → as typed, then the street without the number (street mode)
-//   Latin + number  → in Greek letters, then that without the number (street mode)
+// At most two requests per search. The second runs only when the first gave no usable place (with a number: no place
+// with that number):
+//   Greek + number  → as typed, then the street without the number: the number's estimated spot, else the street
+//   Latin + number  → in Greek letters, then that without the number, the same way
 //   Latin, no number → as typed (keeps "Lidl", "Jumbo"), then in Greek letters
 //   Greek, no number → as typed only
 async function photon(q, near, signal) {
@@ -274,8 +293,12 @@ async function photon(q, near, signal) {
   const normal = (features) => features.map((f) => mapPhoton(f, { queryNumber: qNum })).filter(Boolean);
   const first = qNum && greek ? greek : q;
   const places = normal(await fetchFeatures(first, ref, signal));
+  if (qNum && !places.some((p) => !p.approx)) {
+    const street = await fetchFeatures(stripNumber(first), ref, signal);
+    const spot = await numberPlace(street, qNum);
+    return spot.length || places.length ? [...spot, ...places] : streetPlace(street);
+  }
   if (places.length) return places;
-  if (qNum) return streetPlace(await fetchFeatures(stripNumber(first), ref, signal));
   if (greek) return normal(await fetchFeatures(greek, ref, signal));
   return places;
 }

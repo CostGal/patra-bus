@@ -151,6 +151,7 @@ const PAIRS = [
   ['απεικόνιση χάρτη', 'map rendering'],
   ['διαδρομές περπατήματος', 'walking routes'],
   ['αναζήτηση τόπων', 'place search'],
+  ['αριθμοί διευθύνσεων', 'house numbers'],
   ['στάσεις, γραμμές και αφίξεις', 'stops, lines and arrivals'],
 
   // ---- stops on a route (vehicle page) ----
