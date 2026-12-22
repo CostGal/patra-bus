@@ -13,11 +13,12 @@ const MAX_FAVS = 100;
 
 // lang defaults to 'el' (TEL-58, #33): the first-run setup (TEL-74, js/setup.js) stores the language the user picks,
 // pre-selected from the system language; 'el' only applies to whoever skips that step.
-// usageStats: anonymous daily counts are on unless the user switches them off (CLAUDE.md rule 4, js/usage.js).
+// usageStats has no default: absent = not answered yet, and nothing is counted until it is true (CLAUDE.md rule 4,
+// js/usage.js, js/stats-ask.js; TEL-501). Before TEL-501 it was on by default and only a «no» was stored.
 // Dropped (TEL-280): walkSpeed (left Settings in TEL-251, walk.js ignores it) and legendSeen (unused since TEL-65); a stored
 // value of either is simply not read back (cleanSettings keeps only the keys below). Dropped the same way (TEL-446):
 // bufferMin, the «Περιθώριο στη στάση» setting, which nothing read (the trip uses a fixed 2 minutes).
-export const DEFAULT_SETTINGS = Object.freeze({ theme: 'auto', lang: 'el', usageStats: true });
+export const DEFAULT_SETTINGS = Object.freeze({ theme: 'auto', lang: 'el' });
 const VALID = {
   theme: (v) => ['auto', 'light', 'dark'].includes(v),
   lang: (v) => ['auto', 'el', 'en'].includes(v),

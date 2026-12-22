@@ -21,7 +21,7 @@ test('defaults', () => {
   assert.deepEqual(s.getFavorites(), []);
   assert.deepEqual(s.getRecents('stop'), []);
   assert.deepEqual(s.getRecents('place'), []);
-  assert.deepEqual(s.getSettings(), { theme: 'auto', lang: 'el', usageStats: true });
+  assert.deepEqual(s.getSettings(), { theme: 'auto', lang: 'el' });
   assert.deepEqual(s.getSettings(), { ...DEFAULT_SETTINGS });
   assert.equal(s.isFavorite('1011'), false);
 });
@@ -124,7 +124,7 @@ test('settings: set, validate, reject unknown', () => {
   assert.equal(s.setSetting('theme', 'dark'), true);
   assert.equal(s.setSetting('walkSpeed', 'fast'), false); // dropped in TEL-280
   assert.equal(s.setSetting('bufferMin', 5), false); // dropped in TEL-446
-  assert.deepEqual(s.getSettings(), { theme: 'dark', lang: 'el', usageStats: true });
+  assert.deepEqual(s.getSettings(), { theme: 'dark', lang: 'el' });
   assert.equal(s.setSetting('theme', 'blue'), false);
   assert.equal(s.setSetting('nope', 1), false);
   assert.equal(s.getSettings().theme, 'dark');
@@ -157,7 +157,7 @@ test('settings: the usage choice and markers are validated and survive a setting
   assert.equal(kept.usageMonth, '2026-10');
   assert.equal(kept.usageNew, true);
   s.clearAll();
-  assert.equal(s.getSettings().usageStats, true);
+  assert.equal(s.getSettings().usageStats, undefined, 'not answered: off (TEL-501)');
   assert.equal(s.getSettings().usageInstall, undefined);
 });
 

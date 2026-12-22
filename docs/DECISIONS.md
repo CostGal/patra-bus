@@ -4,6 +4,12 @@ Product decisions by Kostas that a session cannot read from the code. Newest fir
 decided, and what it means for the work. A decision changes only with a new entry here; the Notion card is the history.
 The list of features (keep / cut / later) is the Notion card TEL-216.
 
+## 2026-12-22: the anonymous counts are off until the user says yes (TEL-501)
+- Nothing is counted before a «Ναι». The app asks once, with a small glass card above the sheet on home, from the second
+  session on: two equal buttons, one tap. Leaving home without an answer is a «Όχι», and it does not ask again.
+- Never together with the install card, which waits for the next session. Not asked with Global Privacy Control.
+- Devices counted until now stop until they say yes, so the totals on `/stats` drop after the release. That is expected.
+
 ## 2026-12-05: the 1.0 feature list (TEL-216)
 - Kostas went through the list on 2026-12-05 and 2026-12-06. The full list, in three parts (A: in the working 1.0, B: mockups only,
   for the investor presentation, Γ: after 1.0), is the Notion card TEL-216.
