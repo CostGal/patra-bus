@@ -35,7 +35,7 @@ function fallbackApi(reason) {
   return {
     available: false, reason, ready: Promise.resolve(),
     setStops: noop, setCity: noop, highlightStop: noop, setUserFix: noop, setVehicles: noop, clearVehicles: noop,
-    setOverlay: noop, clearOverlay: noop, setFocus: noop, setMarkers: noop, clearMarkers: noop, flyTo: noop, fitTo: noop,
+    setOverlay: noop, setOverlayData: noop, clearOverlay: noop, setFocus: noop, setMarkers: noop, clearMarkers: noop, flyTo: noop, fitTo: noop,
     setPadding: noop, recenter: noop, setTheme: noop, setFollow: noop, resetNorth: noop, getCenter: () => ({ ...city().center }),
   };
 }
@@ -145,16 +145,10 @@ export function createMap(container, opts = {}) {
     ? { fill: '#1e2227', stroke: '#8ab4f8', text: '#e8eaed', halo: '#0f1216', accent: '#8ab4f8', casing: '#1e2227', walk: '#8ab4f8' }
     : { fill: '#ffffff', stroke: '#1a73e8', text: '#202124', halo: '#ffffff', accent: '#1a73e8', casing: '#ffffff', walk: '#4a78b8' });
 
-  // Trip focus (TEL-178): while a trip is on the map, only its stops are drawn and the base map fades behind it.
+  // Trip focus (TEL-178): while a trip is on the map, only its stops are drawn.
   let focusCodes = null; // Set of stop codes, or null
   const shownStops = () => (focusCodes
     ? { ...stopsFc, features: stopsFc.features.filter((f) => focusCodes.has(f.properties.code)) } : stopsFc);
-  function addDim() {
-    if (!focusCodes || map.getLayer('trip-dim')) return;
-    const before = map.getStyle().layers.find((l) => l.id.startsWith('ov-') || l.id.startsWith('user-acc'))?.id || symbolBefore;
-    map.addLayer({ id: 'trip-dim', type: 'background',
-      paint: { 'background-color': theme === 'dark' ? '#0f1216' : '#f3f3f1', 'background-opacity': 0.62 } }, before);
-  }
 
   function addStops() {
     const c = palette();
@@ -277,32 +271,46 @@ export function createMap(container, opts = {}) {
     map.addLayer({ id: 'user-acc-line', type: 'line', source: 'user-acc', paint: { 'line-color': c.accent, 'line-opacity': 0.35, 'line-width': 1 } }, before);
   }
 
-  const widthExpr = (w) => ['interpolate', ['exponential', 1.5], ['zoom'], 10, w * 0.35, 15, w, 19, w * 2.2];
+  const widthExpr = (w) => ['interpolate', ['exponential', 1.5], ['zoom'], 10, w * 0.6, 13, w * 0.85, 15, w, 19, w * 2.2]; // thicker when zoomed out, so a whole trip reads (TEL-178)
   function addOverlay(id) {
     const o = overlays.get(id);
     if (!o) return;
     const c = palette();
     const src = `ov-${id}`;
-    const before = symbolBefore;
+    // a trip sits above street names and shields, so nothing cuts it; still under our stop icons (TEL-178)
+    const before = o.style.top ? map.getStyle().layers.find((l) => l.id.startsWith('stops'))?.id : symbolBefore;
     const lineFilter = ['in', ['geometry-type'], ['literal', ['LineString', 'MultiLineString']]];
     map.addSource(src, { type: 'geojson', data: o.fc });
-    const color = o.style.color || c.accent;
+    // a trip in dark mode: a deeper blue than the pale accent, so the white edge shows (Kostas, TEL-178)
+    const color = o.style.color || (o.style.top && theme === 'dark' ? '#3b82f6' : c.accent);
+    if (o.style.kind === 'stops') { // the stops a ride passes: small rings on the line
+      map.addLayer({
+        id: `${src}-line`, type: 'circle', source: src, minzoom: 12,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 2.5, 15, 4, 18, 6],
+          'circle-color': '#ffffff', 'circle-stroke-color': color,
+          'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 2.5],
+        },
+      }, before);
+      return;
+    }
     if (o.style.kind === 'walk') {
       const walk = o.style.color || c.walk;
       map.addLayer({
         id: `${src}-casing`, type: 'line', source: src, filter: lineFilter,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': c.casing, 'line-width': widthExpr(7.5), 'line-dasharray': [0.01, 1.7] },
+        paint: { 'line-color': o.style.top ? '#ffffff' : c.casing, 'line-width': widthExpr(6.5) },
       }, before);
       map.addLayer({
         id: `${src}-line`, type: 'line', source: src, filter: lineFilter,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': walk, 'line-width': widthExpr(4.5), 'line-dasharray': [0.01, 1.7] },
+        paint: { 'line-color': walk, 'line-width': widthExpr(3.5), 'line-dasharray': [2, 1.2] }, // short dashes, not dots (TEL-178)
       }, before);
     } else {
-      const w = o.style.kind === 'ride' ? 7 : 5;
-      // a ride in its line's colour gets a dark edge, so a yellow line still reads over yellow streets (TEL-178)
-      const edge = o.style.kind === 'ride' && o.style.color ? (theme === 'dark' ? '#000000' : '#202124') : c.casing;
+      const w = o.style.kind === 'ride' ? 8 : 5;
+      // a ride in its line's colour gets a dark edge, so a yellow line still reads over yellow streets; a trip's ride
+      // (always the app's blue) gets a white edge in both themes (Kostas, TEL-178)
+      const edge = o.style.top ? '#ffffff' : o.style.kind === 'ride' && o.style.color ? (theme === 'dark' ? '#000000' : '#202124') : c.casing;
       map.addLayer({
         id: `${src}-casing`, type: 'line', source: src, filter: lineFilter,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -325,7 +333,6 @@ export function createMap(container, opts = {}) {
     styleReady = true;
     addPlaces(map, theme, lang());
     symbolBefore = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
-    addDim();
     addUserAccuracy();
     for (const id of overlays.keys()) addOverlay(id);
     addStops();
@@ -579,15 +586,17 @@ export function createMap(container, opts = {}) {
     const m = 28; // breathing room around the points
     // Nothing visible left once the padding is taken off (hidden / collapsing layout): the next resize or snap refits.
     if (container.clientWidth - sp.left - sp.right - 2 * m < 40 || container.clientHeight - sp.top - sp.bottom - 2 * m - 24 < 40) return;
-    // Zoom from cameraForBounds (with a margin), but centre with the real padding ourselves: letting fitBounds apply
-    // the padding itself double-counts it and pushes points under the sheet.
+    // Zoom worked out from the points' size on screen now. cameraForBounds adds the map's current padding to the one it
+    // is given, so after one padded move it found no fit and fell back to an unpadded fitBounds (TEL-178).
     try {
-      const cam = map.cameraForBounds(b, {
-        padding: { top: sp.top + m + 24, bottom: sp.bottom + m, left: sp.left + m, right: sp.right + m }, maxZoom, // +24 on top: pins grow upwards from their tip
-      });
-      if (!cam) throw new Error('no fit');
-      const big = Math.abs(cam.zoom - map.getZoom()) > 1.5 || metersBetween(api.getCenter(), { lat: b.getCenter().lat, lng: b.getCenter().lng }) > 1500;
-      const to = { center: b.getCenter(), zoom: cam.zoom, bearing: map.getBearing(), padding: sp, essential: false };
+      const nw = map.project(b.getNorthWest()), se = map.project(b.getSouthEast());
+      const w = Math.max(Math.abs(se.x - nw.x), 1), hgt = Math.max(Math.abs(se.y - nw.y), 1);
+      const availW = container.clientWidth - sp.left - sp.right - 2 * m, availH = container.clientHeight - sp.top - sp.bottom - 2 * m - 24; // +24: pins grow upwards
+      const zoom = Math.min(maxZoom, map.getZoom() + Math.log2(Math.min(availW / w, availH / hgt)));
+      if (!Number.isFinite(zoom)) throw new Error('no fit');
+      const c = b.getCenter();
+      const big = Math.abs(zoom - map.getZoom()) > 1.5 || metersBetween(api.getCenter(), { lat: c.lat, lng: c.lng }) > 1500;
+      const to = { center: c, zoom, bearing: map.getBearing(), padding: sp, essential: false };
       if (big) map.flyTo({ ...to, duration: 1200, curve: 1.2 }); // one smooth arc out and in, not a jump (TEL-178)
       else map.easeTo({ ...to, duration: 700 });
     } catch { map.fitBounds(b, { maxZoom, duration: 0 }); }
@@ -707,15 +716,20 @@ export function createMap(container, opts = {}) {
 
     setOverlay(id, fc, style = {}) {
       if (styleReady) removeOverlayFromMap(id);
-      overlays.set(id, { fc, style: { kind: style.kind || 'route', color: style.color, estimated: !!style.estimated } });
+      overlays.set(id, { fc, style: { kind: style.kind || 'route', color: style.color, estimated: !!style.estimated, top: !!style.top } });
       if (styleReady) addOverlay(id);
+    },
+    // new geometry for an overlay already on the map, without rebuilding its layers (the trip's draw-in animation)
+    setOverlayData(id, fc) {
+      const o = overlays.get(id);
+      if (!o) return;
+      o.fc = fc;
+      if (styleReady) map.getSource(`ov-${id}`)?.setData(fc);
     },
     // codes: the stop codes to keep (a trip's), or null to show every stop and the full map again
     setFocus(codes) {
       focusCodes = codes ? new Set([...codes].map(String)) : null;
       if (!styleReady) return;
-      if (!focusCodes && map.getLayer('trip-dim')) map.removeLayer('trip-dim');
-      addDim();
       map.getSource('stops')?.setData(shownStops());
     },
     clearOverlay(id) {
@@ -791,7 +805,7 @@ export function createMap(container, opts = {}) {
     fitTo(points, o = {}) {
       const pts = (points || []).filter(okPoint);
       if (!pts.length) return;
-      lastFit = { pts, o };
+      lastFit = { pts, o, at: Date.now() };
       doFit();
     },
     // Glides the point (default: the user's location, if known) to the centre of the part of the map left clear, at the
@@ -803,7 +817,15 @@ export function createMap(container, opts = {}) {
       map.easeTo({ center: ll(to), padding: safePadding(), duration: 450, essential: false });
     },
     setPadding(p) {
+      const prev = pad;
       pad = { top: 0, bottom: 0, left: 0, right: 0, ...p };
+      // A fit asked with settle: true follows the sheet for 3 s after it, while the sheet takes its real height (a
+      // trip's card replacing the loading rows), so the start of the trip does not end up under it (TEL-178).
+      const moved = prev.bottom !== pad.bottom || prev.top !== pad.top;
+      if (moved && lastFit?.o.settle && Date.now() - lastFit.at < 3000) {
+        clearTimeout(refitTimer);
+        refitTimer = setTimeout(() => { if (lastFit) doFit(); }, 150);
+      }
       // Kept for the next fit or fly only: the map stays still when the sheet moves (Kostas, TEL-222: only a touch on
       // the map moves the map)
     },

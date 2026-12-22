@@ -229,10 +229,15 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   sheetEl?.addEventListener('sheet:leave-full', onLeaveUp);
   // the sheet comes to rest at low or mid after it moved there: the trip fits the part of the map above it (U13).
   // Not when only its content changed height (same state), and never while it is up.
+  // One exception: the first settle after the first fit. The card replaced the loading rows, mid got its real height,
+  // and the fit made before it would leave the start of the trip under the sheet (TEL-178).
   let settledAt = sheetEl?.dataset.state || '';
+  let firstSettle = true;
   const onSettleMap = () => {
     const st = sheetEl.dataset.state;
-    if (st === settledAt) return;
+    const again = firstSettle && fitted;
+    if (fitted) firstSettle = false;
+    if (st === settledAt && !again) return;
     settledAt = st;
     if ((st === 'peek' || st === 'half') && ctx.map) try { fit(); } catch (err) { console.warn('[trip map]', err); }
   };
@@ -293,7 +298,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   const tripKey = (it) => `${it.id}|` + it.legs.map((l) => (l.kind === 'bus'
     ? `b${l.routeCode}:${l.boardIndex}-${l.alightIndex}${l.orderEstimated ? '~' : ''}`
     : `w${l.geometry?.length || 0}`)).join(',');
-  const fit = () => { if (fitPts?.length) ctx.map.fitTo(fitPts, { maxZoom: 16 }); };
+  const fit = () => { if (fitPts?.length) ctx.map.fitTo(fitPts, { maxZoom: 16, settle: true }); };
   function mapTrip(it, tap) {
     if (!ctx.map) return; // #app.no-map: the list works on its own
     try {
@@ -400,7 +405,14 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       lis.push(h('li', { class: `tripv-card${on ? ' is-open' : ''}${x.rec ? ' is-rec' : ''}` }, btn));
       if (!on) return;
       // the other options, in one line: «ή 🚶 24′ · ή 601 22:16 ↑»; mid ends with it
-      const others = models.map((y, j) => [y, its[j]]).filter(([y]) => y.id !== x.id);
+      const seen = new Set(); // two options that read the same («ή 601 23:37») show once
+      const others = models.map((y, j) => [y, its[j]]).filter(([y, yit]) => {
+        if (y.id === x.id) return false;
+        const b = yit.legs.find((l) => l.kind === 'bus');
+        const k = y.chip.kind === 'walk' ? `w${y.chip.total?.text}` : `${y.chip.lines.map((l) => l.code ?? l).join('+')}@${b?.departAt != null ? fmtClock(b.departAt) : ''}`;
+        if (seen.has(k)) return false;
+        seen.add(k); return true;
+      });
       if (others.length) {
         const hint = h('button', { type: 'button', class: 'tripv-hint', 'aria-label': t('Δες τις άλλες επιλογές'), onclick: () => ctx.sheet?.snap('full') },
           ...others.flatMap(([y, yit], j) => {

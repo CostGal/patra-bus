@@ -25,8 +25,9 @@ const coords = (o) => o.fc.features[0].geometry.coordinates;
 
 test('direct trip: walk, ride, walk, in order, ids trip-0..2; 2 markers', () => {
   const f = tripFeatures(direct(), DATA);
-  assert.deepEqual(f.overlays.map((o) => o.id), ['trip-0', 'trip-1', 'trip-2']);
-  assert.deepEqual(f.overlays.map((o) => o.style.kind), ['walk', 'ride', 'walk']);
+  assert.deepEqual(f.overlays.map((o) => o.id), ['trip-0', 'trip-1', 'trip-2', 'trip-stops']);
+  assert.deepEqual(f.overlays.map((o) => o.style.kind), ['walk', 'ride', 'walk', 'stops']);
+  assert.equal(f.overlays[3].fc.features.length, 2); // the ride goes by stops 2 and 3
   assert.deepEqual(f.markers.map((m) => m.kind), ['board', 'alight']);
 });
 
@@ -43,10 +44,11 @@ test('a walk of 20 m is not drawn', () => {
   assert.equal(tripFeatures(it, DATA).overlays.length, 0);
 });
 
-test("the ride has the line's colour; an unknown line has none", () => {
-  assert.equal(tripFeatures(direct(), DATA).overlays[1].style.color, '#1a7f37');
+test("the ride is the app's blue (no colour); with appColor: false it has the line's colour, an unknown line none", () => {
+  assert.ok(!('color' in tripFeatures(direct(), DATA).overlays[1].style));
+  assert.equal(tripFeatures(direct(), { ...DATA, appColor: false }).overlays[1].style.color, '#1a7f37');
   const it = { id: 'x', legs: [bus('0931', '999', 0, 2)] };
-  const o = tripFeatures(it, DATA).overlays[0];
+  const o = tripFeatures(it, { ...DATA, appColor: false }).overlays[0];
   assert.equal(o.style.kind, 'ride');
   assert.ok(!('color' in o.style));
 });
@@ -69,7 +71,7 @@ test("a loop route (a stop twice): the leg's own indexes are used", () => {
 
 test('a guessed stop order: exactly 2 points, marked estimated', () => {
   const it = { id: 'e', legs: [bus('0931', '608', 0, 3, { orderEstimated: true })] };
-  const o = tripFeatures(it, DATA).overlays[0];
+  const o = tripFeatures(it, { ...DATA, appColor: false }).overlays[0];
   assert.equal(coords(o).length, 2);
   assert.equal(o.style.estimated, true);
   assert.equal(o.style.color, '#1a7f37');
@@ -78,11 +80,11 @@ test('a guessed stop order: exactly 2 points, marked estimated', () => {
 test('transfer: two stops → 5 overlays and 4 markers; the same stop → 4 overlays and 3 markers', () => {
   const two = { id: 't2', legs: [walk(HOME, stopByCode.get('1')), bus('0931', '608', 0, 1), walk(stopByCode.get('2'), stopByCode.get('3'), 200), bus('r2', '501', 0, 2), walk(stopByCode.get('5'), DEST)] };
   let f = tripFeatures(two, DATA);
-  assert.equal(f.overlays.length, 5);
+  assert.equal(f.overlays.filter((o) => o.style.kind !== 'stops').length, 5);
   assert.equal(f.markers.length, 4);
   const one = { id: 't1', legs: [walk(HOME, stopByCode.get('1')), bus('0931', '608', 0, 2), bus('r2', '501', 0, 2), walk(stopByCode.get('5'), DEST)] };
   f = tripFeatures(one, DATA);
-  assert.equal(f.overlays.length, 4);
+  assert.equal(f.overlays.filter((o) => o.style.kind !== 'stops').length, 4);
   assert.deepEqual(f.markers.map((m) => `${m.kind}:${m.code}`), ['board:1', 'board:3', 'alight:5']);
 });
 
@@ -127,10 +129,10 @@ test('drawTrip draws every overlay and the markers; clearTrip removes them all',
   globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) }); // no shapes.json here
   const { points } = drawTrip(map, direct(), DATA);
   assert.ok(points.length >= 6);
-  assert.deepEqual(calls, ['set trip-0', 'set trip-1', 'set trip-2', 'markers trip 2']);
+  assert.deepEqual(calls, ['set trip-0', 'set trip-1', 'set trip-2', 'set trip-stops', 'markers trip 2']);
   calls.length = 0;
   clearTrip(map);
-  assert.deepEqual(calls, ['clear trip-0', 'clear trip-1', 'clear trip-2', 'clearMarkers trip']);
+  assert.deepEqual(calls, ['clear trip-0', 'clear trip-1', 'clear trip-2', 'clear trip-stops', 'clearMarkers trip']);
 });
 
 test('trip-map.js imports only ./data.js and asks for nothing itself', () => {
@@ -145,4 +147,14 @@ test('trip focus: the stops of the ride are listed; appColor drops the line colo
   assert.ok(f.stops.size >= 2);
   for (const c of f.stops) assert.equal(typeof c, 'string');
   assert.equal(tripFeatures(direct(), { ...DATA, appColor: true }).overlays[1].style.color, undefined);
+});
+
+test('draw-in: partialFC keeps the end of the line; 0 is a point at the end', async () => {
+  const { partialFC } = await import('../web/js/trip-map.js');
+  const c = [[21.730, 38.240], [21.732, 38.240], [21.734, 38.240]];
+  const half = partialFC(c, Math.hypot(0.002 * Math.cos(38.24 * Math.PI / 180), 0)).features[0].geometry.coordinates;
+  assert.deepEqual(half[half.length - 1], c[2]);
+  assert.ok(Math.abs(half[0][0] - 21.732) < 1e-9);
+  const none = partialFC(c, 0).features[0].geometry.coordinates;
+  assert.deepEqual(none, [c[2], c[2]]);
 });

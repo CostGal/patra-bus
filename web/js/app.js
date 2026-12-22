@@ -379,7 +379,9 @@ const LOC_ERR = {
   unavailable: N_('Η τοποθεσία δεν είναι διαθέσιμη αυτή τη στιγμή.'),
   insecure: N_('Η τοποθεσία χρειάζεται ασφαλή σύνδεση (https).'),
 };
+let lastFix = null; // the latest GPS fix, kept only in memory: a trip opens framed on you and the destination (TEL-178)
 function onLocation(fix, status) {
+  lastFix = fix || lastFix;
   map?.setUserFix(fix);
   if (fix && wantFix) { wantFix = false; setLocMode('centre'); }
   if (!fix && wantFix && status !== 'locating' && status !== 'idle') {
@@ -1138,7 +1140,10 @@ async function route() {
         map.setMarkers('pin', [{ ...p, kind: 'pin' }]); // teardown() clears it
       }
       document.title = `${t('Διαδρομή')} · ${title()}`;
-      map.flyTo(dest, 16); // once; focusPt stays null until TEL-295 fits the whole trip
+      // once; focusPt stays null until TEL-295 fits the whole trip. Framing you and the destination now means the route
+      // fit later is a small glide, not a jump to the pin and back out (TEL-178).
+      map.setFocus([]); // the other stops step back now; the trip's own come with it (js/trip-map.js)
+      if (lastFix && inArea(lastFix)) map.fitTo([lastFix, dest], { maxZoom: 16 }); else map.flyTo(dest, 15);
       const plan = makeTripPlan(dest, back);
       const lineFor = (code) => data.lineByCode.get(String(code));
       await mount(() => import('./trip-view.js'), (m) => m.mountTrip(content, ctx, {

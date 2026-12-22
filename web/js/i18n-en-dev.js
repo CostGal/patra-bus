@@ -1,4 +1,4 @@
-// Greek source string -> English for js/dev-tools.js (TEL-455). Same rules as i18n-en.js.
+// Greek source string -> English for js/dev-tools.js (TEL-455) and js/dev-switch.js. Same rules as i18n-en.js.
 export const PAIRS = [
   ['Κανονικά δεδομένα', 'Real data'],
   ['Server κάτω', 'Server down'],
@@ -17,5 +17,10 @@ export const PAIRS = [
   ['Άνοιξε μια στάση', 'Open a stop'],
   ['Εργαλεία dev', 'Dev tools'],
   ['Δοκιμή κατάστασης', 'Test a state'],
+  ['Ποιο branch βλέπεις', 'Which branch you see'],
+  ['Το κανονικό dev', 'The usual dev'],
+  ['Κλειστό PR', 'Closed PR'],
+  ['Φόρτωση…', 'Loading…'],
+  ['Η λίστα δεν φορτώθηκε', 'The list did not load'],
   ['Καθάρισμα και φόρτωση ξανά', 'Clear and reload'],
 ];

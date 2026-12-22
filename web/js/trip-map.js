@@ -56,14 +56,16 @@ const lineFC = (coords) => ({ type: 'FeatureCollection', features: [{ type: 'Fea
 const metersApprox = (a, b) => Math.hypot((a.lng - b.lng) * 111320 * KM_LNG(a.lat), (a.lat - b.lat) * 110540);
 
 // data: { routeByCode, stopByCode, lineByCode, shapes? } → { overlays: [{ id, fc, style }], markers, points }
-// appColor: draw every ride in the app's own colour, not the line's (test switch ?tripmap=blue, TEL-178)
-export function tripFeatures(it, { routeByCode, stopByCode, lineByCode, shapes, appColor = false } = {}) {
-  const overlays = [], markers = [], points = [], stops = new Set();
+// Every ride is the app's own blue (Kostas, TEL-178): the line's colour stays on its badge. appColor: false keeps the
+// line's colour (no caller does now). stops: the codes to keep on the map (board and get off); passing: the stops a
+// ride goes by, drawn as small rings on the line.
+export function tripFeatures(it, { routeByCode, stopByCode, lineByCode, shapes, appColor = true } = {}) {
+  const overlays = [], markers = [], points = [], stops = new Set(), passing = [];
   const legs = it?.legs || [];
   const add = (coords, style) => {
     const c = (coords || []).filter(okLL);
     if (c.length < 2) return;
-    overlays.push({ id: `trip-${overlays.length}`, fc: lineFC(c), style });
+    overlays.push({ id: `trip-${overlays.length}`, fc: lineFC(c), style: { ...style, top: true } });
     for (const [lng, lat] of c) points.push({ lat, lng });
   };
   for (const leg of legs) {
@@ -84,7 +86,10 @@ export function tripFeatures(it, { routeByCode, stopByCode, lineByCode, shapes, 
         if (okPt(a) && okPt(b)) add([toLL(a), toLL(b)], leg.orderEstimated ? { ...style, estimated: true } : style);
       } else {
         add(rideGeometry(route, stopByCode, shapes?.[String(leg.routeCode)], leg.boardIndex, leg.alightIndex), style);
-        for (const c of route.stops.slice(leg.boardIndex, leg.alightIndex + 1)) stops.add(String(c));
+        for (const c of route.stops.slice(leg.boardIndex + 1, leg.alightIndex)) {
+          const st = stopByCode.get(String(c));
+          if (okPt(st)) passing.push(toLL(st));
+        }
       }
       if (okPt(leg.board)) markers.push({ ...leg.board, kind: 'board', label: leg.board.displayName });
       if (okPt(leg.alight)) markers.push({ ...leg.alight, kind: 'alight', label: leg.alight.displayName });
@@ -93,6 +98,7 @@ export function tripFeatures(it, { routeByCode, stopByCode, lineByCode, shapes, 
   // a transfer at the same stop: one marker there, the board one
   const same = (m, n) => (m.code != null && m.code === n.code) || (m.lat === n.lat && m.lng === n.lng);
   const kept = markers.filter((m) => m.kind !== 'alight' || !markers.some((n) => n.kind === 'board' && same(m, n)));
+  if (passing.length) overlays.push({ id: 'trip-stops', fc: { type: 'FeatureCollection', features: passing.map((c) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } })) }, style: { kind: 'stops', top: true } });
   return { overlays, markers: kept, points, stops };
 }
 
@@ -110,17 +116,71 @@ const shapesNow = () => (sh.base === loadShapes() ? sh.now : null);
 let drawn = []; // overlay ids on the map now
 let gen = 0; // bumped by every draw and clear: a late shapes.json redraws only the trip it was asked for
 
-const appColor = () => { try { return new URLSearchParams(location.search).get('tripmap') === 'blue'; } catch { return false; } };
-
 function paint(map, it, data) {
-  const f = tripFeatures(it, { ...data, shapes: shapesNow(), appColor: appColor() });
+  const f = tripFeatures(it, { ...data, shapes: shapesNow() });
   map.setFocus?.(f.stops);
   const ids = f.overlays.map((o) => o.id);
   for (const id of drawn) if (!ids.includes(id)) map.clearOverlay(id);
   for (const o of f.overlays) map.setOverlay(o.id, o.fc, o.style);
   drawn = ids;
+  drawIn(map, f.overlays);
   map.setMarkers('trip', f.markers);
   return f;
+}
+
+// ---------------------------------------------------------------- draw-in (Kostas, TEL-178)
+// The trip draws itself from the destination back to you in 1.5 s, so you see where it ends first. Each frame only
+// changes the lines' data. The stops' rings come in at the end. No motion when the phone asks for less.
+const DRAW_MS = 1500;
+let anim = 0;
+const seg = (a, b) => Math.hypot((a[0] - b[0]) * KM_LNG(a[1]), a[1] - b[1]);
+// the last `len` of a line (the part nearest its end), cut at the right point
+function tail(coords, len) {
+  const out = [coords[coords.length - 1]];
+  let left = len;
+  for (let i = coords.length - 1; i > 0 && left > 0; i--) {
+    const d = seg(coords[i], coords[i - 1]);
+    if (d <= left) { out.unshift(coords[i - 1]); left -= d; continue; }
+    const t = left / d;
+    out.unshift([coords[i][0] + (coords[i - 1][0] - coords[i][0]) * t, coords[i][1] + (coords[i - 1][1] - coords[i][1]) * t]);
+    left = 0;
+  }
+  return out;
+}
+export const partialFC = (coords, len) => lineFC(len > 0 ? tail(coords, len) : [coords[coords.length - 1], coords[coords.length - 1]]);
+function drawIn(map, overlays) {
+  const me = ++anim;
+  const raf = globalThis.requestAnimationFrame;
+  const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  if (!raf || reduce || !map.setOverlayData) return;
+  const lines = overlays.filter((o) => o.style.kind !== 'stops').map((o) => {
+    const c = o.fc.features[0].geometry.coordinates;
+    let L = 0;
+    for (let i = 1; i < c.length; i++) L += seg(c[i - 1], c[i]);
+    return { id: o.id, c, L, fc: o.fc };
+  });
+  const rings = overlays.find((o) => o.style.kind === 'stops');
+  const total = lines.reduce((n, l) => n + l.L, 0);
+  if (!total) return;
+  const empty = { type: 'FeatureCollection', features: [] };
+  if (rings) map.setOverlayData(rings.id, empty);
+  const t0 = performance.now();
+  const ease = (x) => 1 - (1 - x) ** 3; // fast start, soft landing
+  const frame = (now) => {
+    if (me !== anim) return;
+    const p = Math.min(1, (now - t0) / DRAW_MS);
+    let shown = ease(p) * total; // from the end: the last leg first
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const l = lines[i];
+      const take = Math.min(l.L, shown);
+      shown -= take;
+      map.setOverlayData(l.id, take >= l.L ? l.fc : partialFC(l.c, take));
+    }
+    if (p < 1) raf(frame);
+    else if (rings) map.setOverlayData(rings.id, rings.fc);
+  };
+  frame(t0);
+  raf(frame);
 }
 
 // Draws the trip at once (stop to stop until shapes.json is in), then again with the shapes. Returns the points to fit.
@@ -133,6 +193,7 @@ export function drawTrip(map, it, data) {
 
 export function clearTrip(map) {
   gen++;
+  anim++;
   for (const id of drawn) map.clearOverlay(id);
   drawn = [];
   map.clearMarkers('trip');
