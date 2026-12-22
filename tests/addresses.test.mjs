@@ -64,7 +64,7 @@ test('committed files: inside the city, sorted, enough of them', () => {
 
 test('search «Πανεπιστημίου 226»: the spot between its neighbours, marked approximate, two Photon requests', async () => {
   const data = read('addresses.json');
-  const seg = { geometry: { coordinates: [21.75, 38.262] }, properties: { name: 'Πανεπιστημίου', osm_key: 'highway', city: 'Πάτρα' } };
+  const seg = { geometry: { coordinates: [21.75, 38.262] }, properties: { name: 'Πανεπιστημίου', osm_key: 'highway', city: 'Πάτρα', locality: 'Προάστιο' } };
   for (const q of ['Πανεπιστημίου 226', 'Panepistimiou 226']) {
     const asked = [];
     globalThis.fetch = async (url) => {
@@ -80,4 +80,20 @@ test('search «Πανεπιστημίου 226»: the spot between its neighbours
     assert.equal(p.approx, true);
     assert.ok(haversine(p, { lat: 38.2674, lng: 21.7579 }) < 60, `${p.lat},${p.lng}`);
   }
+});
+
+test('Photon does not answer: a typed number still comes from our file; anything else is marked offline', async () => {
+  const data = read('addresses.json');
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('addresses.json')) return { ok: true, json: async () => data };
+    throw new TypeError('Failed to fetch');
+  };
+  const run = (q) => searchPlaces(q, { data: { stops: [] }, near: { lat: 38.2, lng: 21.7 } });
+  const found = await run('Πανεπιστημίου 224');
+  assert.equal(found.length, 1);
+  assert.equal(found[0].name, 'Πανεπιστημίου 224');
+  assert.equal(found[0].approx, true);
+  const none = await run('Πανεπιστημίου');
+  assert.equal(none.length, 0);
+  assert.equal(none.offline, true);
 });

@@ -234,14 +234,23 @@ export function streetPlace(features) {
 async function numberPlace(features, qNum) {
   const street = pickStreet((features || []).filter((f) => mapPhoton(f)));
   if (!street) return [];
-  const { name, city: town, district, locality } = street.properties;
+  const { name, city: town, district } = street.properties; // not `locality`: that is the middle segment's area
   const at = await findAddress(latinToGreek(name) ?? name, qNum);
   if (!at) return [];
   const place = mapPhoton({
     geometry: { coordinates: [at.lng, at.lat] },
-    properties: { street: name, housenumber: qNum, type: 'house', city: town, district, locality },
+    properties: { street: name, housenumber: qNum, type: 'house', city: town, district },
   }, { approx: true });
   return place ? [place] : [];
+}
+
+// Photon did not answer: a typed street + number can still be found in our own file, under the name as typed.
+async function typedPlace(q) {
+  const qNum = queryNumber(q);
+  if (!qNum) return [];
+  const street = stripNumber(q);
+  const at = await findAddress(latinToGreek(street) ?? street, qNum);
+  return at && inArea(at) ? [{ kind: 'place', name: `${street} ${qNum}`, subtitle: `${t('Διεύθυνση')} · ${t('κατά προσέγγιση')}`, ...at, approx: true }] : [];
 }
 
 // One Photon request → its raw features (cached per text and coarse position, so "Κορίνθου 5" and
@@ -313,7 +322,7 @@ export async function searchPlaces(q, { near, signal, data, limit = 8 } = {}) {
   const local = d ? stopPlaces(d, q, { near, limit: 4 }) : [];
   let remote = [], offline = false;
   if (q.length >= 3) {
-    try { remote = await photon(q, near, signal); } catch (e) { if (isAbort(e)) throw e; offline = true; }
+    try { remote = await photon(q, near, signal); } catch (e) { if (isAbort(e)) throw e; offline = true; remote = await typedPlace(q); }
   }
   const places = rankExact(q, mergePlaces(local, remote)).slice(0, limit);
   places.offline = offline;

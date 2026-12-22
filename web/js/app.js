@@ -592,7 +592,7 @@ function schedulePlaces(q) {
       const near = locationService.current ? { lat: locationService.current.lat, lng: locationService.current.lng } : map.getCenter();
       const results = await searchPlaces(q, { near, signal: ctl.signal, data });
       if (ctl.signal.aborted) return;
-      places = { q, loading: false, results: results || [], failed: false };
+      places = { q, loading: false, results: results || [], failed: !!results?.offline };
     } catch (err) {
       if (ctl.signal.aborted || err?.name === 'AbortError') return;
       places = { q, loading: false, results: [], failed: true };

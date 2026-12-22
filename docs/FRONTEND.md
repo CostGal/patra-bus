@@ -63,7 +63,8 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   When Photon finds nothing (or, with a house number, not that number), `geocode.js` asks once more: without the house
   number, or a Latin query in Greek letters. Never more than two requests per search. For a house number,
   `addresses.js` (TEL-497) then estimates its spot on that street from `addresses.json`; without an answer the result is
-  the middle of the street. Both are `approx: true`.
+  the middle of the street. Both are `approx: true`. When Photon does not answer, the typed street name is looked up in
+  `addresses.json` directly; if that finds nothing, the list says the search failed, not «Κανένα αποτέλεσμα».
   OpenStreetMap bus stops from Photon are dropped (our stops cover them). A Photon place whose name starts with
   the query gets `exact: true` and goes first; then the search list shows «Τόποι» above «Στάσεις», unless a
   stop's name starts with the query or its code is the query (TEL-161).
