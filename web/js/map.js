@@ -35,7 +35,7 @@ function fallbackApi(reason) {
   return {
     available: false, reason, ready: Promise.resolve(),
     setStops: noop, setCity: noop, highlightStop: noop, setUserFix: noop, setVehicles: noop, clearVehicles: noop,
-    setOverlay: noop, clearOverlay: noop, setFocus: noop, setMarkers: noop, clearMarkers: noop, flyTo: noop, fitTo: noop,
+    setOverlay: noop, setOverlayData: noop, clearOverlay: noop, setFocus: noop, setMarkers: noop, clearMarkers: noop, flyTo: noop, fitTo: noop,
     setPadding: noop, recenter: noop, setTheme: noop, setFollow: noop, resetNorth: noop, getCenter: () => ({ ...city().center }),
   };
 }
@@ -277,16 +277,29 @@ export function createMap(container, opts = {}) {
     if (!o) return;
     const c = palette();
     const src = `ov-${id}`;
-    const before = symbolBefore;
+    // a trip sits above street names and shields, so nothing cuts it; still under our stop icons (TEL-178)
+    const before = o.style.top ? map.getStyle().layers.find((l) => l.id.startsWith('stops'))?.id : symbolBefore;
     const lineFilter = ['in', ['geometry-type'], ['literal', ['LineString', 'MultiLineString']]];
     map.addSource(src, { type: 'geojson', data: o.fc });
-    const color = o.style.color || c.accent;
+    // a trip in dark mode: a deeper blue than the pale accent, so the white edge shows (Kostas, TEL-178)
+    const color = o.style.color || (o.style.top && theme === 'dark' ? '#3b82f6' : c.accent);
+    if (o.style.kind === 'stops') { // the stops a ride passes: small rings on the line
+      map.addLayer({
+        id: `${src}-line`, type: 'circle', source: src, minzoom: 12,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 2.5, 15, 4, 18, 6],
+          'circle-color': '#ffffff', 'circle-stroke-color': color,
+          'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 2.5],
+        },
+      }, before);
+      return;
+    }
     if (o.style.kind === 'walk') {
       const walk = o.style.color || c.walk;
       map.addLayer({
         id: `${src}-casing`, type: 'line', source: src, filter: lineFilter,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': c.casing, 'line-width': widthExpr(6.5) },
+        paint: { 'line-color': o.style.top ? '#ffffff' : c.casing, 'line-width': widthExpr(6.5) },
       }, before);
       map.addLayer({
         id: `${src}-line`, type: 'line', source: src, filter: lineFilter,
@@ -294,9 +307,10 @@ export function createMap(container, opts = {}) {
         paint: { 'line-color': walk, 'line-width': widthExpr(3.5), 'line-dasharray': [2, 1.2] }, // short dashes, not dots (TEL-178)
       }, before);
     } else {
-      const w = o.style.kind === 'ride' ? 7 : 5;
-      // a ride in its line's colour gets a dark edge, so a yellow line still reads over yellow streets (TEL-178)
-      const edge = o.style.kind === 'ride' && o.style.color ? (theme === 'dark' ? '#000000' : '#202124') : c.casing;
+      const w = o.style.kind === 'ride' ? 8 : 5;
+      // a ride in its line's colour gets a dark edge, so a yellow line still reads over yellow streets; a trip's ride
+      // (always the app's blue) gets a white edge in both themes (Kostas, TEL-178)
+      const edge = o.style.top ? '#ffffff' : o.style.kind === 'ride' && o.style.color ? (theme === 'dark' ? '#000000' : '#202124') : c.casing;
       map.addLayer({
         id: `${src}-casing`, type: 'line', source: src, filter: lineFilter,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -702,8 +716,15 @@ export function createMap(container, opts = {}) {
 
     setOverlay(id, fc, style = {}) {
       if (styleReady) removeOverlayFromMap(id);
-      overlays.set(id, { fc, style: { kind: style.kind || 'route', color: style.color, estimated: !!style.estimated } });
+      overlays.set(id, { fc, style: { kind: style.kind || 'route', color: style.color, estimated: !!style.estimated, top: !!style.top } });
       if (styleReady) addOverlay(id);
+    },
+    // new geometry for an overlay already on the map, without rebuilding its layers (the trip's draw-in animation)
+    setOverlayData(id, fc) {
+      const o = overlays.get(id);
+      if (!o) return;
+      o.fc = fc;
+      if (styleReady) map.getSource(`ov-${id}`)?.setData(fc);
     },
     // codes: the stop codes to keep (a trip's), or null to show every stop and the full map again
     setFocus(codes) {
