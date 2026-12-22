@@ -56,8 +56,9 @@ const lineFC = (coords) => ({ type: 'FeatureCollection', features: [{ type: 'Fea
 const metersApprox = (a, b) => Math.hypot((a.lng - b.lng) * 111320 * KM_LNG(a.lat), (a.lat - b.lat) * 110540);
 
 // data: { routeByCode, stopByCode, lineByCode, shapes? } → { overlays: [{ id, fc, style }], markers, points }
-export function tripFeatures(it, { routeByCode, stopByCode, lineByCode, shapes } = {}) {
-  const overlays = [], markers = [], points = [];
+// appColor: draw every ride in the app's own colour, not the line's (test switch ?tripmap=blue, TEL-178)
+export function tripFeatures(it, { routeByCode, stopByCode, lineByCode, shapes, appColor = false } = {}) {
+  const overlays = [], markers = [], points = [], stops = new Set();
   const legs = it?.legs || [];
   const add = (coords, style) => {
     const c = (coords || []).filter(okLL);
@@ -75,13 +76,15 @@ export function tripFeatures(it, { routeByCode, stopByCode, lineByCode, shapes }
       if (m < MIN_WALK_M) continue;
       add(leg.geometry?.length >= 2 ? leg.geometry : [toLL(a), toLL(b)], { kind: 'walk' });
     } else if (leg.kind === 'bus') {
-      const color = lineByCode?.get(String(leg.lineCode))?.color;
+      const color = appColor ? null : lineByCode?.get(String(leg.lineCode))?.color;
+      for (const p of [leg.board, leg.alight]) if (p?.code != null) stops.add(String(p.code));
       const style = { kind: 'ride', ...(color ? { color } : {}) };
       const route = routeByCode?.get(String(leg.routeCode));
       if (leg.orderEstimated || !route || !stopByCode) { // a stop order we are not sure of: one straight segment
         if (okPt(a) && okPt(b)) add([toLL(a), toLL(b)], leg.orderEstimated ? { ...style, estimated: true } : style);
       } else {
         add(rideGeometry(route, stopByCode, shapes?.[String(leg.routeCode)], leg.boardIndex, leg.alightIndex), style);
+        for (const c of route.stops.slice(leg.boardIndex, leg.alightIndex + 1)) stops.add(String(c));
       }
       if (okPt(leg.board)) markers.push({ ...leg.board, kind: 'board', label: leg.board.displayName });
       if (okPt(leg.alight)) markers.push({ ...leg.alight, kind: 'alight', label: leg.alight.displayName });
@@ -90,7 +93,7 @@ export function tripFeatures(it, { routeByCode, stopByCode, lineByCode, shapes }
   // a transfer at the same stop: one marker there, the board one
   const same = (m, n) => (m.code != null && m.code === n.code) || (m.lat === n.lat && m.lng === n.lng);
   const kept = markers.filter((m) => m.kind !== 'alight' || !markers.some((n) => n.kind === 'board' && same(m, n)));
-  return { overlays, markers: kept, points };
+  return { overlays, markers: kept, points, stops };
 }
 
 // ---------------------------------------------------------------- drawing
@@ -107,8 +110,11 @@ const shapesNow = () => (sh.base === loadShapes() ? sh.now : null);
 let drawn = []; // overlay ids on the map now
 let gen = 0; // bumped by every draw and clear: a late shapes.json redraws only the trip it was asked for
 
+const appColor = () => { try { return new URLSearchParams(location.search).get('tripmap') === 'blue'; } catch { return false; } };
+
 function paint(map, it, data) {
-  const f = tripFeatures(it, { ...data, shapes: shapesNow() });
+  const f = tripFeatures(it, { ...data, shapes: shapesNow(), appColor: appColor() });
+  map.setFocus?.(f.stops);
   const ids = f.overlays.map((o) => o.id);
   for (const id of drawn) if (!ids.includes(id)) map.clearOverlay(id);
   for (const o of f.overlays) map.setOverlay(o.id, o.fc, o.style);
@@ -130,4 +136,5 @@ export function clearTrip(map) {
   for (const id of drawn) map.clearOverlay(id);
   drawn = [];
   map.clearMarkers('trip');
+  map.setFocus?.(null);
 }

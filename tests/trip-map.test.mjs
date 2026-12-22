@@ -139,3 +139,10 @@ test('trip-map.js imports only ./data.js and asks for nothing itself', () => {
   assert.deepEqual(imports, ['./data.js']);
   for (const bad of ['fetch(', 'localStorage', 'setInterval', 'setTimeout']) assert.ok(!src.includes(bad), bad);
 });
+
+test('trip focus: the stops of the ride are listed; appColor drops the line colour (TEL-178)', () => {
+  const f = tripFeatures(direct(), DATA);
+  assert.ok(f.stops.size >= 2);
+  for (const c of f.stops) assert.equal(typeof c, 'string');
+  assert.equal(tripFeatures(direct(), { ...DATA, appColor: true }).overlays[1].style.color, undefined);
+});
