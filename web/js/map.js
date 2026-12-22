@@ -35,7 +35,7 @@ function fallbackApi(reason) {
   return {
     available: false, reason, ready: Promise.resolve(),
     setStops: noop, setCity: noop, highlightStop: noop, setUserFix: noop, setVehicles: noop, clearVehicles: noop,
-    setOverlay: noop, clearOverlay: noop, setMarkers: noop, clearMarkers: noop, flyTo: noop, fitTo: noop,
+    setOverlay: noop, clearOverlay: noop, setFocus: noop, setMarkers: noop, clearMarkers: noop, flyTo: noop, fitTo: noop,
     setPadding: noop, recenter: noop, setTheme: noop, setFollow: noop, resetNorth: noop, getCenter: () => ({ ...city().center }),
   };
 }
@@ -145,9 +145,20 @@ export function createMap(container, opts = {}) {
     ? { fill: '#1e2227', stroke: '#8ab4f8', text: '#e8eaed', halo: '#0f1216', accent: '#8ab4f8', casing: '#1e2227', walk: '#8ab4f8' }
     : { fill: '#ffffff', stroke: '#1a73e8', text: '#202124', halo: '#ffffff', accent: '#1a73e8', casing: '#ffffff', walk: '#4a78b8' });
 
+  // Trip focus (TEL-178): while a trip is on the map, only its stops are drawn and the base map fades behind it.
+  let focusCodes = null; // Set of stop codes, or null
+  const shownStops = () => (focusCodes
+    ? { ...stopsFc, features: stopsFc.features.filter((f) => focusCodes.has(f.properties.code)) } : stopsFc);
+  function addDim() {
+    if (!focusCodes || map.getLayer('trip-dim')) return;
+    const before = map.getStyle().layers.find((l) => l.id.startsWith('ov-') || l.id.startsWith('user-acc'))?.id || symbolBefore;
+    map.addLayer({ id: 'trip-dim', type: 'background',
+      paint: { 'background-color': theme === 'dark' ? '#0f1216' : '#f3f3f1', 'background-opacity': 0.62 } }, before);
+  }
+
   function addStops() {
     const c = palette();
-    addStopLayers(map, stopsFc, theme, selected, { font: MAP_FONT, color: c.text, halo: c.halo });
+    addStopLayers(map, shownStops(), theme, selected, { font: MAP_FONT, color: c.text, halo: c.halo });
     showSelected();
   }
 
@@ -179,7 +190,7 @@ export function createMap(container, opts = {}) {
       if (city().id !== id) return;
       bearings = stopBearings(data, shapes);
       applyBearings();
-      if (styleReady) map.getSource('stops')?.setData(stopsFc);
+      if (styleReady) map.getSource('stops')?.setData(shownStops());
       showSelected();
     } catch (err) {
       bearingsFor = null; // no arrows for now; the plain icon still works
@@ -290,10 +301,12 @@ export function createMap(container, opts = {}) {
       }, before);
     } else {
       const w = o.style.kind === 'ride' ? 7 : 5;
+      // a ride in its line's colour gets a dark edge, so a yellow line still reads over yellow streets (TEL-178)
+      const edge = o.style.kind === 'ride' && o.style.color ? (theme === 'dark' ? '#000000' : '#202124') : c.casing;
       map.addLayer({
         id: `${src}-casing`, type: 'line', source: src, filter: lineFilter,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': c.casing, 'line-width': widthExpr(w + 4), 'line-opacity': 0.95 },
+        paint: { 'line-color': edge, 'line-width': widthExpr(w + 4), 'line-opacity': 0.95 },
       }, before);
       map.addLayer({
         id: `${src}-line`, type: 'line', source: src, filter: lineFilter,
@@ -312,6 +325,7 @@ export function createMap(container, opts = {}) {
     styleReady = true;
     addPlaces(map, theme, lang());
     symbolBefore = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+    addDim();
     addUserAccuracy();
     for (const id of overlays.keys()) addOverlay(id);
     addStops();
@@ -572,7 +586,10 @@ export function createMap(container, opts = {}) {
         padding: { top: sp.top + m + 24, bottom: sp.bottom + m, left: sp.left + m, right: sp.right + m }, maxZoom, // +24 on top: pins grow upwards from their tip
       });
       if (!cam) throw new Error('no fit');
-      map.easeTo({ center: b.getCenter(), zoom: cam.zoom, bearing: map.getBearing(), padding: sp, duration: 700, essential: false });
+      const big = Math.abs(cam.zoom - map.getZoom()) > 1.5 || metersBetween(api.getCenter(), { lat: b.getCenter().lat, lng: b.getCenter().lng }) > 1500;
+      const to = { center: b.getCenter(), zoom: cam.zoom, bearing: map.getBearing(), padding: sp, essential: false };
+      if (big) map.flyTo({ ...to, duration: 1200, curve: 1.2 }); // one smooth arc out and in, not a jump (TEL-178)
+      else map.easeTo({ ...to, duration: 700 });
     } catch { map.fitBounds(b, { maxZoom, duration: 0 }); }
   }
 
@@ -591,7 +608,7 @@ export function createMap(container, opts = {}) {
         })),
       };
       applyBearings();
-      if (styleReady) map.getSource('stops')?.setData(stopsFc);
+      if (styleReady) map.getSource('stops')?.setData(shownStops());
       showSelected();
       loadBearings();
     },
@@ -692,6 +709,14 @@ export function createMap(container, opts = {}) {
       if (styleReady) removeOverlayFromMap(id);
       overlays.set(id, { fc, style: { kind: style.kind || 'route', color: style.color, estimated: !!style.estimated } });
       if (styleReady) addOverlay(id);
+    },
+    // codes: the stop codes to keep (a trip's), or null to show every stop and the full map again
+    setFocus(codes) {
+      focusCodes = codes ? new Set([...codes].map(String)) : null;
+      if (!styleReady) return;
+      if (!focusCodes && map.getLayer('trip-dim')) map.removeLayer('trip-dim');
+      addDim();
+      map.getSource('stops')?.setData(shownStops());
     },
     clearOverlay(id) {
       if (styleReady) removeOverlayFromMap(id);
