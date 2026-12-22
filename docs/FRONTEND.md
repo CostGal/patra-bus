@@ -60,8 +60,10 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
 - **Location**: `location.js` (the one GPS service), `geo.js` (distances, bearing, `inArea`), `walk.js` (walking time,
   OSRM), `city-detect.js` (offers the other city when GPS is inside its box).
 - **Search and places**: `geocode.js` (stops first, then Photon), `places.js` (saved home/work places, see section 5).
-  When Photon finds nothing, `geocode.js` asks once more: without the house number (one street result with
-  `approx: true`), or a Latin query in Greek letters. Never more than two requests per search.
+  When Photon finds nothing (or, with a house number, not that number), `geocode.js` asks once more: without the house
+  number, or a Latin query in Greek letters. Never more than two requests per search. For a house number,
+  `addresses.js` (TEL-497) then estimates its spot on that street from `addresses.json`; without an answer the result is
+  the middle of the street. Both are `approx: true`.
   OpenStreetMap bus stops from Photon are dropped (our stops cover them). A Photon place whose name starts with
   the query gets `exact: true` and goes first; then the search list shows «Τόποι» above «Στάσεις», unless a
   stop's name starts with the query or its code is the query (TEL-161).
@@ -86,6 +88,10 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   routes that still have one are listed in `tests/route-detour.test.mjs`.
   A stop OSRM snaps to the wrong one of two roads gets the right road's direction in `scripts/snap-hints.json` (OSRM
   `bearings`, route calls only), with the reason next to it.
+- `addresses.json` (TEL-497): known house numbers per street (`number, lat × 1e5, lng × 1e5, …`), from the addresses of
+  shops in Overture Maps. Built by `npm run build-addresses` (`-- --city=corfu`), committed, loaded only when someone
+  searches a street with a number. On 2026-12-22, with a fifth of the shops held out: Patras half within 15 m, 81% within
+  100 m, no answer for about 3 in 10; Corfu 19 m, 75%, about 4 in 10. It holds no shop name or phone.
 - `shapes.json` (drawn line geometry) is loaded on demand by `loadShapes()`; a city without it just has no drawn lines.
 - `web/fixtures/live-1011.json` is one real upstream answer, used by `?demo` as a fallback.
 - Codes are strings and keep leading zeros (Corfu route `093` is not `93`). Never turn a code into a number. Stop codes repeat
@@ -201,7 +207,7 @@ The dictionary does not look at the city, so a Corfu word that is in it is accen
 ## 11. Credits
 CLAUDE.md rule 5 says these stay visible.
 - **Settings → Σχετικά → Πηγές και άδειες** (`settings-view.js:11-19,245-248`): © OpenStreetMap contributors, OpenFreeMap,
-  MapLibre GL JS, OSRM / FOSSGIS routing, Photon by komoot, and the active city's citybus.gr site.
+  MapLibre GL JS, OSRM / FOSSGIS routing, Photon by komoot, Overture Maps Foundation, and the active city's citybus.gr site.
 - **Map**: MapLibre's attribution control, always open as one line of text just above the sheet (`#map-attrib`; `map.js`
   `AttributionControl({ compact: false })`, moved there by `attribInto`). No (i) button; its text comes
   from the map style (OpenFreeMap and OpenStreetMap).

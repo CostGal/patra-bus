@@ -36,7 +36,7 @@ test('csp: every https origin the app code calls is in connect-src', () => {
   const allowed = dir('connect-src');
   // Addresses that are only links, credits or comments, never fetched by the page.
   const notFetched = new Set(['https://costgal.github.io', 'https://www.openstreetmap.org', 'https://openfreemap.org',
-    'https://maplibre.org', 'https://rest.citybus.gr', 'https://patra.citybus.gr', 'https://corfu.citybus.gr']);
+    'https://maplibre.org', 'https://overturemaps.org', 'https://rest.citybus.gr', 'https://patra.citybus.gr', 'https://corfu.citybus.gr']);
   const files = readdirSync(new URL('../web/js/', import.meta.url)).filter((f) => f.endsWith('.js'));
   const origins = new Set();
   for (const f of files) for (const m of web(`js/${f}`).matchAll(/https:\/\/[a-z0-9.-]+\.[a-z]{2,}/g)) origins.add(m[0]);
