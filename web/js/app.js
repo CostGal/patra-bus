@@ -178,7 +178,7 @@ captureInstallPrompt();
 // Under the sheet (z 19, like the map buttons): it moves with the sheet up to mid, then the sheet slides over it.
 const installHint = createInstallHint({ onHow: () => { location.hash = cityHash('#/install'); } });
 document.getElementById('app')?.append(installHint.el);
-// TEL-501: in the same place, once, the question before the anonymous counts. Never both: the install card waits.
+// TEL-501: once, over the map, the question before the anonymous counts. Never both: the install card waits.
 const statsAsk = createStatsAsk({ onYes: () => import('./usage.js').then((m) => m.reportUsage()).catch(() => {}) });
 document.getElementById('app')?.append(statsAsk.el);
 const updateHints = () => { const home = currentHead === ''; statsAsk.update(home); installHint.update(home && !statsAsk.used); };
@@ -354,7 +354,8 @@ function onMove({ visible, lift, opacity }) {
   mapAttrib.style.visibility = opacity < 0.05 ? 'hidden' : '';
   toastHost.style.transform = `translate(-50%, ${-lift}px)`;
   toastHost.style.setProperty('--sheet-vis', `${visible}px`); // a centred toast (TEL-286) sits in the middle of the map left above the sheet
-  for (const el of [installHint.el, statsAsk.el]) el.style.transform = lift ? `translateY(${-lift}px)` : '';
+  installHint.el.style.transform = lift ? `translateY(${-lift}px)` : '';
+  statsAsk.move(visible);
 }
 
 // ---------------------------------------------------------------- locate FAB (idle -> centre -> follow -> compass)
@@ -1327,7 +1328,7 @@ async function boot() {
   bootScreen.finish();
   // One-time thank-you for the testers, only when opened as an installed app (or with ?welcome to preview). Never blocks boot.
   // After the first-run setup, when both apply (first launch of the installed app), and never under the boot screen.
-  // Then the cards above the sheet: the question about the counts not in the session of the setup (a city picked there
+  // Then the cards over the map: the question about the counts not in the session of the setup (a city picked there
   // reloads the page, so it is remembered for the session) nor with the thank-you.
   const first = firstSession(!!setupClosed);
   Promise.resolve(setupClosed).then(() => bootScreen.leaving)

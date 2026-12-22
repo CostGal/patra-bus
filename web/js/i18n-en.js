@@ -125,6 +125,7 @@ const PAIRS = [
   // The question before the counts (stats-ask.js, TEL-501)
   ['Ανώνυμα στατιστικά', 'Anonymous stats'],
   ['Ανώνυμα στατιστικά;', 'Anonymous stats?'],
+  ['Ευχαριστούμε!', 'Thank you!'],
   ['Μετράμε πόσοι ανοίγουν ή εγκαθιστούν την εφαρμογή, ανά πόλη.', 'We count how many people open or install the app, per city.'],
   ['Χωρίς όνομα ή τοποθεσία. Αλλάζει στις Ρυθμίσεις.', 'No name or location. Change it in Settings.'],
   ['Ναι', 'Yes'],

@@ -248,19 +248,42 @@ html.glass .stop-menu-list { background: color-mix(in srgb, var(--card) 76%, tra
 @media (min-width: 900px) { .ih { display: none; } }
 
 /* ---------- the question before the anonymous counts (TEL-501, js/stats-ask.js) ----------
-   The install card's glass and place. It slides out from behind the sheet and back (translate, so the sheet's own
-   transform stays free); it never fades (U12). Two equal buttons: no answer is pushed. */
-.sa { gap: var(--space-1); padding: var(--space-4); }
-.sa:not([hidden]) { animation: sa-in .42s var(--spring-ease) both; }
-.sa.sa-out { translate: 0 calc(100% + 40px); transition: translate .26s var(--spring-ease); animation: none; }
-.sa-head { display: flex; align-items: center; gap: var(--space-2); }
+   A glass card high and centred over the map. --sa-k (0..1) blurs it in and out: its glass starts clear and gains blur,
+   tint, rim and shadow with it, like the menu's morph, so the glass layer itself never fades (U12); only the text does.
+   --sa-d (0..1) is the dim of the map behind it. Both z under the sheet (20): up, the sheet slides over them. */
+@property --sa-k { syntax: '<number>'; inherits: true; initial-value: 1; }
+@property --sa-d { syntax: '<number>'; inherits: true; initial-value: 1; }
+.sa { --sa-k: 1; --sa-d: 1; --sa-undim: .4; transition: --sa-k .6s var(--spring-ease), --sa-d .6s var(--spring-ease); }
+.sa.sa-lit { --sa-d: 0; }
+.sa.sa-out { --sa-k: 0; --sa-d: 0; transition-duration: .4s; }
+.sa[hidden], .no-map .sa { display: none; }
+/* the dim: strongest at the top, gone at the sheet's edge, so the sheet's glass stays bright. app.js moves it with the
+   sheet on every frame (no transition, U11). It takes no taps: the map stays usable */
+.sa-dim { position: fixed; z-index: 18; inset: 0; pointer-events: none; opacity: var(--sa-d);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--overlay) 65%, transparent) calc(100% - 160px), transparent); }
+.sa-card { position: fixed; z-index: 19; top: max(calc(var(--safe-top, 0px) + 68px), 13dvh); left: var(--space-4); right: var(--space-4);
+  width: min(340px, 100vw - 2 * var(--space-4)); margin-inline: auto; overflow: hidden; border-radius: var(--radius-card);
+  scale: calc(.94 + .06 * var(--sa-k));
+  background: var(--card); /* its glass: css/glass.css */
+  transition: width .55s var(--spring-ease), height .55s var(--spring-ease), margin-top .55s var(--spring-ease); }
+.sa-ask { display: grid; gap: var(--space-1); padding: var(--space-4); }
+.sa-ask, .sa-thanks { filter: blur(calc((1 - var(--sa-k)) * 12px)); opacity: var(--sa-k); }
+.sa-head { display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
 .sa-head .icon { flex: none; width: 20px; height: 20px; color: var(--muted-foreground); }
-.sa-head strong { font-size: 1.0625rem; line-height: 1.3; }
-.sa-text { margin: 0; color: var(--foreground); font-size: var(--text-md); line-height: var(--lead-body); text-wrap: pretty; }
+.sa-head strong, .sa-thanks strong { font-size: 1.0625rem; line-height: 1.3; }
+.sa-text { margin: 0; color: var(--foreground); font-size: var(--text-md); line-height: var(--lead-body); text-align: center; text-wrap: balance; }
 .sa-btns { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
-.sa .sa-btn { flex: 1 1 0; background: var(--primary-soft); color: var(--primary); }
-@media (max-width: 360px) { .sa { padding: var(--space-3); } .sa-text { font-size: var(--text-sm); } }
-@keyframes sa-in { from { translate: 0 calc(100% + 40px); } to { translate: none; } }
-@media (min-width: 900px) { .sa:not([hidden]) { display: grid; left: calc(var(--panel-w) + var(--space-4)); right: auto; bottom: 40px; width: 340px; } }
-@media (prefers-reduced-motion: reduce) { .sa:not([hidden]) { animation: none; } .sa.sa-out { transition: none; } }
+.sa .sa-btn { flex: 1 1 0; background: var(--primary-soft); color: var(--primary); } /* two equal buttons: no answer is pushed */
+/* answered: the question blurs out, the card takes the thank-you's size around the same centre, the thank-you blurs in */
+.sa-thanks { position: absolute; top: 50%; left: 50%; translate: -50% -50%; display: flex; align-items: center; gap: var(--space-2); width: max-content; padding: var(--space-4) 20px; pointer-events: none; }
+.sa-thanks .icon { width: 22px; height: 22px; color: var(--primary); stroke-width: 2.5; }
+.sa:not(.sa-done) .sa-thanks { filter: blur(12px); opacity: 0; }
+.sa-done .sa-ask { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: min(340px, 100vw - 2 * var(--space-4)); filter: blur(12px); opacity: 0; transition: filter .22s ease-out, opacity .22s ease-out; }
+.sa-done:not(.sa-out) .sa-thanks { transition: filter .4s ease-out .16s, opacity .4s ease-out .16s; }
+@media (max-width: 360px) { .sa-ask { padding: var(--space-3); } .sa-text { font-size: var(--text-sm); } }
+@media (min-width: 900px) { .sa-dim { left: var(--panel-w); transform: none !important; } .sa-card { left: calc(var(--panel-w) + var(--space-4)); } }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .sa { --sa-undim: .25; } }
+html[data-theme="dark"] .sa { --sa-undim: .25; }
+/* reduced motion: nothing grows, moves or morphs, a short cross-fade of the text only (DESIGN §7) */
+@media (prefers-reduced-motion: reduce) { .sa-card { scale: none; transition: none; } .sa-ask, .sa-thanks { filter: none !important; } }
 
