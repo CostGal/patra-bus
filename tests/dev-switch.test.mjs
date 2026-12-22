@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handle, slugOf } from '../dev-site/switcher.js';
-import { isDevSite, slugAt, branchUrl } from '../web/js/dev-switch.js';
+import { isDevSite, slugAt, branchUrl, loadList } from '../web/js/dev-switch.js';
 
 const HOST = 'https://dev-patra-bus-dev.patra-bus.workers.dev';
 const get = (path, fetchFn, init, now) => handle(new Request(HOST + path, init), fetchFn, now);
@@ -59,4 +59,11 @@ test('the panel: only on the dev site, keeps the screen', () => {
   assert.equal(slugAt('/js/app.js'), '');
   assert.equal(branchUrl('claude-x', { search: '?demo', hash: '#/stop/1011' }), '/__b/claude-x/?demo#/stop/1011');
   assert.equal(branchUrl('', { search: '', hash: '' }), '/');
+});
+
+test('the panel asks again when GitHub refuses, and gives up in the end', async () => {
+  let n = 0;
+  const list = await loadList({ waitMs: 0, fetchFn: async () => (++n < 4 ? new Response('', { status: 502 }) : Response.json([{ pr: 1 }])) });
+  assert.deepEqual([n, list], [4, [{ pr: 1 }]]);
+  assert.equal(await loadList({ waitMs: 0, tries: 3, fetchFn: async () => { throw new Error('offline'); } }), null);
 });
