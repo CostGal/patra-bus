@@ -23,8 +23,8 @@ The list of features (keep / cut / later) is the Notion card TEL-216.
   2026-12-23). It begins when every other 1.0 item is in.
 - **Statistics:** the anonymous counters start off, and the app asks first, with one quick question that does not annoy.
   Until that is built, CLAUDE.md rule 4 stays as it is.
-- **Right after 1.0, as their own group:** the mockups for the investor presentation (the sale-related tasks). They are
-  in the plan, not dropped.
+- **Everything is ready by 2027-02-15** (Kostas, 2026-12-23, final): 1.0 and the mockups for the investor presentation,
+  which stay their own group. Each card's date is in Notion. Everything the user sees is in by 2027-01-31.
 - **After 1.0, no date:** stop and street names in Latin letters.
 
 ## 2026-12-14: the arrival reminder and the get-off alert work with the app closed, by Web Push (TEL-449)
