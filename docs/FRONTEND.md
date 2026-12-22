@@ -127,6 +127,9 @@ the usage keys (`KEEP_ON_RESET`, line 35), but no screen calls it today.
   shares one request between callers, so no screen can ask the Worker more often than that.
 - `createLivePoller` (`api.js:189`) asks every 20 s (`POLL_MS`) and only while the page is visible (`visible()` line 201,
   `onVisibility` line 240); it stops on `visibilitychange` and resumes with a fetch if the last attempt is older than 15 s.
+- Back online (TEL-68): on the browser's `online` event every poller fetches at once. An attempt that failed while the phone
+  had no network never reached the Worker, so it does not count for the 15 s; any other attempt does, and the fetch waits
+  for the 15 s. If that first fetch fails (phones often say «online» too early), one more follows 15 s later.
 - Data older than 60 s is "stale" (`STALE_MS`). `fetchStats` asks the Worker for typical delays, remembered 10 min per route and stop.
 - `API_BASE` (`api.js:24-26`) is `http://localhost:8787` on `localhost`/`127.0.0.1`, otherwise the deployed Worker at its custom domain `https://api.projectcodehq.com` (TEL-435, v0.9.5).
 - `?debug` puts `window.__app` (`map`, `sheet`, `ctx`, `data`) on the page (`app.js:818`).
