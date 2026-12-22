@@ -1,10 +1,10 @@
 // TEL-455: the DEV badge and the debug panel. Only on the long-lived `dev` branch's fixed preview
 // (docs/CI-AND-DEPLOY.md section 14), or with ?dev in the URL. Nothing here leaves the device (CLAUDE.md rule 4).
-import { h } from './ui.js';
+import { h, icon } from './ui.js';
 import { t, APP_VERSION, APP_BUILD } from './i18n.js';
 import { DEMO, lastLive } from './api.js';
 import { serverVersion } from './app-update.js';
-import { isDevSite, branchSection, badgeText } from './dev-switch.js';
+import { isDevSite, branchMenu, currentBranch, badgeText } from './dev-switch.js';
 
 export const DEV_HOST = 'dev-patra-bus-dev.patra-bus.workers.dev';
 // Pure, for tests: is this the dev version?
@@ -36,8 +36,9 @@ const currentState = () => {
 };
 
 function loadCss() {
-  if (document.getElementById('dev-css')) return;
-  document.head.append(h('link', { id: 'dev-css', rel: 'stylesheet', href: 'css/dev.css' }));
+  const href = new URL('../css/dev.css', import.meta.url).href; // next to this file, also when it runs on a branch's page
+  if ([...document.querySelectorAll('link[rel="stylesheet"]')].some((l) => l.href === href)) return;
+  document.head.append(h('link', { rel: 'stylesheet', href }));
 }
 
 // Empties the service worker caches and reloads. Saved places and settings (localStorage) stay.
@@ -50,6 +51,9 @@ async function clearAndReload() {
   location.reload();
 }
 
+// The app the panel looks at: this one, or the branch on screen (js/dev-switch.js passes its modules).
+let app = { DEMO, lastLive, serverVersion, APP_VERSION, APP_BUILD };
+
 let panel = null;
 let timer = 0;
 
@@ -58,22 +62,23 @@ function row(label, value) {
 }
 
 async function paint(body) {
-  const srv = await Promise.race([serverVersion, new Promise((r) => setTimeout(() => r(undefined), 1500))]);
-  const srvText = srv ? `${srv.app} (${srv.build || '?'})` : (DEMO ? t('Όχι σε demo') : t('Καμία απάντηση'));
-  const ago = lastLive.at ? Math.round((Date.now() - lastLive.at) / 1000) : null;
-  body.replaceChildren(
-    row(t('Εφαρμογή'), `${APP_VERSION} (${APP_BUILD})`),
+  const live = app.lastLive; // missing on a branch from `main` older than the DEV panel
+  const srv = await Promise.race([app.serverVersion, new Promise((r) => setTimeout(() => r(undefined), 1500))]);
+  const srvText = srv ? `${srv.app} (${srv.build || '?'})` : (app.DEMO ? t('Όχι σε demo') : t('Καμία απάντηση'));
+  const ago = live?.at ? Math.round((Date.now() - live.at) / 1000) : null;
+  body.replaceChildren(...[
+    row(t('Εφαρμογή'), `${app.APP_VERSION} (${app.APP_BUILD})`),
     row(t('Διακομιστής'), srvText),
     row(t('Λειτουργία'), t(STATES.find(([k]) => k === currentState())?.[1] || 'Κανονικά δεδομένα')),
-    lastLive.at
+    !live ? null : live.at
       ? [
-        row(t('Τελευταία στάση'), `${lastLive.code} · ${t('πριν {s} δλ', { s: ago })}`),
-        row(t('Live / προγρ.'), `${lastLive.live} / ${lastLive.sched}`),
-        row(t('Χρόνος απάντησης'), `${lastLive.ms} ms`),
-        lastLive.error ? row(t('Σφάλμα'), lastLive.error) : null,
+        row(t('Τελευταία στάση'), `${live.code} · ${t('πριν {s} δλ', { s: ago })}`),
+        row(t('Live / προγρ.'), `${live.live} / ${live.sched}`),
+        row(t('Χρόνος απάντησης'), `${live.ms} ms`),
+        live.error ? row(t('Σφάλμα'), live.error) : null,
       ]
       : row(t('Τελευταία στάση'), t('Άνοιξε μια στάση')),
-  );
+  ].flat().filter(Boolean));
 }
 
 function close() {
@@ -82,27 +87,45 @@ function close() {
   panel = null;
 }
 
+function head(...kids) {
+  return h('div', { class: 'devp-head' }, ...kids, h('button', { type: 'button', class: 'devp-btn', onclick: close }, t('Κλείσιμο')));
+}
+
+// The main menu, and the branches as a menu of their own with a way back.
+function showMain() {
+  clearInterval(timer);
+  const body = h('div', { class: 'devp-body' });
+  const b = currentBranch();
+  panel.replaceChildren(...[
+    head(h('span', { class: 'devp-title' }, 'DEV')),
+    isDevSite(location) ? h('button', { type: 'button', class: 'devb-row devb-open', onclick: showBranches },
+      h('span', { class: 'devb-title' }, b.pr ? h('b', {}, b.pr) : null, b.title), h('small', {}, t('Άλλαξε branch')), icon('chevron')) : null,
+    body,
+    h('div', { class: 'devp-sub' }, t('Δοκιμή κατάστασης')),
+    h('div', { class: 'devp-states' }, STATES.map(([k, label]) => h('button', {
+      type: 'button',
+      class: 'devp-btn' + (k === currentState() ? ' on' : ''),
+      onclick: () => { location.search = searchFor(k); },
+    }, t(label)))),
+    h('button', { type: 'button', class: 'devp-btn devp-wide', onclick: clearAndReload }, t('Καθάρισμα και φόρτωση ξανά')),
+  ].filter(Boolean));
+  panel.scrollTop = 0;
+  paint(body);
+  timer = setInterval(() => paint(body), 2000);
+}
+
+function showBranches() {
+  clearInterval(timer);
+  panel.replaceChildren(head(h('button', { type: 'button', class: 'devp-btn devb-back', onclick: showMain }, icon('chevron-left'), t('Πίσω'))), branchMenu());
+  panel.scrollTop = 0;
+}
+
 function open() {
   if (panel) return close();
   loadCss();
-  const body = h('div', { class: 'devp-body' });
-  const states = h('div', { class: 'devp-states' }, STATES.map(([k, label]) => h('button', {
-    type: 'button',
-    class: 'devp-btn' + (k === currentState() ? ' on' : ''),
-    onclick: () => { location.search = searchFor(k); },
-  }, t(label))));
-  panel = h('div', { class: 'devp', role: 'dialog', 'aria-label': t('Εργαλεία dev') },
-    h('div', { class: 'devp-head' }, h('span', { class: 'devp-title' }, 'DEV'),
-      h('button', { type: 'button', class: 'devp-btn', onclick: close }, t('Κλείσιμο'))),
-    isDevSite(location) ? branchSection() : null,
-    body,
-    h('div', { class: 'devp-sub' }, t('Δοκιμή κατάστασης')),
-    states,
-    h('button', { type: 'button', class: 'devp-btn devp-wide', onclick: clearAndReload }, t('Καθάρισμα και φόρτωση ξανά')),
-  );
+  panel = h('div', { class: 'devp', role: 'dialog', 'aria-label': t('Εργαλεία dev') });
   document.body.append(panel);
-  paint(body);
-  timer = setInterval(() => paint(body), 2000);
+  showMain();
 }
 
 // The dev version gets its own name and icon on the home screen, so it is easy to tell apart from the real app.
@@ -115,8 +138,10 @@ function devIdentity() {
   document.title = 'Telematica DEV';
 }
 
-// Turns the DEMO tag into the orange DEV badge that opens the panel. Called from app.js only when IS_DEV.
-export function mountDevBadge(tag) {
+// Turns the DEMO tag into the orange DEV badge that opens the panel. Called from app.js only when IS_DEV, and by
+// js/dev-switch.js on a branch's page, with that branch's modules.
+export function mountDevBadge(tag, branch) {
+  if (branch) app = branch;
   loadCss();
   devIdentity();
   tag.textContent = badgeText();
@@ -125,8 +150,17 @@ export function mountDevBadge(tag) {
   tag.title = t('Εργαλεία dev');
   tag.setAttribute('role', 'button');
   tag.tabIndex = 0;
-  const go = (e) => { e.preventDefault(); e.stopPropagation(); open(); };
-  tag.addEventListener('click', go);
-  tag.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
-  tag.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') go(e); });
+  // Caught on the way down: a branch from `dev` has put its own button on the same tag, and only this one must answer.
+  const on = (type, fn) => document.addEventListener(type, (e) => {
+    if (e.target !== tag) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    fn();
+  }, true);
+  on('click', open);
+  on('pointerdown', () => {});
+  document.addEventListener('keydown', (e) => {
+    if (e.target !== tag || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    open();
+  }, true);
 }
