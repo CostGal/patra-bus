@@ -4,6 +4,23 @@ Product decisions by Kostas that a session cannot read from the code. Newest fir
 decided, and what it means for the work. A decision changes only with a new entry here; the Notion card is the history.
 The list of features (keep / cut / later) is the Notion card TEL-216.
 
+## 2026-12-22: the 1.0 scope is locked (TEL-216)
+- Kostas chose, topic by topic, what goes into 1.0. This replaces parts A and B of the 2026-12-05 list below.
+- **For whom:** first the daily rider in Patras. Corfu stays as it is.
+- **After the lock** a new idea goes in only if something of the same size comes out. Bugs are always fixed.
+- **Trip A→B:** one suggested trip (live first), on foot up to 1 km, «Λιγότερο περπάτημα», search with a house number,
+  choice of time («Φύγε στις» / «Φτάσε ως»), and step-by-step guidance during the trip.
+- **Notifications:** arrival reminder and «Θα κατέβω σε…» (entry below), and also a button inside the trip.
+- **Stop and bus:** two arrivals in the mid position, a clear mark of which stop you are looking at, a small live badge in
+  the low position, and the bus page designed again from the start.
+- **Map:** the missing houses, and places.
+- **Feedback:** a report button on the stop that says «Το λάβαμε» (no reply to the rider in 1.0), and an anonymous
+  rating that asks by itself, once, after some days of use.
+- **Base:** no lag on Android and cheap phones, lighter in iPhone Low Power Mode, arrivals refresh when the internet
+  returns, privacy page, correct stops and roads, one final check on iPhone and Android.
+- **Name:** a new name and logo come before 1.0.
+- **After 1.0:** stop and street names in Latin letters, and all mockups for the investor presentation.
+
 ## 2026-12-14: the arrival reminder and the get-off alert work with the app closed, by Web Push (TEL-449)
 - **Web Push, in 1.0** (Kostas, 2026-12-09). Both should work as close as possible to the real app, also with the app
   closed, so real use can be tested. This replaces the research proposal of «open screen only, no server».
