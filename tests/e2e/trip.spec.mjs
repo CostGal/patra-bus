@@ -123,7 +123,7 @@ test.describe('trip on the map', () => {
     const calls = (window.__mapCalls = []);
     for (const k of ['setOverlay', 'clearOverlay', 'setMarkers', 'clearMarkers', 'fitTo']) {
       const f = m[k].bind(m);
-      m[k] = (...a) => { calls.push({ k, id: typeof a[0] === 'string' ? a[0] : null, fc: k === 'setOverlay' ? JSON.stringify(a[1]) : null }); return f(...a); };
+      m[k] = (...a) => { calls.push({ k, id: typeof a[0] === 'string' ? a[0] : null, fc: k === 'setOverlay' ? JSON.stringify(a[1]) : null, n: k === 'fitTo' ? a[0]?.length : null }); return f(...a); };
     }
   });
   const calls = (page) => page.evaluate(() => window.__mapCalls);
@@ -140,7 +140,12 @@ test.describe('trip on the map', () => {
     await open(page);
     const c = await calls(page);
     expect(c.some((x) => x.k === 'setOverlay' && /^trip-\d+$/.test(x.id))).toBe(true);
-    expect(c.filter((x) => x.k === 'fitTo').length).toBe(1);
+    // first a frame on you and the destination (2 points), then the trip itself; one more trip fit at most, when the
+    // card replaces the loading rows and mid gets its real height (TEL-178)
+    const fits = c.filter((x) => x.k === 'fitTo');
+    expect(fits.filter((x) => x.n === 2).length).toBeLessThanOrEqual(1);
+    expect(fits.filter((x) => x.n > 2).length).toBeGreaterThanOrEqual(1);
+    expect(fits.filter((x) => x.n > 2).length).toBeLessThanOrEqual(2);
     // the drawing asks nothing of anyone: no new blocked request once the plan is on screen
     const before = net.blocked.length;
     await page.waitForTimeout(500);
