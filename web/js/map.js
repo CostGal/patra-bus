@@ -5,6 +5,7 @@
 import { icon } from './ui.js';
 import { t, onLangChange, lang } from './i18n.js';
 import { city } from './cities.js';
+import { currentPlatform, mapPixelRatio } from './platform.js';
 import { BASE_STYLE, MAP_FONT, styleFor, addPlaces, setMapLanguage } from './map-style.js';
 import { STOP_LAYERS, FULL_ZOOM, addStopLayers, drawStopPin, setSelectedStopFilter, createSelectedStop, stopBearings } from './map-stops.js';
 import { loadData, loadShapes } from './data.js';
@@ -80,6 +81,7 @@ export function createMap(container, opts = {}) {
       touchPitch: false,
       dragRotate: true,
       fadeDuration: 120,
+      pixelRatio: mapPixelRatio(currentPlatform().os, globalThis.devicePixelRatio), // TEL-411
     });
   } catch (err) {
     console.warn('[map] init failed', err);

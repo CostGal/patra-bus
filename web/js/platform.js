@@ -1,4 +1,4 @@
-// Platform detection (used by welcome.js, report.js, usage.js). Pure: no DOM or i18n at import, node-testable.
+// Platform detection (used by welcome.js, report.js, usage.js, map.js). Pure: no DOM or i18n at import, node-testable.
 // detectPlatform() takes the raw signals; currentPlatform() reads the real globals and never throws.
 // User-agent sniffing is a best effort (iOS and Android browsers hide behind each other's tokens), so every
 // uncertain case falls to 'other' and the generic case applies.
@@ -64,4 +64,12 @@ export function installCase(p) {
     return 'android-other';
   }
   return 'desktop';
+}
+
+// TEL-411: the sharpness of the map's canvas (MapLibre's pixelRatio); undefined = the screen's own. Drawing the map is
+// what costs most on a cheap Android phone (measured 2026-12-22: at 1.5 the map moves about twice as fast), so there it
+// stops at 1.5. Labels and icons of the app are not on that canvas and stay sharp. iPhone and computers are untouched.
+const ANDROID_MAP_RATIO = 1.5;
+export function mapPixelRatio(os, screenRatio) {
+  return os === 'android' && Number(screenRatio) > ANDROID_MAP_RATIO ? ANDROID_MAP_RATIO : undefined;
 }
