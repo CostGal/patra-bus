@@ -19,6 +19,8 @@ The list of features (keep / cut / later) is the Notion card TEL-216.
 - **Base:** no lag on Android and cheap phones, lighter in iPhone Low Power Mode, arrivals refresh when the internet
   returns, privacy page, correct stops and roads, one final check on iPhone and Android.
 - **Name:** a new name and logo come before 1.0.
+- **Last, before the final phone check:** one full pass over the whole UI, every screen from the start (Kostas,
+  2026-12-23). It begins when every other 1.0 item is in.
 - **Statistics:** the anonymous counters start off, and the app asks first, with one quick question that does not annoy.
   Until that is built, CLAUDE.md rule 4 stays as it is.
 - **Right after 1.0, as their own group:** the mockups for the investor presentation (the sale-related tasks). They are
