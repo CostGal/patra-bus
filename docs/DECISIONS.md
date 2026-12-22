@@ -19,7 +19,11 @@ The list of features (keep / cut / later) is the Notion card TEL-216.
 - **Base:** no lag on Android and cheap phones, lighter in iPhone Low Power Mode, arrivals refresh when the internet
   returns, privacy page, correct stops and roads, one final check on iPhone and Android.
 - **Name:** a new name and logo come before 1.0.
-- **After 1.0:** stop and street names in Latin letters, and all mockups for the investor presentation.
+- **Statistics:** the anonymous counters start off, and the app asks first, with one quick question that does not annoy.
+  Until that is built, CLAUDE.md rule 4 stays as it is.
+- **Right after 1.0, as their own group:** the mockups for the investor presentation (the sale-related tasks). They are
+  in the plan, not dropped.
+- **After 1.0, no date:** stop and street names in Latin letters.
 
 ## 2026-12-14: the arrival reminder and the get-off alert work with the app closed, by Web Push (TEL-449)
 - **Web Push, in 1.0** (Kostas, 2026-12-09). Both should work as close as possible to the real app, also with the app
