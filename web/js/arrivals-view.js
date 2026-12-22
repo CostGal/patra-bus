@@ -330,7 +330,10 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
   // Loading / error / empty / loaded / stale, spoken once per change of kind, never on a routine 20 s poll (WCAG 4.1.3).
   const status = h('p', { class: 'visually-hidden', role: 'status' });
   const codeLine = h('p', { class: 'stopv-code' }, t('Στάση {code}', { code }));
-  root.append(head, banner, chipBar, acts, body, h('footer', { class: 'stopv-foot' }, foot, refreshBtn), codeLine, status);
+  // TEL-168: the report form, about this stop's data. The form gets the stop's code from app.js (reportCtx) and shows it.
+  const reportBtn = h('button', { type: 'button', class: 'btn ghost sm stopv-small stopv-report', onclick: () => ctx.navigate('#/report?kind=data') },
+    icon('alert'), t('Αναφορά προβλήματος'));
+  root.append(head, banner, chipBar, acts, body, h('footer', { class: 'stopv-foot' }, foot, refreshBtn), reportBtn, codeLine, status);
   // where the chips go at low (TEL-227): centred on the line under the name, at 85% (LOW_SCALE), as many as fit.
   // Measured with the bar without its transform; css/glass.css moves and scales it by (1 - --l) of that, around the
   // first badge (--pk-ox), so it travels with the sheet.

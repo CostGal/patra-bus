@@ -40,12 +40,18 @@ const MESSAGE_TEXT = {
   other: [N_('Τι θέλεις να μας πεις;'), N_('Γράψε ό,τι θέλεις να μας πεις. Αν αφορά στάση ή γραμμή, γράψε ποια.')],
 };
 
+const STOP_TEXT = [N_('Τι συνέβη;'), N_('Π.χ. το λεωφορείο δεν ήρθε, ή η στάση δεν είναι εκεί που δείχνει ο χάρτης.')];
+
 export function mountReport(container, ctx, params = {}) {
   const kinds = params.kinds || [];
   const kind = kinds.find(([value]) => value === params.kind);
   if (!kind) return mountKinds(container, ctx, kinds);
   const cat = kind[0];
-  const [question, hint] = MESSAGE_TEXT[cat] || PROBLEM_TEXT;
+  // Opened over a stop: the form says which one goes with the report, so the user does not write it (TEL-168), and the
+  // ways out of the form go back to it.
+  const stop = params.context?.view === 'stop' ? ctx.data?.stopByCode?.get(String(params.context.ref)) : null;
+  const back = () => ctx.navigate(stop ? `#/stop/${encodeURIComponent(stop.code)}` : '#/');
+  const [question, hint] = stop && cat === 'data' ? STOP_TEXT : MESSAGE_TEXT[cat] || PROBLEM_TEXT;
   const n = ++uid;
   const ids = { msg: `rp-msg-${n}`, msgErr: `rp-msg-err-${n}`, mail: `rp-mail-${n}`, mailHint: `rp-mail-hint-${n}`, mailErr: `rp-mail-err-${n}` };
   let busy = false;
@@ -90,7 +96,7 @@ export function mountReport(container, ctx, params = {}) {
       h('span', { class: 'rp-done-ico' }, icon('check')),
       head,
       h('p', { class: 'ex-sub' }, t('Η αναφορά σου έφτασε. Μας βοηθά να διορθώνουμε λάθη και να βελτιώνουμε την εφαρμογή.')),
-      h('button', { type: 'button', class: 'btn press', onclick: () => ctx.navigate('#/') }, t('Πίσω στην αρχική'))));
+      h('button', { type: 'button', class: 'btn press', onclick: back }, stop ? t('Πίσω στη στάση') : t('Πίσω στην αρχική'))));
     head.focus({ preventScroll: true });
   }
 
@@ -118,6 +124,7 @@ export function mountReport(container, ctx, params = {}) {
   }
 
   const form = h('form', { class: 'rp-form', novalidate: true, onsubmit: onSubmit },
+    stop ? h('p', { class: 'rp-stop' }, icon('pin'), h('span', {}, t('Στάση {name}', { name: `${stop.displayName} (${stop.code})` }))) : null,
     h('div', { class: 'rp-field' }, h('label', { class: 'rp-label', for: ids.msg }, t(question)), message, msgErr),
     h('div', { class: 'rp-field' },
       h('label', { class: 'rp-label', for: ids.mail }, t('Email'), ' ', h('span', { class: 'rp-opt' }, `(${t('προαιρετικό')})`)),
@@ -132,7 +139,7 @@ export function mountReport(container, ctx, params = {}) {
   const panel = h('div', { class: 'rp-panel' }, form);
 
   // header: the shared card header (TEL-350, js/ui.js cardHead)
-  const head = cardHead({ title: t(kind[2]), closeLabel: t('Κλείσιμο'), onClose: () => ctx.navigate('#/') });
+  const head = cardHead({ title: t(kind[2]), closeLabel: t('Κλείσιμο'), onClose: back });
   container.replaceChildren(h('div', { class: 'ex-view rp sheet-inset' }, head.el, panel));
 
   return {

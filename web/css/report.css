@@ -7,6 +7,10 @@
 .rp-label { padding: 0; color: var(--foreground); font-weight: 600; letter-spacing: var(--track-body); }
 .rp-opt { color: var(--muted-foreground); font-weight: 400; }
 
+/* the stop the report is about (TEL-168) */
+.rp-stop { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-weight: 600; }
+.rp-stop .icon { flex: none; --icon: 18px; color: var(--muted-foreground); }
+
 .rp-input {
   display: block; width: 100%; min-height: 48px; padding: var(--space-3) 14px;
   border: 1px solid var(--input); border-radius: var(--radius); background: var(--card); color: var(--card-foreground);
