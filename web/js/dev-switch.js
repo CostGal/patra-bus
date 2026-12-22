@@ -12,6 +12,24 @@ export const slugAt = (path) => /^\/__b\/([^/]+)\//.exec(path || '')?.[1] || '';
 // Same screen (hash) and same test state (search) on the other branch.
 export const branchUrl = (slug, loc) => (slug ? `/__b/${slug}/` : '/') + (loc.search || '') + (loc.hash || '');
 
+// GitHub often answers «too many requests» to the dev site, whose address on the internet is shared with others; the next
+// try usually works. The last good list stays on the device, so the panel has something to show at once.
+const SAVED = 'patra-bus:dev-prs';
+const savedList = () => { try { return JSON.parse(localStorage.getItem(SAVED)); } catch { return null; } };
+export async function loadList({ fetchFn = fetch, tries = 8, waitMs = 700 } = {}) {
+  for (let i = 0; i < tries; i++) {
+    if (i) await new Promise((r) => setTimeout(r, waitMs));
+    try {
+      const res = await fetchFn('/__b/api/list');
+      if (!res.ok) continue;
+      const list = await res.json();
+      try { localStorage.setItem(SAVED, JSON.stringify(list)); } catch { /* ignore */ }
+      return list;
+    } catch { /* try again */ }
+  }
+  return null;
+}
+
 function go(b) {
   try { sessionStorage.setItem(LABEL, `${b.slug}:${b.pr || ''}`); } catch { /* ignore */ }
   location.assign(branchUrl(b.slug, location));
@@ -32,12 +50,16 @@ export function branchSection() {
     onclick: () => go(b),
   }, h('span', {}, b.title), h('small', {}, b.note));
   const dev = { slug: '', title: 'dev', note: t('Το κανονικό dev') };
-  const rows = h('div', { class: 'devp-list' }, btn(dev), h('div', { class: 'devp-k' }, t('Φόρτωση…')));
-  fetch('/__b/api/list').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((list) => {
-    const items = list.map((p) => ({ ...p, note: `PR ${p.pr} · ${p.base}` }));
-    if (here && !items.some((p) => p.slug === here)) items.unshift({ slug: here, title: here, note: t('Κλειστό PR') });
-    rows.replaceChildren(btn(dev), ...items.map(btn));
-  }).catch(() => rows.replaceChildren(btn(dev), h('div', { class: 'devp-k' }, t('Η λίστα δεν φορτώθηκε'))));
+  const rows = h('div', { class: 'devp-list' });
+  const line = (text) => h('div', { class: 'devp-k' }, text);
+  const show = (list, ...more) => {
+    const items = (list || []).map((p) => ({ ...p, note: `PR ${p.pr} · ${p.base}` }));
+    if (list && here && !items.some((p) => p.slug === here)) items.unshift({ slug: here, title: here, note: t('Κλειστό PR') });
+    rows.replaceChildren(btn(dev), ...more, ...items.map(btn));
+  };
+  const saved = savedList();
+  show(saved, line(t('Φόρτωση…')));
+  loadList().then((list) => (list ? show(list) : show(saved, line(t('Η λίστα δεν φορτώθηκε')))));
   return h('div', { class: 'devp-branches' }, h('div', { class: 'devp-sub' }, t('Ποιο branch βλέπεις')), rows);
 }
 
