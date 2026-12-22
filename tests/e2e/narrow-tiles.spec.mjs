@@ -8,8 +8,8 @@ const names = ['', 'corfu/'].flatMap((d) => {
 });
 const vehicle = (o) => ({ lineCode: '609', routeCode: '6091', routeName: 'ΝΟΣΟΚΟΜΕΙΟ', live: false, vehicleCode: null, lat: null, lng: null, departureMins: 19, etaSec: 1140, ...o });
 
-for (const width of [320, 360]) {
-  test(`${width} px: no destination is cut and no countdown covers the badge`, async ({ page }) => {
+for (const [width, text] of [[320, 100], [360, 100], [390, 110], [390, 130]]) { // text: the phone's text size, %
+  test(`${width} px, text ${text}%: no destination is cut and no countdown covers the badge`, async ({ page }) => {
     await page.setViewportSize({ width, height: 667 });
     const cors = { 'access-control-allow-origin': '*' };
     await page.route('http://localhost:8787/**', (route) => route.fulfill({ headers: cors, json: route.request().url().includes('/stats/')
@@ -18,6 +18,7 @@ for (const width of [320, 360]) {
     await page.goto('/#/stop/1011');
     await expect(page.locator('.stopv .atile')).toHaveCount(3);
     await expect(page.locator('.stopv .atile-usual:visible')).toHaveCount(2);
+    await page.addStyleTag({ content: `html { font-size: ${text}% !important; }` });
     const { titleCase } = await import('../../web/js/text.js');
     const bad = await page.evaluate((list) => {
       const out = [];
