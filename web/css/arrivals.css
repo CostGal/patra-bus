@@ -63,7 +63,7 @@
   .stopv-chips { --chips-fr: 0px; animation: chips-edge linear both; animation-timeline: scroll(self x); }
 }
 @keyframes chips-edge { 0% { --chips-fl: 0px; --chips-fr: 28px; } 10% { --chips-fl: 28px; } 90% { --chips-fr: 28px; } 100% { --chips-fl: 28px; --chips-fr: 0px; } }
-.stopv-chipbar[hidden], .stopv-banner[hidden] { display: none; }
+.stopv-chipbar[hidden], .stopv-banner[hidden], .stopv-banner .btn[hidden] { display: none; }
 .stopv-chip { --hit: -3px 0; display: inline-flex; flex: none; align-items: center; min-height: 40px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--card); color: var(--foreground); font: inherit; font-weight: 600; cursor: pointer; }
 .stopv-chip .badge { font-size: .85rem; min-width: 2.4em; padding: .15em .45em; }
 .stopv-chip.on { background: var(--primary-soft); border-color: var(--primary); }
