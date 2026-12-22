@@ -6,7 +6,7 @@
 }
 .devp {
   position: fixed; z-index: 9999; left: 50%; top: calc(var(--safe-top, 0px) + 12px); transform: translateX(-50%);
-  width: min(92vw, 380px); max-height: 80vh; overflow: auto; padding: var(--space-4);
+  width: min(92vw, 380px); max-height: 80vh; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; padding: var(--space-4);
   border-radius: var(--radius-lg, 16px); background: var(--card); color: var(--foreground);
   box-shadow: 0 10px 40px rgba(0, 0, 0, .35); font-size: var(--text-sm);
 }
@@ -17,11 +17,17 @@
 .devp-v { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .devp-sub { margin: var(--space-3) 0 var(--space-2); color: var(--muted-foreground); }
 .devp-states { display: flex; flex-wrap: wrap; gap: 6px; }
-.devp-list { display: grid; gap: 6px; max-height: 38vh; overflow: auto; margin-bottom: var(--space-3); }
-.devp-branch { display: grid; gap: 2px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--muted); color: var(--foreground); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
-.devp-branch small { color: var(--muted-foreground); }
-.devp-branch.on { border-color: #e8590c; }
-.devp-branch.on span { color: #e8590c; }
+/* Rows of the branch menu. One column that cannot grow past the panel, so nothing slides sideways. */
+.devb-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.devb-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--muted); color: var(--foreground); font: inherit; text-align: left; cursor: pointer; }
+.devb-title { overflow-wrap: anywhere; }
+.devb-title b { margin-right: 8px; color: #e8590c; font-variant-numeric: tabular-nums; }
+.devb-row small { color: var(--muted-foreground); }
+.devb-row.on { border-color: #e8590c; }
+.devb-open { margin-bottom: var(--space-3); padding-right: 36px; }
+.devb-open svg { position: absolute; right: 10px; top: 50%; width: 18px; height: 18px; margin-top: -9px; }
+.devb-back { display: inline-flex; align-items: center; gap: 4px; padding-left: 8px; }
+.devb-back svg { width: 18px; height: 18px; }
 .devp-btn { min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--muted); color: var(--foreground); font: inherit; cursor: pointer; }
 .devp-btn.on { border-color: #e8590c; color: #e8590c; }
 .devp-wide { width: 100%; margin-top: var(--space-3); }
