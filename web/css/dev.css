@@ -17,6 +17,11 @@
 .devp-v { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .devp-sub { margin: var(--space-3) 0 var(--space-2); color: var(--muted-foreground); }
 .devp-states { display: flex; flex-wrap: wrap; gap: 6px; }
+.devp-list { display: grid; gap: 6px; max-height: 38vh; overflow: auto; margin-bottom: var(--space-3); }
+.devp-branch { display: grid; gap: 2px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--muted); color: var(--foreground); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.devp-branch small { color: var(--muted-foreground); }
+.devp-branch.on { border-color: #e8590c; }
+.devp-branch.on span { color: #e8590c; }
 .devp-btn { min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--muted); color: var(--foreground); font: inherit; cursor: pointer; }
 .devp-btn.on { border-color: #e8590c; color: #e8590c; }
 .devp-wide { width: 100%; margin-top: var(--space-3); }

@@ -104,6 +104,7 @@ const SHELL = [
   'js/i18n-en-install.js',
   'js/i18n-en-dev.js',
   'js/dev-tools.js',
+  'js/dev-switch.js',
   'js/home-view.js',
   'js/places.js',
   'js/place-view.js',

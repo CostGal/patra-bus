@@ -4,6 +4,7 @@ import { h } from './ui.js';
 import { t, APP_VERSION, APP_BUILD } from './i18n.js';
 import { DEMO, lastLive } from './api.js';
 import { serverVersion } from './app-update.js';
+import { isDevSite, branchSection, badgeText } from './dev-switch.js';
 
 export const DEV_HOST = 'dev-patra-bus-dev.patra-bus.workers.dev';
 // Pure, for tests: is this the dev version?
@@ -93,6 +94,7 @@ function open() {
   panel = h('div', { class: 'devp', role: 'dialog', 'aria-label': t('Εργαλεία dev') },
     h('div', { class: 'devp-head' }, h('span', { class: 'devp-title' }, 'DEV'),
       h('button', { type: 'button', class: 'devp-btn', onclick: close }, t('Κλείσιμο'))),
+    isDevSite(location) ? branchSection() : null,
     body,
     h('div', { class: 'devp-sub' }, t('Δοκιμή κατάστασης')),
     states,
@@ -117,7 +119,7 @@ function devIdentity() {
 export function mountDevBadge(tag) {
   loadCss();
   devIdentity();
-  tag.textContent = 'DEV';
+  tag.textContent = badgeText();
   tag.classList.add('dev-tag');
   tag.hidden = false;
   tag.title = t('Εργαλεία dev');
