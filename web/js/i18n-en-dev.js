@@ -17,7 +17,7 @@ export const PAIRS = [
   ['Άνοιξε μια στάση', 'Open a stop'],
   ['Εργαλεία dev', 'Dev tools'],
   ['Δοκιμή κατάστασης', 'Test a state'],
-  ['Ποιο branch βλέπεις', 'Which branch you see'],
+  ['Άλλαξε branch', 'Change branch'],
   ['Το κανονικό dev', 'The usual dev'],
   ['Κλειστό PR', 'Closed PR'],
   ['Φόρτωση…', 'Loading…'],
