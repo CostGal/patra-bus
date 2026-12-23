@@ -41,6 +41,7 @@ The router is `fetch()` in `worker/src/index.js` (lines 332-393). Path parsing f
 | `GET /api/admin/counts` | Counter totals as JSON | none | Needs `Authorization: Bearer <STATS_TOKEN>`. |
 | `GET /api/push/vapid` | `{publicKey}` | none | VAPID public key for the app, section 10. `503` without the secrets. |
 | `POST /api/push/reminder` | `201 {id, expiresAt}` | none | Arrival reminder by Web Push, section 10. |
+| `POST /api/push/getoff` | `201 {id, expiresAt}` | none | Get-off alert («κατέβα») by Web Push, section 10. `409 too_close` when the destination is the next stop. |
 | `DELETE /api/push/{id}` | `204` | none | Cancel a reminder, section 10. Every other `/api/push/*` (the old push of TEL-256) is `404`. |
 | `POST /api/slack/events` | `204` (or Slack's challenge) | none | From Slack only: wakes Kostas's and Amarildo's Slack checks, section 13. |
 
@@ -142,7 +143,7 @@ The page has the title `{Category}: {first line}`, with `[preview] ` in front wh
 The rule is CLAUDE.md rule 4. This is the mechanics (`worker/src/counters.js`, `index.js` `countRoute` and `liveBody`, `admin.js`).
 
 - Whitelist in code: `feedback`, `open`, `install`, `push`, `new_device`, `active_week`, `active_month`, `returned_week`, `upstream`, `upstream_fail`, `live_arr`, `sched_arr`. Cities come from the city table; `''` means no city.
-- Recorded today: `feedback` by the worker after a report was forwarded, `push` by the `Reminder` object for each notification the push service accepted (TEL-488, section 10; only the city goes with it), and `open`, `install`, `new_device`, `active_week`, `active_month`, `returned_week` from `POST /api/count`. The /stats page still hides `push` until TEL-488 PR C.
+- Recorded today: `feedback` by the worker after a report was forwarded, `push` by the `Reminder` object for each notification the push service accepted (TEL-488, section 10; only the city goes with it), and `open`, `install`, `new_device`, `active_week`, `active_month`, `returned_week` from `POST /api/count`. The /stats page shows it on «Usage» (TEL-488 PR C), `/stats#demo` from day 50 of its 60.
 - Data quality (TEL-396), counted by the worker itself, only on the live route and only when it really calls citybus.gr (cache MISS in `liveBody`). The app can never send them (`APP_METRICS` in `constants.js` holds only the app's metrics: `open`, `install`, `new_device`, `active_week`, `active_month`, `returned_week`). Per Athens day × city, nothing else:
   - `upstream` +1 per live call. A `401`/`403` with its one retry is one call. The token scrape is not counted on its own. A `404` (no service) is a normal call.
   - `upstream_fail` +1 when that call ends in an error: an error status (not `404`), an empty, unreadable or invalid body, a timeout or network error, or no usable token. A retry that fails again is still one failure, so `upstream_fail` ≤ `upstream`.
@@ -164,9 +165,9 @@ The rule is CLAUDE.md rule 4. This is the mechanics (`worker/src/counters.js`, `
 - Each object keeps the last 200 samples. Pending sightings expire after 3 hours.
 - `GET .../stats/:route/:stop` returns `{samples, medianDelaySec, p80DelaySec, updatedAt}`. With no samples the two delays are `null`.
 
-## 10. Web Push: the arrival reminder (TEL-488)
+## 10. Web Push: the arrival reminder and the get-off alert (TEL-488)
 
-The rules are CLAUDE.md rules 4 and 6 (Push), the decisions `docs/DECISIONS.md` (2026-12-14, TEL-449). Built from zero, not from the push removed in TEL-256. Code: `worker/src/webpush.js` (encryption, VAPID), `worker/src/reminder.js` (the Durable Object), `pushRoute()` in `index.js`. The get-off alert («κατέβα») comes in TEL-488 PR C. The app side is TEL-489/490.
+The rules are CLAUDE.md rules 4 and 6 (Push), the decisions `docs/DECISIONS.md` (2026-12-14, TEL-449). Built from zero, not from the push removed in TEL-256. Code: `worker/src/webpush.js` (encryption, VAPID), `worker/src/reminder.js` (the Durable Object), `pushRoute()` in `index.js`. The app side is TEL-489/490.
 
 Routes (every other `/api/push/*`, also the old paths `/api/push/key`, `/api/push/reminders`, `/api/push/reminders/{id}` and `/routines…`, stays `404` with CORS, which old installs read as done):
 
@@ -184,14 +185,36 @@ Routes (every other `/api/push/*`, also the old paths `/api/push/key`, `/api/pus
 
 The Durable Object `Reminder` (binding `REMINDER`, migration `v5`): one object per city (name `patra`, `corfu`), table `alerts`.
 
-- A row holds the subscription (endpoint and keys) and `{city, stop, route, minutes}`, plus `created`, `next` (next check), `tries` (failed sends) and, for PR C, `vehicle`, `sent` and `seen`. Nothing else: no IP, device id or location.
-- Deleted when the notification is sent, when the user cancels it, when the push service answers `404`/`410` (the subscription is gone), after 3 failed sends, or 90 minutes after it was made, whichever comes first. The alarm is set no later than that 90th minute, so the row never outlives it. Never written to logs, KV or Notion; logs carry only an error's name.
+- A row holds the subscription (endpoint and keys) and `{city, stop, route, minutes}` (a reminder) or `{city, stop, route, vehicleCode}` (a get-off alert, below), plus `created`, `next` (next check), `tries` (failed sends) and, for the get-off alert, `vehicle` (its `vehicleCode`), `sent` (how far it got) and `seen` (bit flags: seen close to N-2 / N-1, and live then). Nothing else: no IP, device id or location.
+- Deleted when the (last) notification is sent, when the user cancels it, when the push service answers `404`/`410` (the subscription is gone), after 3 failed sends, or 90 minutes after it was made, whichever comes first. The alarm is set no later than that 90th minute, so the row never outlives it. Never written to logs, KV or Notion; logs carry only an error's name.
 - At most 5 alerts per subscription (`429 too_many`) and 2000 per city (`503 push_full`).
 - An alarm runs only while the city has alerts. Each run asks every stop it needs once, through `liveBody()` (the same 15 s cache key as the app), and runs are at least 15 s apart (`MIN_GAP_MS`), so this object never asks one stop more often than every 15 s. A failed alarm is never rethrown, because Cloudflare would retry it within seconds.
 - Inside the object `liveBody` runs with `kv: false`: if the Cache API throws there, the answer is not cached at all instead of falling back to KV, whose 1,000 writes a day the token needs. Whether the Cache API inside a Durable Object shares the worker's cache is UNVERIFIED (checked on staging, section 3 and `docs/ARCHITECTURE.md`); if it does not, a stop that both the app and a reminder watch can be asked up to twice in 15 s.
 - When: the bus is the first arrival of that route still to come (up to 15 s past, the age of a cached answer), live or scheduled. At `minutes` or less (the answer's `fetchedAt` taken into account) one notification is sent; otherwise the next check is half the time to that point, at least 20 s, at most 5 minutes, and 60 s when the route is not in the answer. A reminder set when the bus is already that close is sent on the first run.
 - The message is data, not text: `{kind: 'reminder', id, city, stop, route, minutes, eta, live}` (`eta` in whole minutes). The app's service worker writes the Greek or English text (CLAUDE.md rule 3), so the worker holds no wording. `TTL` 60 s (a late «in 5 minutes» is wrong), `Urgency: high`.
 - Counter: `push` +1 per notification the push service accepted, with only the city (section 8). A `404`/`410`, a failure or an expired alert counts nothing.
+
+The get-off alert («κατέβα», TEL-488 PR C, `worker/src/getoff.js`):
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `POST /api/push/getoff` | `{subscription, city, stop, route, vehicleCode}`: `stop` = the destination | `201 {id, expiresAt}`, `409 {error: 'too_close'}` |
+
+- Same checks and limits as the reminder. `vehicleCode` must be a string in one of the two forms of `docs/UPSTREAM-API.md` (trip form, or a number of 15-20 digits; 19 seen). The route must be in the city's `web/data/…/routes.json` and the destination on it, not its first stop and not twice (`400` with `route` or `stop`).
+- The stops before the destination (N-2, N-1) come from that route's stop order, the same file the app reads, bundled into the worker. They are not stored: the row keeps `{city, stop, route, vehicleCode}` as rule 4 says, and N-2 / N-1 are worked out again on every run. If the route data changes under an alert, the alert is dropped. Known gap: a new `routes.json` reaches the worker only with its next deploy (the deploy workflow does not watch `web/data/`).
+- **«Left a stop»** (Amarildo, 2026-12-16), only while the `vehicleCode` is no longer in that stop's own list, and only from successful answers:
+  - it was in that stop's list **close to it** (≤ 3 minutes, `NEAR_S`) and is then missing from a **successful, non-empty** answer of the same stop. «Close» guards against a list that only shows the first few buses; or
+  - it shows up **within a minute** (`AT_NEXT_S`) of the next stop: N-1 for leaving N-2, the destination for leaving N-1. This is for a bus alone on the line, whose stop's list is simply empty once it has passed.
+  - A failed call, a timeout, an empty list and «no service» are never by themselves a sign that it left. From 4 minutes away (`WATCH_S`) the stop is checked every 20 s, so the close sighting is not missed. The destination is asked only when the bus may be past N-1 (`needsDestination()`: not in N-1's list, and past N-2 or seen close to N-1).
+- Leaving N-2 sends `{kind: 'getoff', id, city, stop, route, left: 2, live}`, leaving N-1 sends `left: 1` and ends the alert. `live` is whether the bus was live at that sighting: a scheduled bus leaves the list at its timetable time, not when it really arrives, so the app can word it with care. If N-1 is left before «2 stops» went out, only `left: 1` is sent. A send is never retried (the bus has moved on); `404`/`410` ends the alert.
+- **At registration** the object asks N-2, N-1 and, if the bus is in neither, the destination, to see where the bus already is (the user may get on at N-2 or N-1):
+  - in N-2's list: both notifications to come;
+  - not in N-2's non-empty list and close to N-1, or within a minute of N-1: past N-2, only `left: 1` to come;
+  - not in N-1's non-empty list and close to the destination, or within a minute of it: `409 too_close`, nothing is kept (the next stop is the destination; the app says so in Greek and English, TEL-490);
+  - anything unclear (empty, failed, not seen): both to come, and the «left» rule decides;
+  - a destination that is the route's 2nd stop has no N-2: only `left: 1`.
+- These registration calls go through the same 15 s memo per stop as the runs (`ask()` in `reminder.js`, which also remembers a failure), so the object never asks one stop twice in 15 s.
+- Checked in `tests/getoff.test.mjs` with route 1014 (572 → 574 → 575 → 576).
 
 Encryption (`webpush.js`, WebCrypto only, no library):
 
