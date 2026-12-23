@@ -2,7 +2,7 @@
 // Checks the live app and worker from outside, like a user would, and posts to Slack (#alerts) only when a check
 // changes: one message when it breaks (after 2 failed runs in a row, so a deploy in progress does not alert), one when
 // it is fixed. What each check means and what to do: docs/CI-AND-DEPLOY.md, «Health check».
-// Calls: the site, the worker at its custom domain (/health, /version, one live stop through the worker, so citybus.gr
+// Calls: the site, the worker at its custom domain (/health, also for the citybus token expiry per city, /version, one live stop through the worker, so citybus.gr
 // is called at most once per run and only on a worker cache miss), the old workers.dev address (/health only, still
 // used by older app versions), Google Safe Browsing (only with SAFE_BROWSING_KEY), TLS of all hosts.
 // Env: SLACK_ALERTS_WEBHOOK (optional: without it, it only prints), SAFE_BROWSING_KEY (optional), STATE_FILE.
@@ -78,6 +78,28 @@ export async function checkCitybus() {
   return (await r.json().catch(() => null)) ? { ok: true } : { ok: false, why: 'άδεια ή χαλασμένη απάντηση' };
 }
 
+// TEL-149: the worker's timer renews each city's citybus token hours before it expires, and KV drops a token when it
+// expires, so a city with no token (null) or one that expires within the hour means the renewal is broken. Pure on
+// the /health body, so the unit test covers it. Only expiry dates are read; /health never carries the token itself.
+export const TOKEN_MIN_LEFT_S = 60 * 60;
+export function tokenProblems(health, nowS = Math.floor(Date.now() / 1000)) {
+  const cities = health?.cities;
+  if (!cities || !Object.keys(cities).length) return ['το /health δεν δείχνει πόλεις'];
+  return Object.entries(cities)
+    .filter(([, c]) => !(Number.isFinite(c?.tokenExp) && c.tokenExp - nowS >= TOKEN_MIN_LEFT_S))
+    .map(([id, c]) => (Number.isFinite(c?.tokenExp) ? `${id}: το κλειδί λήγει σε ${Math.max(0, Math.round((c.tokenExp - nowS) / 60))} λεπτά` : `${id}: δεν υπάρχει κλειδί`));
+}
+
+export async function checkToken() {
+  const r = await get(`${WORKER}/health`);
+  if (!r.ok) return { ok: false, why: `/health απαντά ${r.status}` };
+  const body = await r.json().catch(() => null);
+  // A worker from before TEL-149 has no timer: Corfu may rightly have no token there, so say nothing yet.
+  if (body?.ok === true && body.tokenTimer !== true) return { skip: true, why: 'ο worker δεν έχει ακόμα το χρονόμετρο' };
+  const errs = tokenProblems(body);
+  return errs.length ? { ok: false, why: errs.join(', ') } : { ok: true };
+}
+
 // Google Safe Browsing Lookup API v4 (what Chrome and Safari use for «Deceptive website»). Free, needs a key.
 export async function checkSafeBrowsing(key = process.env.SAFE_BROWSING_KEY) {
   if (!key) return { skip: true, why: 'χωρίς SAFE_BROWSING_KEY' };
@@ -126,6 +148,7 @@ export const CHECKS = {
   nobeacon: ['Χωρίς NEL / Report-To (κανόνας 4)', checkNoBeacon],
   versions: ['Ίδια έκδοση site και worker', checkVersions],
   citybus: ['Δεδομένα citybus μέσω worker', checkCitybus],
+  token: ['Κλειδί citybus ανά πόλη', checkToken],
   google: ['Google Safe Browsing', checkSafeBrowsing],
   certs: ['Πιστοποιητικά HTTPS', checkCerts],
 };

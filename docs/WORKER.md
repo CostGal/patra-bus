@@ -34,12 +34,15 @@ The router is `fetch()` in `worker/src/index.js` (lines 332-393). Path parsing f
 | `GET /api/{city}/stats/:route/:stop` | Delay summary, see section 9 | 10 min | Codes must be 1-8 digits, else 400. |
 | `GET /api/live/:code`, `/api/stops`, `/api/lines`, `/api/stats/:route/:stop` | Same as above, for Patras | same | Aliases. |
 | `GET /version` | `{api, minApp, app, build}` | none | Oldest app version this worker serves, and the release and commit it runs (section 12). |
-| `GET /health` | `{ok, tokenExp, cities: {id: {tokenExp}}, now}` | none | `tokenExp` is `null` when no token is stored. |
+| `GET /health` | `{ok, tokenExp, cities: {id: {tokenExp}}, tokenTimer, now}` | none | `tokenExp` is `null` when no token is stored. `tokenTimer: true` = this worker renews tokens on a timer (TEL-149). |
 | `POST /api/report` | `{ok: true}` | none | Problem report, section 7. |
 | `POST /api/count` | `204`, no body | none | Anonymous counter, section 8. |
 | `GET /stats` | Static HTML page, holds no data | none | Private stats page. |
 | `GET /api/admin/counts` | Counter totals as JSON | none | Needs `Authorization: Bearer <STATS_TOKEN>`. |
-| `/api/push/*` (any method) | `404` | none | Push was removed (TEL-256), section 10. |
+| `GET /api/push/vapid` | `{publicKey}` | none | VAPID public key for the app, section 10. `503` without the secrets. |
+| `POST /api/push/reminder` | `201 {id, expiresAt}` | none | Arrival reminder by Web Push, section 10. |
+| `DELETE /api/push/{id}` | `204` | none | Cancel a reminder, section 10. Every other `/api/push/*` (the old push of TEL-256) is `404`. |
+| `POST /api/slack/events` | `204` (or Slack's challenge) | none | From Slack only: wakes Kostas's and Amarildo's Slack checks, section 13. |
 
 Other behaviour:
 
@@ -65,7 +68,9 @@ Other behaviour:
 
 - The token is inside the HTML of the city page (`https://{city}.citybus.gr/el/stops`) as `const token = '…'`. The page URL comes from `web/js/cities.js`.
 - It is stored in KV as `token/{city}` with the expiry date (`exp`) read from the JWT. The KV entry expires with the token.
-- It is fetched only when needed: no token stored, or fewer than 5 minutes left. There is no timer.
+- A request fetches it when needed: no token stored, or fewer than 5 minutes left.
+- A timer (cron trigger, every 10 min, TEL-149) renews each city's token when it has under 6 hours left (`renewTokens()`), so normally no user waits for a scrape and `/health` shows a real expiry for both cities. Most runs only read KV; the city page is fetched about once per 48 hours per city. Staging runs the same timer.
+- A scraped token never replaces a stored one that expires later (TEL-148); each scrape logs both expiry dates (never the token).
 - On upstream `401` or `403`, the worker scrapes a fresh token and retries once, now with a `Referer` header.
 - One scrape at a time per city (per isolate): requests that arrive meanwhile wait for the same scrape (TEL-399).
 - A scraped token that has already expired is not stored or used; the request fails with `502`.
@@ -81,6 +86,10 @@ KV namespace `patra-bus-token`, binding `KV`:
 | `token/{city}` | `{token, exp}` | until the token expires |
 | `report-day/{YYYY-MM-DD}` | number of reports forwarded that UTC day | 2 days |
 | `memo/{cache key}` | fallback copy of a cached answer | 60 s |
+| `slack/thread/{channel}/{ts}` | `1`: a Slack thread where Kostas was tagged (section 13) | 7 days |
+| `slack/fire-cooldown` | `1`: the Slack check was woken in the last minute | 60 s |
+| `slack/amarildo/thread/{channel}/{ts}` | `1`: a Slack thread where Amarildo was tagged or wrote (section 13, TEL-484) | 7 days |
+| `slack/amarildo/fire-cooldown` | `1`: Amarildo's Slack check was woken in the last minute | 60 s |
 
 Durable Objects (all SQLite-backed, class names in `worker/src/index.js`):
 
@@ -88,10 +97,11 @@ Durable Objects (all SQLite-backed, class names in `worker/src/index.js`):
 |---|---|---|---|
 | `STATS` | `Stats` | last 200 delay samples and pending sightings | Patras `{route}/{stop}`; other cities `{city}/{route}/{stop}` |
 | `COUNTERS` | `Counters` | table `counts(day, metric, city, n)` | `global` (one object) |
+| `REMINDER` | `Reminder` | table `alerts`: push subscriptions with their reminder, at most 90 minutes each (section 10) | the city id (`patra`, `corfu`) |
 
 Patras keeps the old name form because its history is older than multi-city.
 
-Migrations in `worker/wrangler.toml`: `v1` adds `Reminder`, `v2` adds `Routine` and `Stats`, `v3` adds `Counters`, `v4` deletes `Reminder` and `Routine` with all their data (TEL-256). Old migrations are never edited or removed.
+Migrations in `worker/wrangler.toml`: `v1` adds `Reminder`, `v2` adds `Routine` and `Stats`, `v3` adds `Counters`, `v4` deletes `Reminder` and `Routine` with all their data (TEL-256), `v5` adds a new, empty `Reminder` (TEL-488). Old migrations are never edited or removed.
 
 ## 6. CORS
 
@@ -120,8 +130,8 @@ The page has the title `{Category}: {first line}`, with `[preview] ` in front wh
 
 ### Rate Limiting binding (TEL-402)
 
-- `[[ratelimits]]` in `worker/wrangler.toml`: `REPORT_LIMIT` (3 / 60 s) and `COUNT_LIMIT` (30 / 60 s). `namespace_id` production `4021`/`4022`, staging `4023`/`4024`, so the two never share counts. `period` can only be 10 or 60 s. Works on the Free plan (Kostas, 2026-11-30). A WAF rule would not apply to `workers.dev`.
-- Key: `report:<IP>` or `count:<IP>` (`CF-Connecting-IP`). Cloudflare keeps the count; we never store or log the IP (CLAUDE.md rule 4).
+- `[[ratelimits]]` in `worker/wrangler.toml`: `REPORT_LIMIT` (3 / 60 s), `COUNT_LIMIT` (30 / 60 s) and `PUSH_LIMIT` (20 / 60 s, TEL-488, section 10). `namespace_id` production `4021`/`4022`/`4025`, staging `4023`/`4024`/`4026`, so the two never share counts. `period` can only be 10 or 60 s. Works on the Free plan (Kostas, 2026-11-30). A WAF rule would not apply to `workers.dev`.
+- Key: `report:<IP>`, `count:<IP>` or `push:<IP>` (`CF-Connecting-IP`). Cloudflare keeps the count; we never store or log the IP (CLAUDE.md rule 4).
 - The in-memory limiter (`recent` in `index.js`, also used by `/api/admin/counts`) drops, at every check, each IP with no request in the last 10 minutes. An IP stays only while it has one, until the next check after that, or until the isolate stops (CLAUDE.md rule 4).
 - The count is approximate and separate per Cloudflare location, but shared by all isolates there. It adds to the in-memory limit and the daily cap, it does not replace them.
 - No binding (unit tests, `node`) or an error from `limit()`: the request passes and the log says only `ratelimit failed`.
@@ -132,7 +142,7 @@ The page has the title `{Category}: {first line}`, with `[preview] ` in front wh
 The rule is CLAUDE.md rule 4. This is the mechanics (`worker/src/counters.js`, `index.js` `countRoute` and `liveBody`, `admin.js`).
 
 - Whitelist in code: `feedback`, `open`, `install`, `push`, `new_device`, `active_week`, `active_month`, `returned_week`, `upstream`, `upstream_fail`, `live_arr`, `sched_arr`. Cities come from the city table; `''` means no city.
-- Recorded today: `feedback` by the worker after a report was forwarded, and `open`, `install`, `new_device`, `active_week`, `active_month`, `returned_week` from `POST /api/count`. `push` is on the whitelist but no code records it.
+- Recorded today: `feedback` by the worker after a report was forwarded, `push` by the `Reminder` object for each notification the push service accepted (TEL-488, section 10; only the city goes with it), and `open`, `install`, `new_device`, `active_week`, `active_month`, `returned_week` from `POST /api/count`. The /stats page still hides `push` until TEL-488 PR C.
 - Data quality (TEL-396), counted by the worker itself, only on the live route and only when it really calls citybus.gr (cache MISS in `liveBody`). The app can never send them (`APP_METRICS` in `constants.js` holds only the app's metrics: `open`, `install`, `new_device`, `active_week`, `active_month`, `returned_week`). Per Athens day × city, nothing else:
   - `upstream` +1 per live call. A `401`/`403` with its one retry is one call. The token scrape is not counted on its own. A `404` (no service) is a normal call.
   - `upstream_fail` +1 when that call ends in an error: an error status (not `404`), an empty, unreadable or invalid body, a timeout or network error, or no usable token. A retry that fails again is still one failure, so `upstream_fail` ≤ `upstream`.
@@ -154,13 +164,42 @@ The rule is CLAUDE.md rule 4. This is the mechanics (`worker/src/counters.js`, `
 - Each object keeps the last 200 samples. Pending sightings expire after 3 hours.
 - `GET .../stats/:route/:stop` returns `{samples, medianDelaySec, p80DelaySec, updatedAt}`. With no samples the two delays are `null`.
 
-## 10. Push and routines (removed)
+## 10. Web Push: the arrival reminder (TEL-488)
 
-Push reminders and weekly routines were removed (plan TEL-298, work TEL-256):
+The rules are CLAUDE.md rules 4 and 6 (Push), the decisions `docs/DECISIONS.md` (2026-12-14, TEL-449). Built from zero, not from the push removed in TEL-256. Code: `worker/src/webpush.js` (encryption, VAPID), `worker/src/reminder.js` (the Durable Object), `pushRoute()` in `index.js`. The get-off alert («κατέβα») comes in TEL-488 PR C. The app side is TEL-489/490.
 
-- Every `/api/push/*` answers `404 {error: 'not_found'}` with CORS headers. Old installs read anything under 500 as done and stop retrying. `OPTIONS` still allows `DELETE` for their preflight; it can go later on its own card.
-- Migration `v4` deleted the `Reminder` and `Routine` classes and all their stored data. This cannot be undone, and reverting the code does not bring it back. Bringing the feature back means building it again with a new migration (`v5`, new classes).
-- The VAPID secrets in Cloudflare are deleted by Kostas once the production deploy with `v4` is checked.
+Routes (every other `/api/push/*`, also the old paths `/api/push/key`, `/api/push/reminders`, `/api/push/reminders/{id}` and `/routines…`, stays `404` with CORS, which old installs read as done):
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/push/vapid` | none | `200 {publicKey}`: the key the app subscribes with |
+| `POST /api/push/reminder` | `{subscription: {endpoint, keys: {p256dh, auth}}, city, stop, route, minutes}` | `201 {id, expiresAt}` |
+| `DELETE /api/push/{id}` | none | `204`, also when it was already sent, expired or never existed |
+
+- Checks, cheapest first: path and method (`404`), origin (`403`), JSON content type (`415`) and `Content-Length` at most 2048 (`413`) for the POST, rate limit (`429`, below), VAPID secrets, `VAPID_SUBJECT` and the binding (`503 push_unavailable`), real body at most 2048 bytes (`413`), JSON (`400`), then `validReminder()` (`400` with the field). `DELETE` needs no secrets: cancelling always works.
+- `subscription`: `https` only, no port or user, and only a known push service: `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `web.push.apple.com` and hosts under `.push.apple.com`, `.notify.windows.com`, `.push.services.mozilla.com` (`PUSH_HOSTS` in `webpush.js`). So the worker never POSTs to an address someone chose. Only `endpoint` and the two keys are kept.
+- `city` from the city table, `stop` 1-6 digits and `route` 1-8 digits as strings (leading zeros kept), `minutes` an integer 1-30.
+- `id` = `{city}.{32 hex}`: the city, so `DELETE` finds the right object, and 128 random bits, so nobody can guess another's.
+- Rate limit by IP (CLAUDE.md rule 4): 30 per 10 minutes in memory (`push:<IP>`, the same `recent` list as section 7), then 20 per 60 s through the binding `PUSH_LIMIT` (production `4025`, staging `4026`). Every `/api/push/*` route counts, the `404`s do not.
+
+The Durable Object `Reminder` (binding `REMINDER`, migration `v5`): one object per city (name `patra`, `corfu`), table `alerts`.
+
+- A row holds the subscription (endpoint and keys) and `{city, stop, route, minutes}`, plus `created`, `next` (next check), `tries` (failed sends) and, for PR C, `vehicle`, `sent` and `seen`. Nothing else: no IP, device id or location.
+- Deleted when the notification is sent, when the user cancels it, when the push service answers `404`/`410` (the subscription is gone), after 3 failed sends, or 90 minutes after it was made, whichever comes first. The alarm is set no later than that 90th minute, so the row never outlives it. Never written to logs, KV or Notion; logs carry only an error's name.
+- At most 5 alerts per subscription (`429 too_many`) and 2000 per city (`503 push_full`).
+- An alarm runs only while the city has alerts. Each run asks every stop it needs once, through `liveBody()` (the same 15 s cache key as the app), and runs are at least 15 s apart (`MIN_GAP_MS`), so this object never asks one stop more often than every 15 s. A failed alarm is never rethrown, because Cloudflare would retry it within seconds.
+- Inside the object `liveBody` runs with `kv: false`: if the Cache API throws there, the answer is not cached at all instead of falling back to KV, whose 1,000 writes a day the token needs. Whether the Cache API inside a Durable Object shares the worker's cache is UNVERIFIED (checked on staging, section 3 and `docs/ARCHITECTURE.md`); if it does not, a stop that both the app and a reminder watch can be asked up to twice in 15 s.
+- When: the bus is the first arrival of that route still to come (up to 15 s past, the age of a cached answer), live or scheduled. At `minutes` or less (the answer's `fetchedAt` taken into account) one notification is sent; otherwise the next check is half the time to that point, at least 20 s, at most 5 minutes, and 60 s when the route is not in the answer. A reminder set when the bus is already that close is sent on the first run.
+- The message is data, not text: `{kind: 'reminder', id, city, stop, route, minutes, eta, live}` (`eta` in whole minutes). The app's service worker writes the Greek or English text (CLAUDE.md rule 3), so the worker holds no wording. `TTL` 60 s (a late «in 5 minutes» is wrong), `Urgency: high`.
+- Counter: `push` +1 per notification the push service accepted, with only the city (section 8). A `404`/`410`, a failure or an expired alert counts nothing.
+
+Encryption (`webpush.js`, WebCrypto only, no library):
+
+- The message: RFC 8291 (`aes128gcm`, RFC 8188), one record, a new key pair and salt for every message. The test is the RFC's own example, byte for byte (`tests/webpush.test.mjs`).
+- VAPID (RFC 8292): an ES256 JWT with `aud` = the push service's origin, `exp` 1 hour (Apple refuses more), `sub` = `VAPID_SUBJECT`, the app's address (`https://costgal.github.io/patra-bus/`, a var in `wrangler.toml`), never an email.
+- Keys: secret `VAPID_PUBLIC_KEY` (65 bytes, base64url) and secret `VAPID_PRIVATE_KEY` (32 bytes, base64url), the format `npx web-push generate-vapid-keys` prints. Staging and production each have their own pair. Without either, or with a malformed one, `/api/push/vapid` and `/api/push/reminder` answer `503`. A new pair makes every existing subscription useless: the app must subscribe again (TEL-489).
+
+History: TEL-256 removed the first push (every `/api/push/*` answered `404`) and migration `v4` deleted the classes `Reminder` and `Routine` with all their data, for good. `v5` makes a new, empty `Reminder` under the same name; nothing of the old data exists.
 
 ## 11. Secrets and local run
 
@@ -170,8 +209,12 @@ Names only. Values never go in the repo (CLAUDE.md rule 7).
 |---|---|---|
 | `NOTION_TOKEN`, `NOTION_DB_ID` | problem reports | Cloudflare secret; `.dev.vars` locally (use a test database) |
 | `STATS_TOKEN` | the `/stats` page | Cloudflare secret; `.dev.vars` locally |
+| `SLACK_SIGNING_SECRET`, `ROUTINE_FIRE_URL`, `ROUTINE_FIRE_TOKEN` | waking the Slack check (section 13) | Cloudflare secret, production only |
+| `ROUTINE_FIRE_URL_AMARILDO`, `ROUTINE_FIRE_TOKEN_AMARILDO` | waking Amarildo's Slack check (section 13, TEL-484); without them only he is not woken | Cloudflare secret, production only |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Web Push (section 10); without them push answers `503` | Cloudflare secret, a different pair for staging and production; `.dev.vars` locally (your own pair) |
 
 - A production secret is set by Kostas with `npx wrangler secret put <NAME> --config worker/wrangler.toml` (staging: add `--env staging`). This changes a secret only; it deploys nothing.
+- VAPID (TEL-488): `npx web-push generate-vapid-keys` prints a public and a private key; each goes into its own `wrangler secret put` prompt, never into a file, chat or commit. One pair for staging, another for production. The public key is not secret (the app gets it from `/api/push/vapid`), but it is kept as a secret beside its pair so the two always change together.
 - Copy `worker/.dev.vars.example` to `worker/.dev.vars` (ignored by git). Every line is optional; without it only that feature answers `503`.
 - Run locally with `npm run dev:worker` (port 8787, local KV and Durable Objects, nothing reaches Cloudflare). On `localhost` the app calls `http://localhost:8787` (`API_BASE` in `web/js/api.js`).
 - Setup steps are in `CONTRIBUTING.md`. Deploys are in `docs/CI-AND-DEPLOY.md`.
@@ -187,3 +230,25 @@ Installed apps update late (the service worker swaps files on the next visit), s
 - **`api` goes up only for a change old apps cannot read**, which the rules above should make rare.
 - The contract test `tests/worker-contract.test.mjs` (part of `npm test`) lists every field the app reads from `/version`, `/health`, live (with and without service), stats and errors. A new field passes; a removed, renamed or retyped one fails. A new field the app starts reading goes into the test's `CONTRACT` in the same PR.
 - The app reads `/version` once after boot (`web/js/app-update.js`, TEL-286) and shows «update the app» when it is older than `minApp`.
+
+## 13. Slack check wake-up (`POST /api/slack/events`, TEL-480, TEL-484)
+
+Kostas's Slack check is a Claude Code routine (scheduled task) that reads Slack messages for him and answers or
+brings them to him (TEL-479). Amarildo has his own (TEL-484). This route starts them as soon as a message arrives,
+instead of waiting for the clock. Each person is one entry of `PEOPLE` in the code: Slack id, two secrets, KV keys,
+the text of the wake call.
+
+- Slack («Telematica Bot», Event Subscriptions, bot events `message.channels` and `message.groups`) POSTs every
+  message of the channels the bot is in. The route checks Slack's signature (`SLACK_SIGNING_SECRET`, 5-minute window),
+  answers the one-time `url_verification`, and ignores Slack's retries (`X-Slack-Retry-Num`).
+- It keeps only human messages not sent by Kostas (`U0AE6A2EWN8`; Claude posts as him, so its own posts never wake
+  it) that tag him, or that reply in a thread where he was tagged (KV `slack/thread/…`, 7 days).
+- Then it calls the routine's API (`ROUTINE_FIRE_URL`, `Bearer ROUTINE_FIRE_TOKEN`) at most once a minute. The call
+  carries no Slack text: the routine reads Slack itself. The worker stores no message text, user or IP.
+- Amarildo (`U0ADZ9QM7PF`, TEL-484): the same, for messages not sent by him (Claude posts as him), with his own KV
+  keys (`slack/amarildo/thread/…`, `slack/amarildo/fire-cooldown`), his own 60 s cooldown and his own secrets
+  (`ROUTINE_FIRE_URL_AMARILDO`, `ROUTINE_FIRE_TOKEN_AMARILDO`). One difference: his own message marks its thread
+  (7 days) and wakes nothing, so later replies there by others wake him. Messages by Kostas (and Kostas's Claude) wake
+  Amarildo like anyone else's; the sender is skipped only for that same person. One message that tags both wakes both.
+- Without `SLACK_SIGNING_SECRET` or Kostas's two secrets it answers `503` and does nothing. Without Amarildo's two
+  secrets Amarildo is simply not woken and Kostas works as before. Code: `worker/src/slack-events.js`.
