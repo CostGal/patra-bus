@@ -42,6 +42,7 @@ export function createLocationService(env = {}) {
   let manual = null; // user-chosen point, wins over gps while set
   let wanted = false; // start() called and stop() not yet
   let suspended = false; // page hidden: watch is off
+  let forgotten = false; // the user deleted all data: the next fix of this page must not write the flag back (TEL-498)
   let watchId = null;
   let perm = 'unknown'; // Permissions API state
   let permStatus = null, permPromise = null;
@@ -118,7 +119,7 @@ export function createLocationService(env = {}) {
     if (fix.speed == null && speedNow != null && prev) fix.speed = speedNow; // derived, so consumers can tell walking from riding
 
     gps = fix;
-    remember();
+    if (!forgotten) remember();
     if (status !== 'ok') status = 'ok';
     emit();
   }
@@ -304,6 +305,11 @@ export function createLocationService(env = {}) {
       if (status !== 'idle') return false;
       if (p === 'granted' || (p === 'unknown' && remembered())) { api.start(); return true; }
       return false;
+    },
+    // «Διαγραφή όλων των δεδομένων»: drop the "location worked before" flag. The location itself is never stored.
+    forgetGrant() {
+      forgotten = true;
+      try { store()?.removeItem(FLAG_KEY); } catch { /* ignore */ }
     },
     subscribe(fn) {
       subs.add(fn);
