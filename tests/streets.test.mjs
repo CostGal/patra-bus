@@ -1,0 +1,79 @@
+// TEL-497: street suggestions from our own file, with typing mistakes and Latin letters. No network: fetch is faked.
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { foldWords, matchScore, prefixTypos } from '../web/js/fuzzy.js';
+import { ownPlaces, joinPlaces, searchPlaces } from '../web/js/geocode.js';
+import { buildIndex, searchStops } from '../web/js/data.js';
+import { groupStreets } from '../scripts/build-streets.mjs';
+import { CITIES } from '../web/js/cities.js';
+
+const read = (f) => JSON.parse(readFileSync(new URL(`../web/data/${f}`, import.meta.url), 'utf8'));
+const realFetch = globalThis.fetch;
+let asked = [];
+beforeEach(() => {
+  asked = [];
+  globalThis.fetch = async (url) => {
+    const file = /(streets|addresses)\.json$/.exec(String(url));
+    if (file) return { ok: true, json: async () => read(file[0]) };
+    asked.push(new URL(url).searchParams.get('q'));
+    throw new TypeError('Failed to fetch');
+  };
+});
+afterEach(() => { globalThis.fetch = realFetch; });
+
+test('prefixTypos: wrong, missing, extra and swapped letter each count once', () => {
+  for (const q of ['μαξσον', 'μαζον', 'μαιιζον', 'μαζιον']) assert.equal(prefixTypos(q, 'μαιζονοσ', 1), q === 'μαξσον' ? Infinity : 1, q);
+  assert.equal(prefixTypos('μαιζ', 'μαιζονοσ', 1), 0);
+});
+
+test('matchScore: short words and numbers get no mistakes', () => {
+  assert.equal(matchScore(foldWords('Ερμι'), foldWords('Ερμού')), Infinity);
+  assert.equal(matchScore(foldWords('25ης Μαρτίου'), foldWords('28ης Μαρτίου')), Infinity);
+  assert.equal(matchScore(foldWords('Θεοτόκη'), foldWords('Νικηφόρου Θεοτόκη')), 1);
+});
+
+test('Πανεπιστημίου is the first suggestion while typing, with one wrong letter, and in Latin letters', async () => {
+  for (const q of ['Πανεπ', 'Πανεπιστιμιου', 'Πανεπστημίου', 'Πανεπιστμίου', 'Πανεπιστημίοθ', 'Πανεπισρημίου', 'Panepistimiou', 'Panepistmiou']) {
+    assert.equal((await ownPlaces(q))[0]?.name, 'Πανεπιστημίου', q);
+    assert.equal((await ownPlaces(`${q} 226`))[0]?.name, 'Πανεπιστημίου 226', q);
+  }
+  assert.deepEqual(await ownPlaces('ασδφγη'), []);
+});
+
+test('a sure number asks Photon nothing; Photon down still leaves the street', async () => {
+  const none = { data: { stops: [] } };
+  assert.equal((await searchPlaces('Πανεπιστμίου 226', none))[0].name, 'Πανεπιστημίου 226');
+  assert.deepEqual(asked, []);
+  const out = await searchPlaces('Πανεπιστμίου', none);
+  assert.equal(out[0].name, 'Πανεπιστημίου');
+  assert.equal(out.offline, true);
+});
+
+test('joinPlaces: the parts Photon returns of a street we have only add its area', () => {
+  const own = [{ kind: 'place', name: 'Ερμού', subtitle: 'Οδός', lat: 38.2469, lng: 21.7358, road: true }];
+  const part = (lat, area) => ({ kind: 'place', name: 'Ερμού', subtitle: `Οδός · ${area}`, lat, lng: 21.7358, road: true });
+  const shop = { kind: 'place', name: 'Φούρνος', subtitle: '', lat: 38.2469, lng: 21.7358 };
+  const out = joinPlaces(own, [part(38.2449, 'Κέντρο'), shop, part(38.2484, 'Άλλη')]);
+  assert.deepEqual(out.map((p) => [p.name, p.subtitle]), [['Ερμού', 'Οδός · Κέντρο'], ['Φούρνος', '']]);
+});
+
+test('stops: a mistake or Latin letters find them, only when nothing matches as typed', () => {
+  const data = buildIndex(read('stops.json'), read('lines.json'), null);
+  for (const q of ['Πανεπιστμίου', 'Panepistimiou']) assert.ok(searchStops(data, q, 5).some((s) => s.displayName.includes('Πανεπιστημίου')), q);
+  assert.ok(searchStops(data, 'Πανεπιστημίου', 20).every((s) => s.key.includes('πανεπιστημιου')));
+});
+
+test('groupStreets: one entry per street, two when the same name is in two villages', () => {
+  const p = (lat) => ({ name: 'Ερμού', lat, lng: 21.7 });
+  assert.deepEqual(groupStreets([p(38.2), p(38.202), p(38.204), p(38.3)]).map((s) => s[1]), [38.202, 38.3]);
+});
+
+test('committed files: inside the city, enough of them', () => {
+  for (const [file, id, min] of [['streets.json', 'patra', 2000], ['corfu/streets.json', 'corfu', 300]]) {
+    const { west, east, south, north } = CITIES[id].bbox;
+    const { streets } = read(file);
+    assert.ok(streets.length >= min, file);
+    for (const [name, lat, lng] of streets) assert.ok(name && lat >= south && lat <= north && lng >= west && lng <= east, `${file} ${name}`);
+  }
+});

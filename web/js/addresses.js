@@ -2,7 +2,7 @@
 // there), built by scripts/build-addresses.mjs from the addresses of shops in Overture Maps. A number in between is
 // estimated on the line between its two neighbours. `sure` says whether to trust the spot: when it is
 // false the caller marks it approximate.
-import { searchKey } from './text.js';
+import { fold, plainWords } from './fuzzy.js';
 import { haversine } from './geo.js';
 import { city, dataDir } from './cities.js';
 
@@ -12,17 +12,7 @@ const AGREE_M = 60; // a known point is confirmed when its own neighbours put it
 const SURE_GAP_M = 200; // an estimate is sure only between two confirmed points this close (it gets worse beyond)
 
 // One key for the spellings of a Greek street name: no accents, «Αγ.» = «Αγίου/Αγίας», same-sounding vowels equal.
-export function streetKey(name) {
-  return searchKey(name)
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
-    .split(' ')
-    .filter((w) => !/^(οδοσ|λεωφοροσ|λεωφ)$/.test(w))
-    .map((w) => (/^αγι(ου|ασ|ων|οσ|α|οι)$/.test(w) ? 'αγ' : w))
-    .join('')
-    .replace(/ου/g, 'u').replace(/ει|οι|η|υ/g, 'ι').replace(/αι/g, 'ε').replace(/ω/g, 'ο')
-    .replace(/(\p{L})\1/gu, '$1');
-}
+export const streetKey = (name) => fold(plainWords(name).join(''));
 
 const at = (p) => ({ lat: p[1], lng: p[2] });
 

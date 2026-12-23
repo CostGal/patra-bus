@@ -6,6 +6,10 @@ import { searchKey } from './text.js';
 import { haversine, inArea } from './geo.js';
 import { city } from './cities.js';
 import { findAddress } from './addresses.js';
+import { latinToGreek } from './fuzzy.js';
+import { loadStreets, matchStreets } from './streets.js';
+
+export { latinToGreek };
 
 const PHOTON = 'https://photon.komoot.io/api/';
 // TEL-309: without `lang`, Photon picks the names from the browser's Accept-Language, and a Greek phone that also lists
@@ -148,33 +152,6 @@ export function numberMatches(housenumber, qNum) {
   });
 }
 
-// Latin → Greek letters for the Photon request only ("Korinthou" → "κορινθου"). Photon tolerates missing
-// accents, so none are added. The result is never shown and never becomes a place's name or subtitle: those
-// come from Photon's answer. Accents on screen come only from web/js/accents.js (CLAUDE.md, "Names").
-// null when the text has a Greek letter or no Latin letter.
-const LATIN_PAIRS = { th: 'θ', ch: 'χ', ps: 'ψ', ks: 'ξ', ou: 'ου', mp: 'μπ', nt: 'ντ', gk: 'γκ', ts: 'τσ', tz: 'τζ' };
-const STRONG = new Set(['th', 'ch', 'ps', 'ks']);
-const LATIN_ONE = {
-  a: 'α', b: 'β', c: 'κ', d: 'δ', e: 'ε', f: 'φ', g: 'γ', h: 'η', i: 'ι', j: 'τζ', k: 'κ', l: 'λ', m: 'μ',
-  n: 'ν', o: 'ο', p: 'π', q: 'κ', r: 'ρ', s: 'σ', t: 'τ', u: 'υ', v: 'β', w: 'ω', x: 'ξ', y: 'υ', z: 'ζ',
-};
-export function latinToGreek(s) {
-  s = String(s || '');
-  if (/[Ͱ-Ͽἀ-῿]/.test(s) || !/[a-z]/i.test(s)) return null;
-  const low = s.toLowerCase();
-  let out = '';
-  for (let i = 0; i < low.length; ) {
-    const pair = low.slice(i, i + 2);
-    // th/ch/ps/ks win over an overlapping pair: "Korinthou" is κορι-ν-θου, not κορι-ντ-ηου.
-    const yields = !STRONG.has(pair) && STRONG.has(low.slice(i + 1, i + 3));
-    const two = !yields && LATIN_PAIRS[pair];
-    if (two) { out += two; i += 2; continue; }
-    out += LATIN_ONE[low[i]] ?? low[i];
-    i += 1;
-  }
-  return out.replace(/σ(?![\p{L}])/gu, 'ς');
-}
-
 // Photon GeoJSON feature → Place (null when unusable or outside the active city's area).
 // `queryNumber`: when given and the feature's housenumber does not match it, the place is flagged
 // `approx: true` — a street-level or nearby-POI result standing in for an exact address (never silent).
@@ -192,7 +169,7 @@ export function mapPhoton(f, { queryNumber: qNum = null, approx: forceApprox = f
   const approx = forceApprox || (!!qNum && !numberMatches(p.housenumber, qNum));
   const type = placeType(p);
   const parts = [type ? t(type) : '', approx ? t('κατά προσέγγιση') : '', p.name ? street : '', area].filter((x) => x && x !== name);
-  return { kind: 'place', name, subtitle: [...new Set(parts)].join(' · '), lat, lng, ...(approx ? { approx: true } : {}) };
+  return { kind: 'place', name, subtitle: [...new Set(parts)].join(' · '), lat, lng, ...(approx ? { approx: true } : {}), ...(p.type === 'street' ? { road: true } : {}) };
 }
 
 // Drop remote places that duplicate a local one (same name nearby, or practically the same spot).
@@ -274,6 +251,42 @@ async function typedPlace(q) {
   return [{ kind: 'place', name: `${street} ${qNum}`, subtitle, lat: at.lat, lng: at.lng, ...(at.sure ? {} : { approx: true }) }];
 }
 
+// What our own files know about the text, with no request to anyone: streets that match while it is still being typed or
+// has a wrong letter, and with a house number its spot on them. `road`: it is a street. `done`: nothing left to ask Photon.
+export async function ownPlaces(q, { near } = {}) {
+  const qNum = queryNumber(q);
+  const text = qNum ? stripNumber(q) : String(q || '').trim();
+  if (text.length < 2) return [];
+  const streets = await loadStreets();
+  const found = matchStreets(streets, latinToGreek(text) ?? text, near || city().center, 3);
+  const place = (s, more) => ({ kind: 'place', name: s.name, subtitle: t('Οδός'), lat: s.lat, lng: s.lng, road: true, ...more });
+  if (!qNum) return found.map((s) => place(s));
+  const names = [...new Map(found.map((s) => [searchKey(s.name), s])).values()];
+  const out = [];
+  for (const s of names) {
+    const at = await findAddress(s.name, qNum);
+    if (!at || !inArea(at)) continue;
+    const one = streets.filter((x) => searchKey(x.name) === searchKey(s.name)).length === 1; // else: which of them?
+    const sure = at.sure && one;
+    const subtitle = t('Διεύθυνση') + (sure ? '' : ` · ${t('κατά προσέγγιση')}`);
+    out.push({ kind: 'place', name: `${s.name} ${qNum}`, subtitle, lat: at.lat, lng: at.lng, ...(sure ? { done: true } : { approx: true }) });
+  }
+  return out.length || !names.length ? out : [place(names[0], { subtitle: `${t('Οδός')} · ${t('κατά προσέγγιση')}`, approx: true })];
+}
+
+// Our own places, then Photon's: a street or a number we already have is not listed twice, it only gains Photon's
+// subtitle (the area). Photon returns a long street as several parts: all of them are that one street.
+export function joinPlaces(own, remote) {
+  const out = own.map((p) => ({ ...p }));
+  for (const r of remote) {
+    const same = out.filter((p) => searchKey(p.name) === searchKey(r.name) && (p.road ? r.road : haversine(p, r) < 400));
+    if (!same.length) { out.push(r); continue; }
+    const p = same.reduce((a, b) => (haversine(r, b) < haversine(r, a) ? b : a));
+    if (!p.area && !!p.approx === !!r.approx && haversine(p, r) < 500) { p.subtitle = r.subtitle; p.area = true; }
+  }
+  return out.map(({ area, ...p }) => p);
+}
+
 // One Photon request → its raw features (cached per text and coarse position, so "Κορίνθου 5" and
 // "Κορίνθου 7" share the street request).
 async function fetchFeatures(text, ref, signal) {
@@ -343,11 +356,13 @@ export async function searchPlaces(q, { near, signal, data, limit = 8 } = {}) {
   const d = data || (await getData().catch(() => null));
   if (signal?.aborted) throw abortError();
   const local = d ? stopPlaces(d, q, { near, limit: 4 }) : [];
+  const own = await ownPlaces(q, { near });
+  if (signal?.aborted) throw abortError();
   let remote = [], offline = false;
-  if (q.length >= 3) {
-    try { remote = await photon(q, near, signal); } catch (e) { if (isAbort(e)) throw e; offline = true; remote = await typedPlace(q); }
+  if (q.length >= 3 && !own[0]?.done) {
+    try { remote = await photon(q, near, signal); } catch (e) { if (isAbort(e)) throw e; offline = true; remote = own.length ? [] : await typedPlace(q); }
   }
-  const places = rankExact(q, mergePlaces(local, remote)).slice(0, limit);
+  const places = rankExact(q, mergePlaces(local, joinPlaces(own, remote))).slice(0, limit);
   places.offline = offline;
   return places;
 }

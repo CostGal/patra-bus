@@ -14,7 +14,8 @@ import { t, tn, N_, onLangChange, lang, APP_NAME } from './i18n.js';
 import { CITIES, city, cityId, cityName, isCity, setActiveCity } from './cities.js';
 import { cityToOffer } from './city-detect.js';
 import { parseHash, formatHash, cityHash } from './route.js';
-import { searchPlaces, withoutShownStops } from './geocode.js';
+import { searchPlaces, ownPlaces, withoutShownStops } from './geocode.js';
+import { loadStreets } from './streets.js';
 import { searchKey } from './text.js';
 import { haversine, fmtDist, nearestStops, inArea } from './geo.js';
 import { pickStartStop } from './start-stop.js';
@@ -472,6 +473,7 @@ function openSearch() {
   appEl.classList.add('searching');
   sheetBefore = sheet.state;
   if (sheetBefore !== 'full') sheet.snap('full');
+  loadStreets(); // ready by the first letters
   searchPanel.hidden = false;
   searchInput.setAttribute('aria-expanded', 'true');
   menuPopover.close(false);
@@ -481,7 +483,8 @@ function openSearch() {
 function closeSearch(focusMenu = false, restore = false) {
   if (!searchOpen) return;
   searchOpen = false;
-  clearTimeout(kbHandoff);
+  cancelAnimationFrame(kbHandoff);
+  kbProxy.value = '';
   if (document.activeElement === kbProxy) kbProxy.blur();
   appEl.classList.remove('searching');
   if (restore && sheetBefore && sheetBefore !== 'full' && sheet.state === 'full') sheet.snap(sheetBefore);
@@ -562,8 +565,7 @@ function renderSearch(keepActive = false) {
     if (stopFirst) { stopPart(); placePart(); } else { placePart(); stopPart(); }
     if (places.q === q && places.loading) out.push(msg(t('Αναζήτηση τόπων…')));
     else if (places.q === q && places.failed && !found.length) out.push(msg(t('Δεν ήταν δυνατή η αναζήτηση τόπων.')));
-    else if (!stops.length && !found.length && q.length >= 3 && places.q === q) out.push(msg(t('Κανένα αποτέλεσμα')));
-    else if (!stops.length && q.length < 3) out.push(msg(t('Κανένα αποτέλεσμα')));
+    else if (!stops.length && !found.length) out.push(msg(t('Κανένα αποτέλεσμα')));
     const count = stops.length + found.length;
     if (count) say = [tn(count, '{n} αποτέλεσμα', '{n} αποτελέσματα'), say].filter(Boolean).join('. ');
   }
@@ -586,12 +588,14 @@ function setActive(i) {
 function schedulePlaces(q) {
   clearTimeout(placeTimer);
   placeCtl?.abort();
-  if (q.length < 3) { places = { q, loading: false, results: [], failed: false }; return; }
-  places = { q, loading: true, results: [], failed: false };
+  if (q.length < 2) { places = { q, loading: false, results: [], failed: false }; return; }
+  const near = locationService.current ? { lat: locationService.current.lat, lng: locationService.current.lng } : map.getCenter();
+  const mine = (places = { q, loading: true, results: [], failed: false });
+  // our own streets show at once; Photon's places join them when they arrive
+  ownPlaces(q, { near }).then((own) => { if (places === mine && own.length) { mine.results = own; renderSearch(true); } });
   placeTimer = setTimeout(async () => {
     const ctl = (placeCtl = new AbortController());
     try {
-      const near = locationService.current ? { lat: locationService.current.lat, lng: locationService.current.lng } : map.getCenter();
       const results = await searchPlaces(q, { near, signal: ctl.signal, data });
       if (ctl.signal.aborted) return;
       places = { q, loading: false, results: results || [], failed: !!results?.offline };
@@ -655,8 +659,30 @@ searchInput.addEventListener('touchend', (e) => {
   e.preventDefault(); // no native focus, so no pan
   kbProxy.focus({ preventScroll: true });
   openSearch();
-  kbHandoff = setTimeout(() => searchInput.focus({ preventScroll: true }), 320); // the sheet's up spring has settled
+  handFocus();
 });
+// The real field takes the focus only once it has stopped moving: a slow phone (the first open, while the map loads)
+// draws the sheet's way up slower than its 0.3 s, and Safari pans the page for a field that is still low (TEL-497).
+// Letters typed meanwhile went to the hidden field: they are kept.
+function handFocus() {
+  const start = performance.now();
+  let last = NaN;
+  let still = 0;
+  const step = () => {
+    if (!searchOpen) return;
+    const { top } = searchInput.getBoundingClientRect();
+    still = Math.abs(top - last) < 0.5 ? still + 1 : 0;
+    last = top;
+    const ms = performance.now() - start;
+    if ((ms < 320 || still < 2) && ms < 2500) { kbHandoff = requestAnimationFrame(step); return; }
+    const typed = kbProxy.value;
+    kbProxy.value = '';
+    searchInput.focus({ preventScroll: true });
+    if (typed && !searchInput.value) { searchInput.value = typed; searchInput.dispatchEvent(new Event('input')); }
+  };
+  cancelAnimationFrame(kbHandoff);
+  kbHandoff = requestAnimationFrame(step);
+}
 const vv = window.visualViewport;
 if (vv) {
   const onViewport = () => {
@@ -1156,8 +1182,7 @@ async function route() {
   }
   if (wantSearch && currentHead === '' && token === routeToken) {
     openSearch();
-    clearTimeout(kbHandoff);
-    kbHandoff = setTimeout(() => searchInput.focus({ preventScroll: true }), 320); // the sheet's up spring has settled
+    handFocus();
     return;
   }
   if (booted && (document.activeElement === document.body || !document.activeElement)) sheet.body.focus({ preventScroll: true });

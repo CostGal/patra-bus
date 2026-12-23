@@ -60,6 +60,10 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
 - **Location**: `location.js` (the one GPS service), `geo.js` (distances, bearing, `inArea`), `walk.js` (walking time,
   OSRM), `city-detect.js` (offers the other city when GPS is inside its box).
 - **Search and places**: `geocode.js` (stops first, then Photon), `places.js` (saved home/work places, see section 5).
+  Our own streets (`ownPlaces`, `streets.js`) show at once while typing, also offline; Photon's places join them later
+  (`joinPlaces`). `fuzzy.js` does the matching: same-sounding letters are equal, Latin letters work, and a word of 5+
+  letters may have one mistake, of 9+ two. Stops use it too, only when nothing matches as typed. A street with a number
+  we are sure of asks Photon nothing.
   When Photon finds nothing for Latin letters, `geocode.js` asks once more in Greek letters. With a house number it asks
   for the street first (usually cached: it was typed just before) and `addresses.js` (TEL-497) finds the number's spot on
   it from `addresses.json`. A sure spot (`isSure`: its neighbours confirm it, about 9 in 10 within 50 m) is shown as is,
@@ -90,6 +94,9 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   routes that still have one are listed in `tests/route-detour.test.mjs`.
   A stop OSRM snaps to the wrong one of two roads gets the right road's direction in `scripts/snap-hints.json` (OSRM
   `bearings`, route calls only), with the reason next to it.
+- `streets.json` (TEL-497): every street name with its middle (`[name, lat, lng]`), OpenStreetMap's roads through Overture
+  Maps. Built by `npm run build-streets` (`-- --city=corfu`), committed, loaded when the search opens (about 31 KB for
+  Patras).
 - `addresses.json` (TEL-497): known house numbers per street (`number, lat × 1e5, lng × 1e5, …`), from the addresses of
   shops in Overture Maps. Built by `npm run build-addresses` (`-- --city=corfu`), committed, loaded only when someone
   searches a street with a number. On 2026-12-22, with a fifth of the shops held out: Patras half within 15 m, 81% within

@@ -3,6 +3,7 @@
 import { titleCase, searchKey } from './text.js';
 import { city, dataDir } from './cities.js';
 import { readableLine } from './color.js';
+import { foldWords, matchScore, latinToGreek } from './fuzzy.js';
 
 const getJSON = async (u) => {
   const r = await fetch(u);
@@ -95,7 +96,9 @@ export function rideSec(route, from, to) {
 }
 
 // Search ranking (lower tier = better): 0 exact code, 1 name starts with the query, 2 every query word starts a name
-// word, 3 code prefix (digits only), 4 substring. Accent-, case- and ς/σ-insensitive. Ties: shorter name, name, code.
+// word, 3 code prefix (digits only), 4 substring,
+// 5+ matched by js/fuzzy.js, only when nothing else did. Accent-, case- and ς/σ-insensitive. Ties: shorter name, name, code.
+const foldedStops = new WeakMap(); // stop → its folded words, made at the first such search
 export function searchStops(data, q, limit = 20) {
   const raw = String(q ?? '').trim();
   const k = searchKey(raw);
@@ -112,6 +115,14 @@ export function searchStops(data, q, limit = 20) {
     else if (s.key.includes(k)) tier = 4;
     else continue;
     hits.push({ s, tier });
+  }
+  if (!hits.length && !/\d/.test(raw)) { // nothing as typed: Latin letters, same-sounding ones, or a wrong letter (TEL-497)
+    const typed = foldWords(latinToGreek(raw) ?? raw);
+    for (const s of data.stops) {
+      if (!foldedStops.has(s)) foldedStops.set(s, foldWords(s.displayName));
+      const score = matchScore(typed, foldedStops.get(s));
+      if (score < Infinity) hits.push({ s, tier: 5 + score });
+    }
   }
   hits.sort((a, b) => a.tier - b.tier || a.s.key.length - b.s.key.length || (a.s.key < b.s.key ? -1 : a.s.key > b.s.key ? 1 : 0) || (a.s.code < b.s.code ? -1 : 1));
   return hits.slice(0, limit).map((h) => h.s);
