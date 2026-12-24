@@ -170,8 +170,8 @@
   .atile-num { font-size: 1.6rem; }
   .atile { gap: var(--space-2); }
 }
-/* the narrowest phones (320 px), and wider ones with large text (rem follows it): the ΠΡΟΓΡ. badge and its mark get a row of their own, under the name and the countdown (TEL-185) */
-@container stop-list (max-width: 19rem) {
+/* phones up to 375 px, and wider ones with large text (rem follows it; the room is for a phone font wider than ours): the ΠΡΟΓΡ. badge and its mark get a row of their own, under the name and the countdown (TEL-185) */
+@container stop-list (max-width: 20.5rem) {
   .atile:not(.atile-compact, .atile-skel) { row-gap: 5px; }
   .atile:not(.atile-compact, .atile-skel) .atile-body { display: contents; }
   .atile:not(.atile-compact, .atile-skel) .atile-badge { grid-row: 1 / 3; }
