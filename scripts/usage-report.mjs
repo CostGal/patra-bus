@@ -46,8 +46,12 @@ export function firstDay(data, metric) {
 
 // The numbers of one city: the last WEEKS Athens weeks (oldest first; the current one is still running), and the
 // month so far. A week that starts before the 60 days of the answer is marked `partial`.
-export function cityReport(data, city) {
-  const today = data.today;
+// The day the report ends on: today, except a scheduled run that GitHub started late, on Monday (Athens): then the
+// week that just ended (yesterday, Sunday), not the new week's first hours.
+export const reportDay = (today, scheduled) =>
+  scheduled && new Date(`${today}T00:00:00Z`).getUTCDay() === 1 ? shiftDay(today, -1) : today;
+
+export function cityReport(data, city, today = data.today) {
   const monday = mondayOf(today);
   const m = Object.fromEntries(['active_week', 'returned_week', 'new_device', 'install', 'active_month'].map((k) => [k, byDay(data, k, city)]));
   const since = firstDay(data, 'returned_week');
@@ -76,10 +80,11 @@ const diff = (now, before) => (before ? ` (${now >= before ? '+' : ''}${Math.rou
 export const backText = (b) => (b && b.of ? `${b.n} από ${b.of} (${Math.round((b.n / b.of) * 100)}%)` : '—');
 const MONTHS = ['Ιανουάριο', 'Φεβρουάριο', 'Μάρτιο', 'Απρίλιο', 'Μάιο', 'Ιούνιο', 'Ιούλιο', 'Αύγουστο', 'Σεπτέμβριο', 'Οκτώβριο', 'Νοέμβριο', 'Δεκέμβριο'];
 
-export function message(data) {
-  const lines = [`📊 Νούμερα χρήσης Telematica · εβδομάδα από Δευτέρα ${dm(mondayOf(data.today))} ως σήμερα ${dm(data.today)}`];
+export function message(data, today = data.today) {
+  const end = today === data.today ? `σήμερα ${dm(today)}` : `Κυριακή ${dm(today)}`;
+  const lines = [`📊 Νούμερα χρήσης Telematica · εβδομάδα από Δευτέρα ${dm(mondayOf(today))} ως ${end}`];
   for (const city of Object.values(CITIES)) {
-    const r = cityReport(data, city.id);
+    const r = cityReport(data, city.id, today);
     const [prev, cur] = r.weeks.slice(-2);
     lines.push(
       '',
@@ -87,7 +92,7 @@ export function message(data) {
       `• Ενεργές συσκευές αυτή την εβδομάδα: ${cur.active}${diff(cur.active, prev.active)}`,
       `• Ξαναμπήκαν: ${backText(cur.back)}`,
       `• Νέες συσκευές: ${cur.newDev} · Εγκαταστάσεις: ${cur.install}`,
-      `• Ενεργές συσκευές τον ${MONTHS[+data.today.slice(5, 7) - 1]} ως τώρα: ${r.month}`,
+      `• Ενεργές συσκευές τον ${MONTHS[+today.slice(5, 7) - 1]} ως ${today === data.today ? 'τώρα' : dm(today)}: ${r.month}`,
       `• ${WEEKS} εβδομάδες (ενεργές): ${r.weeks.map((w) => `${dm(w.from)} ${w.partial ? '–' : w.active}`).join(' · ')}`,
     );
   }
@@ -111,7 +116,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   const stateFile = process.argv.find((a) => a.startsWith('--state='))?.slice(8);
   const scheduled = process.argv.includes('--scheduled');
-  if (scheduled && stateFile && alreadyPosted(await readState(stateFile), athensDate(Date.now()))) {
+  if (scheduled && stateFile && alreadyPosted(await readState(stateFile), reportDay(athensDate(Date.now()), true))) {
     console.log('skipped: this week was already posted');
     process.exit(0);
   }
@@ -122,11 +127,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(1);
   }
   const data = await r.json();
-  const s = await fetch(hook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: message(data) }), signal: AbortSignal.timeout(15000) }).catch(() => null);
+  const day = reportDay(data.today, scheduled);
+  const s = await fetch(hook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: message(data, day) }), signal: AbortSignal.timeout(15000) }).catch(() => null);
   if (!s?.ok) {
     console.log(`::error::Slack did not accept the message (${s?.status ?? 'no answer'})`); // never print the hook
     process.exit(1);
   }
-  if (stateFile) await writeFile(stateFile, JSON.stringify({ week: mondayOf(data.today) }));
+  if (stateFile) await writeFile(stateFile, JSON.stringify({ week: mondayOf(day) }));
   console.log('sent');
 }
