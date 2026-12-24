@@ -157,7 +157,7 @@ const skeleton = () => h('li', { class: 'atile atile-skel', 'aria-hidden': 'true
 const SAY_SRC = () => ({ live: t('Ζωντανή ώρα'), scheduled: t('Ώρα από το πρόγραμμα'), estimated: t('Εκτίμηση') });
 const estFlag = () => h('span', { class: 'tripv-est' }, t('ΕΚΤΙΜ.'));
 
-// opts: { dest, plan({ onUpdate }) → Promise<planTrips result>, lineFor(code) → line | null, onBack(), onOtherDest() }
+// opts: { dest, lessWalk, onLessWalk(on), plan({ onUpdate, lessWalk }) → Promise<planTrips result>, lineFor(code) → line | null, onBack(), onOtherDest() }
 // No trip found: the title and the line under it say why (TEL-317), from planTrips' reason (js/trip.js). Greek keys.
 const NO_TRIP = {
   'outside-from': [N_('Είσαι έξω από την πόλη'), N_('Τα αστικά λεωφορεία δεν περνούν από εκεί που είσαι.')],
@@ -168,7 +168,7 @@ const NO_TRIP = {
 const NO_ROUTE = [N_('Δεν βρέθηκε διαδρομή με λεωφορείο'), N_('Δεν υπάρχει γραμμή, ούτε με μία αλλαγή, που να σε πάει εκεί.')];
 export const noTripText = (reason) => NO_TRIP[reason] || NO_ROUTE;
 
-export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => null, onBack, onOtherDest } = {}) {
+export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => null, onBack, onOtherDest, lessWalk = false, onLessWalk } = {}) {
   const root = h('div', { class: 'tripv sheet-inset' });
   container.replaceChildren(root);
 
@@ -197,9 +197,17 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   // the options: one card each, in rank order; the chosen one is open (its tiles and steps), the others are one row
   // that opens on a tap (TEL-176, Kostas 2026-12-15: cards as in Apple Maps, U25 changed for the trip)
   const cards = h('ol', { class: 'tripv-cards', 'aria-label': t('Επιλογές διαδρομής') });
+  // «Λιγότερο περπάτημα» (TEL-174): on or off, above the cards as in Google Maps; a tap plans again with the walk first
+  const less = h('button', { type: 'button', class: 'tripv-less', 'aria-pressed': String(!!lessWalk), onclick: () => {
+    lessWalk = !lessWalk;
+    less.setAttribute('aria-pressed', String(lessWalk));
+    onLessWalk?.(lessWalk);
+    chosenId = null; // the new first option opens
+    runPlan(true);
+  } }, icon('walk'), h('span', {}, t('Λιγότερο περπάτημα')));
   const body = h('div', { class: 'tripv-main' });
   const status = h('p', { class: 'visually-hidden', role: 'status' });
-  root.append(head, cards, body, status);
+  root.append(head, less, cards, body, status);
 
   let said = '', sayTimer = 0, lastSayKey = '', lastTitle = '';
   const say = (text) => {
@@ -340,6 +348,8 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
 
   function draw() {
     if (dead) return;
+    // not while it loads (no jump when it goes), and not for a trip that is only a walk
+    less.hidden = !its.length || (its.every((x) => x.kind === 'walk') && !lessWalk);
     const now = Date.now();
     tiles = [];
     if (!result && !failed) { // loading: the header is there from the start, so low and mid do not jump
@@ -470,7 +480,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     const mySeq = ++seq;
     if (force && !result) { failed = false; draw(); }
     try {
-      const res = await plan({ onUpdate: (r) => apply(r, mySeq) });
+      const res = await plan({ onUpdate: (r) => apply(r, mySeq), lessWalk });
       apply(res, mySeq);
     } catch (err) {
       if (dead || mySeq !== seq) return;
