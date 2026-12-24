@@ -3,11 +3,12 @@
 import { loadData, searchStops } from './data.js';
 import { t, N_, lang } from './i18n.js';
 import { searchKey } from './text.js';
-import { haversine, inArea } from './geo.js';
+import { haversine, inArea, nearestStops } from './geo.js';
 import { city } from './cities.js';
 import { findAddress } from './addresses.js';
-import { latinToGreek } from './fuzzy.js';
+import { foldWords, latinToGreek, matchScore } from './fuzzy.js';
 import { loadStreets, matchStreets } from './streets.js';
+import { loadPlaces, matchPlaces } from './extra-places.js';
 
 export { latinToGreek };
 
@@ -287,6 +288,20 @@ export function joinPlaces(own, remote) {
   return out.map(({ area, ...p }) => p);
 }
 
+// The places only our map has (extra-places.js) come after OpenStreetMap's own answers for a name, but before a street that
+// only looks like what was typed. The nearest stop in the subtitle tells the branches of a chain apart.
+export function addExtra(places, extra, q, stops = []) {
+  const typed = foldWords(latinToGreek(q) ?? q);
+  const looksLike = (p) => p.road && matchScore(typed, foldWords(p.name)) > 1;
+  const fresh = extra.filter((x) => !places.some((p) => searchKey(p.name) === searchKey(x.name) && haversine(p, x) < 400));
+  if (!fresh.length) return places;
+  const shown = fresh.map(({ type, ...x }) => {
+    const stop = nearestStops(stops, x, { limit: 1, maxMeters: 500 })[0]?.stop;
+    return { kind: 'place', ...x, subtitle: [type && t(type), stop && t('στάση {name}', { name: stop.displayName })].filter(Boolean).join(' · ') };
+  });
+  return [...places.filter((p) => !looksLike(p)), ...shown, ...places.filter(looksLike)];
+}
+
 // One Photon request → its raw features (cached per text and coarse position, so "Κορίνθου 5" and
 // "Κορίνθου 7" share the street request).
 async function fetchFeatures(text, ref, signal) {
@@ -362,7 +377,9 @@ export async function searchPlaces(q, { near, signal, data, limit = 8 } = {}) {
   if (q.length >= 3 && !own[0]?.done) {
     try { remote = await photon(q, near, signal); } catch (e) { if (isAbort(e)) throw e; offline = true; remote = own.length ? [] : await typedPlace(q); }
   }
-  const places = rankExact(q, mergePlaces(local, joinPlaces(own, remote))).slice(0, limit);
+  const extra = queryNumber(q) ? [] : matchPlaces(await loadPlaces(), q, near || city().center);
+  if (signal?.aborted) throw abortError();
+  const places = rankExact(q, mergePlaces(local, addExtra(joinPlaces(own, remote), extra, q, d?.stops))).slice(0, limit);
   places.offline = offline;
   return places;
 }

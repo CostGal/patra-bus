@@ -1,6 +1,9 @@
 // Our map look (TEL-229): cream by day, Harbor by night, on top of OpenFreeMap's "liberty" style.
 // styleFor() is a pure function from the provider's style to ours. A layer the provider renames is simply not restyled:
 // the map keeps working. Same tiles, same provider, same attributions (CLAUDE.md rule 5). No new service or key.
+// addHouses() adds the houses OpenStreetMap lacks, from our own files; addPlaces() also the places.
+
+import { CITIES, dataDir } from './cities.js';
 
 export const BASE_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
@@ -34,7 +37,7 @@ const FILLS = {
 };
 
 // Kinds of place shown on the map. Bus stops from the map data are left out on purpose: they would look like our stops.
-const PLACES = {
+export const PLACES = {
   food: ['restaurant', 'fast_food', 'bar', 'beer', 'ice_cream'], cafe: ['cafe', 'bakery'], shop: ['shop', 'clothing_store', 'grocery'],
   health: ['pharmacy', 'hospital', 'doctors', 'dentist'], culture: ['museum', 'art_gallery', 'castle', 'monument', 'attraction', 'theatre', 'cinema'],
   nature: ['park', 'garden', 'playground', 'stadium'], edu: ['school', 'college', 'library'], worship: ['place_of_worship'], stay: ['lodging'],
@@ -104,6 +107,15 @@ function useOurFont(style) {
   }
 }
 
+const buildingShadow = (c) => ({
+  minzoom: 14.5,
+  paint: {
+    'fill-color': c.shadow, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, 0.55],
+    'fill-translate': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0.6, 0.8]], 18, ['literal', [2, 2.6]]],
+    'fill-translate-anchor': 'viewport',
+  },
+});
+
 // The provider's style in, ours out. Never changes its input.
 export function styleFor(base, theme, lang) {
   if (!Array.isArray(base?.layers)) return base;
@@ -128,14 +140,7 @@ export function styleFor(base, theme, lang) {
       l.paint['text-halo-color'] = c.halo;
     }
     if (l.id === 'building') {
-      layers.push({
-        id: 'building-shadow', type: 'fill', source: SOURCE, 'source-layer': 'building', minzoom: 14.5,
-        paint: {
-          'fill-color': c.shadow, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, 0.55],
-          'fill-translate': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0.6, 0.8]], 18, ['literal', [2, 2.6]]],
-          'fill-translate-anchor': 'viewport',
-        },
-      });
+      layers.push({ id: 'building-shadow', type: 'fill', source: SOURCE, 'source-layer': 'building', ...buildingShadow(c) });
       l.paint['fill-color'] = c.building;
       l.paint['fill-outline-color'] = c.edge;
     }
@@ -160,6 +165,25 @@ export function styleFor(base, theme, lang) {
   return style;
 }
 
+// The houses OpenStreetMap lacks (TEL-497, scripts/build-houses.mjs), drawn exactly like the provider's buildings and
+// right above them. One source per city; its bounds keep the map from asking for tiles of the other city. A tile with no
+// such houses has no file: MapLibre takes the 404 as an empty tile. Call on every style load.
+export function addHouses(map, theme) {
+  const { layers } = map.getStyle();
+  const i = layers.findIndex((l) => l.id === 'building');
+  if (i < 0) return;
+  const c = paletteFor(theme);
+  const like = layers[i];
+  const above = layers[i + 1]?.id;
+  for (const { id, bbox: b, ...rest } of Object.values(CITIES)) {
+    const source = `houses-${id}`;
+    const dir = new URL(`${dataDir({ id, ...rest })}houses/`, document.baseURI).href;
+    map.addSource(source, { type: 'vector', tiles: [`${dir}{z}/{x}/{y}.pbf`], minzoom: 14, maxzoom: 14, bounds: [b.west, b.south, b.east, b.north] });
+    map.addLayer({ id: `${source}-shadow`, type: 'fill', source, 'source-layer': 'houses', ...buildingShadow(c) }, 'building');
+    map.addLayer({ id: source, type: 'fill', source, 'source-layer': 'houses', minzoom: 14, paint: like.paint }, above);
+  }
+}
+
 function placeIcon(color, disc, glyph) {
   const size = 44;
   const canvas = document.createElement('canvas');
@@ -181,7 +205,10 @@ function placeIcon(color, disc, glyph) {
   return x.getImageData(0, 0, size, size);
 }
 
-// Colored places with our icons. Call on every style load: a new style starts with no images.
+// Colored places with our icons: the map's own, and under them those it lacks outside the centre (TEL-497,
+// scripts/build-places.mjs, one source per city like the houses). Labels are placed from the top layer down, so ours, the
+// lowest, never push out a street name or a place of the map itself. Call on every style load: a new style starts with
+// no images.
 export function addPlaces(map, theme, lang) {
   if (!map.getSource(SOURCE)) return;
   const c = paletteFor(theme);
@@ -197,8 +224,8 @@ export function addPlaces(map, theme, lang) {
   icon.push('tel-place-shop');
   color.push(c.text);
   const before = map.getLayer('label_other') ? 'label_other' : undefined;
-  const layer = (id, classes, minzoom) => map.addLayer({
-    id, type: 'symbol', source: SOURCE, 'source-layer': 'poi', minzoom,
+  const layer = (id, classes, minzoom, source = SOURCE, from = 'poi', under = before) => map.addLayer({
+    id, type: 'symbol', source, 'source-layer': from, minzoom,
     filter: ['all', ['match', ['get', 'class'], classes, true, false], ['has', 'name']],
     layout: {
       'icon-image': icon, 'icon-size': 0.92, 'symbol-sort-key': ['get', 'rank'],
@@ -206,8 +233,18 @@ export function addPlaces(map, theme, lang) {
       'text-variable-anchor': ['right', 'left', 'top', 'bottom'], 'text-radial-offset': 0.95, 'text-justify': 'auto',
     },
     paint: { 'text-color': color, 'text-halo-color': c.halo, 'text-halo-width': 1.4 },
-  }, before);
+  }, under);
   const { shop, ...rest } = PLACES;
+  const { layers } = map.getStyle();
+  const roofs = layers.findLastIndex((l) => l.type === 'fill' || l.type === 'fill-extrusion'); // over the buildings
+  const lowest = layers.find((l, i) => i > roofs && l.type === 'symbol')?.id;
+  for (const { id, bbox: b, ...entry } of Object.values(CITIES)) {
+    const source = `places-${id}`;
+    const dir = new URL(`${dataDir({ id, ...entry })}places/`, document.baseURI).href;
+    map.addSource(source, { type: 'vector', tiles: [`${dir}{z}/{x}/{y}.pbf`], minzoom: 14, maxzoom: 14, bounds: [b.west, b.south, b.east, b.north] });
+    layer(source, Object.values(rest).flat(), 15, source, 'places', lowest);
+    layer(`${source}-shop`, shop, 16.5, source, 'places', lowest);
+  }
   layer('tel-places', Object.values(rest).flat(), 15); // the app opens at zoom 14: that view stays calm behind the glass sheet
   layer('tel-places-shop', shop, 16.5); // the most common kind: only when zoomed in, so the city view keeps its variety
 }

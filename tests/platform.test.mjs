@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectPlatform, currentPlatform, installCase } from '../web/js/platform.js';
+import { detectPlatform, currentPlatform, installCase, mapPixelRatio } from '../web/js/platform.js';
 
 const UA = {
   iphoneSafari: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
@@ -126,4 +126,13 @@ test('the home install card shows only on a phone in a browser, until closed (TE
   assert.equal(shouldHint({ os: 'ios', mode: 'app' }, off), false);
   assert.equal(shouldHint({ os: 'ios', mode: 'browser' }, { ...off, dismissed: true }), false);
   assert.equal(shouldHint({ os: 'android', mode: 'browser' }, { ...off, installed: true }), false);
+});
+
+test('mapPixelRatio: only a sharp Android screen gets a softer map (TEL-411)', () => {
+  assert.equal(mapPixelRatio('android', 2.625), 1.5);
+  assert.equal(mapPixelRatio('android', 1.5), undefined);
+  assert.equal(mapPixelRatio('android', 1), undefined);
+  assert.equal(mapPixelRatio('ios', 3), undefined);
+  assert.equal(mapPixelRatio('other', 2), undefined);
+  assert.equal(mapPixelRatio('android', undefined), undefined);
 });

@@ -336,6 +336,24 @@ test('rankItineraries: live first, then earlier arrival, then less walking; no b
   assert.deepEqual(order([mk(15, { id: 'far', walk: 14 }), mk(25, { id: 'near', walk: 5 })]), ['near', 'far']);
 });
 
+test('«Λιγότερο περπάτημα»: less walking first, then live, then the arrival; a walk-only trip last (TEL-174)', async () => {
+  const mk = (id, arriveMin, walk, src = 'live') => ({
+    id, kind: 'direct', arriveAt: NOW + arriveMin * 60000,
+    legs: [{ kind: 'walk', seconds: walk * 60 }, { kind: 'bus', rideSec: 0, departSource: src }, { kind: 'walk', seconds: 0 }],
+  });
+  const near = { id: 'w', kind: 'walk', arriveAt: NOW + 12 * 60000, legs: [{ kind: 'walk', seconds: 720, meters: 900 }] };
+  const order = (xs, lessWalk) => rankItineraries(xs, { lessWalk }).map((x) => x.id);
+  const xs = [mk('soon', 15, 9), near, mk('short', 22, 2), mk('sched', 14, 1, 'scheduled')];
+  assert.deepEqual(order(xs, true), ['sched', 'short', 'soon', 'w']);
+  assert.deepEqual(order(xs, false), ['w', 'soon', 'short', 'sched']);
+  assert.deepEqual(order([{ ...mk('none', 0, 2), arriveAt: null }, near], true), ['w', 'none'], 'no bus now: the walk is still the answer');
+  // planTrips: a bus that does not beat a short walk stays when you asked to walk less
+  const plan = async (lessWalk) => (await planTrips(mkData(), pt(0), pt(700), { now: NOW, lessWalk, deps: mkDeps({ live: { s0: res([veh('A1', 1500)]) } }) })).itineraries.map((i) => i.kind);
+  assert.deepEqual(await plan(false), ['walk']);
+  const on = await plan(true);
+  assert.deepEqual([on[0], on.at(-1)], ['direct', 'walk']);
+});
+
 test('reasonsOf: why the first result is recommended', () => {
   const mk = (arriveMin, o = {}) => ({
     id: o.id, kind: 'direct', arriveAt: NOW + arriveMin * 60000,

@@ -57,6 +57,7 @@ export const PAIRS = [
   ['λιγότερο περπάτημα', 'less walking'],
   ['Με τα πόδια', 'On foot'],
   ['είναι κοντά', 'it is near'], // TEL-173
+  ['Λιγότερο περπάτημα', 'Less walking'], // TEL-174
   // TEL-178: main and sub message
   ['από «{stop}» · φτάνεις {clock}', 'from “{stop}” · arrive {clock}'],
   ['από «{stop}»', 'from “{stop}”'],

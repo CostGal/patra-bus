@@ -5,7 +5,8 @@
 import { icon } from './ui.js';
 import { t, onLangChange, lang } from './i18n.js';
 import { city } from './cities.js';
-import { BASE_STYLE, MAP_FONT, styleFor, addPlaces, setMapLanguage } from './map-style.js';
+import { currentPlatform, mapPixelRatio } from './platform.js';
+import { BASE_STYLE, MAP_FONT, styleFor, addHouses, addPlaces, setMapLanguage } from './map-style.js';
 import { STOP_LAYERS, FULL_ZOOM, addStopLayers, drawStopPin, setSelectedStopFilter, createSelectedStop, stopBearings } from './map-stops.js';
 import { loadData, loadShapes } from './data.js';
 
@@ -80,6 +81,7 @@ export function createMap(container, opts = {}) {
       touchPitch: false,
       dragRotate: true,
       fadeDuration: 120,
+      pixelRatio: mapPixelRatio(currentPlatform().os, globalThis.devicePixelRatio), // TEL-411
     });
   } catch (err) {
     console.warn('[map] init failed', err);
@@ -142,8 +144,8 @@ export function createMap(container, opts = {}) {
   // ---------- (re)build custom sources & layers ----------
   let symbolBefore; // first label layer of the base style: routes and the accuracy ring go underneath it
   const palette = () => (theme === 'dark'
-    ? { fill: '#1e2227', stroke: '#8ab4f8', text: '#e8eaed', halo: '#0f1216', accent: '#8ab4f8', casing: '#1e2227', walk: '#8ab4f8' }
-    : { fill: '#ffffff', stroke: '#1a73e8', text: '#202124', halo: '#ffffff', accent: '#1a73e8', casing: '#ffffff', walk: '#4a78b8' });
+    ? { fill: '#1e2227', stroke: '#8ab4f8', text: '#e8eaed', halo: '#0f1216', accent: '#8ab4f8', casing: '#1e2227', walk: '#8ab4f8', live: '#81c995', sched: '#9aa0a6', arrow: '#0b2a16' }
+    : { fill: '#ffffff', stroke: '#1a73e8', text: '#202124', halo: '#ffffff', accent: '#1a73e8', casing: '#ffffff', walk: '#4a78b8', live: '#0d652d', sched: '#5f6368', arrow: '#ffffff' });
 
   // Trip focus (TEL-178): while a trip is on the map, only its stops are drawn.
   let focusCodes = null; // Set of stop codes, or null
@@ -278,7 +280,7 @@ export function createMap(container, opts = {}) {
     const c = palette();
     const src = `ov-${id}`;
     // a trip sits above street names and shields, so nothing cuts it; still under our stop icons (TEL-178)
-    const before = o.style.top ? map.getStyle().layers.find((l) => l.id.startsWith('stops'))?.id : symbolBefore;
+    const before = o.style.top || o.style.kind === 'ahead' ? map.getStyle().layers.find((l) => l.id.startsWith('stops'))?.id : symbolBefore;
     const lineFilter = ['in', ['geometry-type'], ['literal', ['LineString', 'MultiLineString']]];
     map.addSource(src, { type: 'geojson', data: o.fc });
     // a trip in dark mode: a deeper blue than the pale accent, so the white edge shows (Kostas, TEL-178)
@@ -290,6 +292,21 @@ export function createMap(container, opts = {}) {
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 2.5, 15, 4, 18, 6],
           'circle-color': '#ffffff', 'circle-stroke-color': color,
           'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 2.5],
+        },
+      }, before);
+      return;
+    }
+    if (o.style.kind === 'ahead') { // the road a bus still has to drive to your stop, with arrows (TEL-448)
+      const round = { 'line-cap': 'round', 'line-join': 'round' };
+      const w = ['interpolate', ['linear'], ['zoom'], 11, 6, 14, 9, 18, 13];
+      map.addLayer({ id: `${src}-casing`, type: 'line', source: src, layout: round, paint: { 'line-color': c.casing, 'line-gap-width': 0, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 10, 14, 14, 18, 18] } }, before);
+      map.addLayer({ id: `${src}-line`, type: 'line', source: src, layout: round, paint: { 'line-color': o.style.live ? c.live : c.sched, 'line-width': w } }, before);
+      if (!map.hasImage('ahead-arrow')) map.addImage('ahead-arrow', arrowImage(c.arrow), { pixelRatio: 2 });
+      map.addLayer({
+        id: `${src}-arrows`, type: 'symbol', source: src,
+        layout: {
+          'symbol-placement': 'line', 'symbol-spacing': 44, 'icon-image': 'ahead-arrow', 'icon-rotation-alignment': 'map',
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.8, 14, 1, 18, 1.3], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-padding': 0,
         },
       }, before);
       return;
@@ -331,14 +348,24 @@ export function createMap(container, opts = {}) {
       }, before);
     }
   }
+  // A small chevron pointing along the line (to the right).
+  function arrowImage(color) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 26;
+    const x = cv.getContext('2d');
+    x.lineWidth = 5; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = color;
+    x.beginPath(); x.moveTo(9, 5); x.lineTo(17, 13); x.lineTo(9, 21); x.stroke();
+    return x.getImageData(0, 0, 26, 26);
+  }
   function removeOverlayFromMap(id) {
     const src = `ov-${id}`;
-    for (const l of [`${src}-line`, `${src}-casing`]) if (map.getLayer(l)) map.removeLayer(l);
+    for (const l of [`${src}-arrows`, `${src}-line`, `${src}-casing`]) if (map.getLayer(l)) map.removeLayer(l);
     if (map.getSource(src)) map.removeSource(src);
   }
 
   function rebuild() {
     styleReady = true;
+    addHouses(map, theme);
     addPlaces(map, theme, lang());
     symbolBefore = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
     addUserAccuracy();
@@ -522,6 +549,7 @@ export function createMap(container, opts = {}) {
     paintVehA11y(d, v);
     const b = el('veh-badge');
     b.textContent = String(v.lineCode ?? '');
+    if (v.pin) { d.classList.add('veh-pin'); b.prepend(icon('bus')); } // the one bus of the bus view (TEL-448)
     d.append(el('veh-ring'), b);
     return d;
   }
@@ -544,12 +572,17 @@ export function createMap(container, opts = {}) {
     const d = el(`mk mk-${m.kind}`);
     if (m.kind === 'dest' || m.kind === 'pin') {
       d.innerHTML = PIN_SVG(m.kind === 'dest' ? '#d93025' : '#ea4335');
+    } else if (m.kind === 'me') { // your stop, with the minutes left (TEL-448)
+      d.append(icon('me'), m.text);
     } else if (m.kind === 'board' || m.kind === 'alight') {
       d.append(icon('bus'));
     } else {
       d.append(el('mk-origin-dot'));
     }
-    if (m.label) {
+    if (m.kind === 'me') {
+      d.setAttribute('role', 'img');
+      d.setAttribute('aria-label', m.label);
+    } else if (m.label) {
       const t = el('mk-label');
       t.textContent = m.label;
       d.append(t);
@@ -731,7 +764,7 @@ export function createMap(container, opts = {}) {
 
     setOverlay(id, fc, style = {}) {
       if (styleReady) removeOverlayFromMap(id);
-      overlays.set(id, { fc, style: { kind: style.kind || 'route', color: style.color, estimated: !!style.estimated, top: !!style.top } });
+      overlays.set(id, { fc, style: { kind: style.kind || 'route', color: style.color, estimated: !!style.estimated, top: !!style.top, live: !!style.live } });
       if (styleReady) addOverlay(id);
     },
     // new geometry for an overlay already on the map, without rebuilding its layers (the trip's draw-in animation)
@@ -754,8 +787,12 @@ export function createMap(container, opts = {}) {
 
     setMarkers(id, list) {
       api.clearMarkers(id);
-      const ms = (list || []).filter(okPoint).map((m) =>
-        new maplibregl.Marker({ element: markerEl(m), anchor: m.kind === 'dest' || m.kind === 'pin' ? 'bottom' : 'center' }).setLngLat(ll(m)).addTo(map));
+      const ms = (list || []).filter(okPoint).map((m) => {
+        const node = markerEl(m);
+        const mk = new maplibregl.Marker({ element: node, anchor: m.kind === 'dest' || m.kind === 'pin' ? 'bottom' : 'center' }).setLngLat(ll(m)).addTo(map);
+        if (m.label) node.setAttribute('aria-label', m.label); // addTo() stamps its own generic one
+        return mk;
+      });
       markerSets.set(id, ms);
     },
     clearMarkers(id) {
@@ -820,6 +857,7 @@ export function createMap(container, opts = {}) {
     fitTo(points, o = {}) {
       const pts = (points || []).filter(okPoint);
       if (!pts.length) return;
+      if (o.follow && !lastFit) return; // a later fit of the same view: only while nobody has moved the map
       lastFit = { pts, o, at: Date.now() };
       doFit();
     },

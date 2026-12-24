@@ -34,3 +34,22 @@ test('stale data: LIVE tiles age out one by one, the list is not greyed', async 
   // and the stale banner is still there
   await expect(page.locator('.stopv-banner')).toBeVisible();
 });
+
+// TEL-69: no connection is said in one place at a time: in the stop's sheet from mid, over the map at low.
+test('offline is said once, at every height of the sheet', async ({ page, context }) => {
+  await page.goto('/?debug#/stop/1011');
+  await expect(page.locator('.stopv .atile').first()).toBeVisible();
+  const pill = page.locator('#offline-pill'), banner = page.locator('.stopv-banner');
+  await expect(banner).toBeHidden();
+  await context.setOffline(true);
+  const inView = () => banner.evaluate((el) => !el.hidden && el.getBoundingClientRect().top < innerHeight);
+  for (const [to, sheetSays] of [['half', true], ['peek', false], ['full', true]]) {
+    await page.evaluate((s) => window.__app.sheet.snap(s), to);
+    if (sheetSays) { await expect(banner).toContainText('Χωρίς σύνδεση'); await expect(pill).toBeHidden(); } else await expect(pill).toBeVisible();
+    await expect.poll(inView, to).toBe(sheetSays);
+  }
+  await expect(banner.locator('button'), 'nothing to press: it refreshes by itself').toBeHidden();
+  await context.setOffline(false);
+  await expect(banner).toBeHidden();
+  await expect(pill).toBeHidden();
+});

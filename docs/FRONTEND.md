@@ -8,6 +8,8 @@ How the phone app in `web/` is built and what it keeps on the device. `web/` is 
 - Vanilla JavaScript with ES modules. No build step, no framework, so what is in `web/` is what the browser runs.
 - The map is MapLibre GL JS 4.7.1, copied into `web/vendor/maplibre-gl/` (not loaded from a CDN), with OpenFreeMap styles
   (`liberty` for light, `fiord` for dark, `map.js:9-12`).
+- On Android the map's canvas is drawn at 1.5 pixels per point at most (`mapPixelRatio` in `platform.js`, TEL-411): it is what
+  costs most on cheap phones. iPhone and computers use the screen's own sharpness.
 - The site is served from `/patra-bus/` on GitHub Pages, so every path inside `web/` is relative (`./data/…`, `sw.js`,
   `start_url: "./"`). A path starting with `/` breaks the live site.
 - One CSS file and one `i18n-en-<feature>.js` per feature (`css/report.css`, `i18n-en-report.js`), so two people do not edit the
@@ -34,7 +36,7 @@ with an optional city prefix: `#/corfu/stop/801`.
 |---|---|---|---|
 | `#/` | `app.js` (`mountHome`) + `home-view.js` | the search in the sheet; Places and recents at mid, favourites with their next arrival at up (section 12) | 730, 508 |
 | `#/stop/{code}` | `arrivals-view.js` | arrival tiles for one stop (LIVE or ΠΡΟΓΡ.) | 684 |
-| `#/bus/{vehicleCode}?route=&stop=` | `bus-view.js` | one bus as a timeline of stops, anchored on the stop it was opened from | 697 |
+| `#/bus/{vehicleCode}?route=&stop=` | `bus-view.js` | one bus in three rows: the bus, my stop (the one it was opened from), the terminus; «Όλες οι στάσεις» opens the rest. The map shows only the road from the bus to my stop (`roadAhead`), the bus and the minutes, and zooms in as the bus comes closer until the user moves it | 697 |
 | `#/favorites` | `app.js` (`mountFavorites`) | saved stops | 717 |
 | `#/pin?lat=&lng=` | `app.js` (`mountPin`) | stops within 1.5 km of a long-pressed point | 721 |
 | `#/place?id=home\|work\|new\|<id>` | `place-view.js` | set or change a saved place in the sheet (TEL-239) | — |
@@ -98,6 +100,17 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
 - `streets.json` (TEL-497): every street name with its middle (`[name, lat, lng]`), OpenStreetMap's roads through Overture
   Maps. Built by `npm run build-streets` (`-- --city=corfu`), committed, loaded when the search opens (about 31 KB for
   Patras).
+- `houses/14/{x}/{y}.pbf` (TEL-497): the houses OpenStreetMap lacks (Microsoft's footprints through Overture Maps, ODbL),
+  as small vector tiles, so the phone loads only what is on screen (at most 52 KB a tile). Built by `npm run build-houses`
+  (`-- --city=corfu`), committed, drawn by `addHouses()` in `map-style.js` like the map's own buildings. A tile with no such
+  houses has no file: its 404 is expected. Not in SHELL.
+- `places/14/{x}/{y}.pbf` (TEL-497): cafés, food, shops, chemists and hotels the map lacks outside the centre (345 in Patras,
+  234 in Corfu on 2026-12-24), from Overture Maps, as small vector tiles like the houses. Built by `npm run build-places`
+  (`-- --city=corfu`; `--list` prints them for a check by eye), committed, drawn by `addPlaces()` under every label
+  of the map, so they never push out a street name or a place it has itself. Not in SHELL.
+- `places.json` (TEL-497): the same places as `[name, class, lat, lng]`, written by the same script, so what the map shows can
+  be searched (`extra-places.js`; about 9 KB for Patras over the network). Loaded when the search opens; they come after
+  Photon's answers and send nothing to anyone.
 - `addresses.json` (TEL-497): known house numbers per street (`number, lat × 1e5, lng × 1e5, …`), from the addresses of
   shops in Overture Maps. Built by `npm run build-addresses` (`-- --city=corfu`), committed, loaded only when someone
   searches a street with a number. On 2026-12-22, with a fifth of the shops held out: Patras half within 15 m, 81% within
@@ -144,6 +157,9 @@ the usage keys (`KEEP_ON_RESET`, line 35), but no screen calls it today.
   shares one request between callers, so no screen can ask the Worker more often than that.
 - `createLivePoller` (`api.js:189`) asks every 20 s (`POLL_MS`) and only while the page is visible (`visible()` line 201,
   `onVisibility` line 240); it stops on `visibilitychange` and resumes with a fetch if the last attempt is older than 15 s.
+- Back online (TEL-68): on the browser's `online` event every poller fetches at once. An attempt that failed while the phone
+  had no network never reached the Worker, so it does not count for the 15 s; any other attempt does, and the fetch waits
+  for the 15 s. If that first fetch fails (phones often say «online» too early), one more follows 15 s later.
 - Data older than 60 s is "stale" (`STALE_MS`). `fetchStats` asks the Worker for typical delays, remembered 10 min per route and stop.
 - `API_BASE` (`api.js:24-26`) is `http://localhost:8787` on `localhost`/`127.0.0.1`, otherwise the deployed Worker at its custom domain `https://api.projectcodehq.com` (TEL-435, v0.9.5).
 - `?debug` puts `window.__app` (`map`, `sheet`, `ctx`, `data`) on the page (`app.js:818`).
@@ -176,7 +192,8 @@ The dictionary does not look at the city, so a Corfu word that is in it is accen
   OSRM and Photon are never cached.
 - `CACHE` (`sw.js:4`) is rewritten at deploy by `scripts/stamp-cache.mjs`; nobody bumps it by hand. The committed value stays.
 - There is no offline map download any more; only the runtime map cache above exists.
-- `app.js:836-839` registers it after load. A page offline shows a pill (`app.js:296-309`).
+- `app.js:836-839` registers it after load. A page offline shows a pill over the map (`#offline-pill`), unless
+  the sheet says it itself (`[data-offline-said]`: the stop's banner or error, the bus's banner) and is at mid or up (TEL-69).
 
 ## 10. Boot screen, first run, welcome, problem report
 - **Boot screen** (TEL-255, variant C «Σήμα LIVE»; `index.html` `#boot` and its inline head script, `css/boot.css`,
@@ -204,7 +221,7 @@ The dictionary does not look at the city, so a Corfu word that is in it is accen
   (`platform.js` `mode === 'app'`), after the setup closes and the boot screen has left (`app.js`, `boot()`). `welcomeSeen` is set when it opens, not when it
   closes. Its emblem is the logo (`icon.svg`). It links to `#/report`. `?welcome` previews it without the flag. Motion: a spring for the card, keyframes for the
   decorations; with reduced motion a fade of at most 180 ms.
-- **Problem report** (`report-view.js`, `report.js`): category, text (10 to 2000 characters), optional email, a hidden honeypot field and
+- **Problem report** (`report-view.js`, `report.js`): opened from the menu or from a stop's last row (it then names the stop, and ✕, a pull down and the end all go back to it); category, text (10 to 2000 characters), optional email, a hidden honeypot field and
   the diagnostics shown before sending. Sent as `POST /api/report` with only the typed text plus `diag`. `diag` is a whitelist
   (`report.js:106-121`): app version, city, language, screen name and public stop/line code, os, browser, install mode, viewport
   size, online, theme, service worker on, demo. Never the URL query, coordinates, user agent or IP. The Worker checks it again

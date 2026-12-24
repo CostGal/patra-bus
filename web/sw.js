@@ -89,6 +89,7 @@ const SHELL = [
   'js/addresses.js',
   'js/fuzzy.js',
   'js/streets.js',
+  'js/extra-places.js',
   'js/store.js',
   'js/share.js',
   'js/stop-menu.js',
