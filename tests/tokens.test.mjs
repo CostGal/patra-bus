@@ -105,6 +105,7 @@ test('stylesheets only use tokens that exist', () => {
     '--top-inset', '--chips-h', '--offline-h', '--chips-fl', '--chips-fr', '--kb',
     '--l', '--u', '--name-px', '--name-n', '--name-up-n', // the sheet's drag (js/sheet.js); a long name's sizes (js/bus-view.js)
     '--usual-cut', // how much of the opening usual-delay mark is hidden (js/arrivals-view.js)
+    '--sa-k', '--sa-d', '--sa-undim', // the question about the counts: its blur in, the map's dim (css/extras.css, TEL-501)
     '--sheet-vis']); // how much of the sheet shows, for a centred toast (js/app.js, TEL-286)
   for (const f of files) {
     const src = readFileSync(new URL(`../web/${f}`, import.meta.url), 'utf8');

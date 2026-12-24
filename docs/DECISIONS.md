@@ -4,6 +4,14 @@ Product decisions by Kostas that a session cannot read from the code. Newest fir
 decided, and what it means for the work. A decision changes only with a new entry here; the Notion card is the history.
 The list of features (keep / cut / later) is the Notion card TEL-216.
 
+## 2026-12-22: the anonymous counts are off until the user says yes (TEL-501)
+- Nothing is counted before a «Ναι». The app asks once, with a glass card on home, from the second session on:
+  two equal buttons, one tap. Leaving home without an answer is a «Όχι», and it does not ask again.
+- Kostas, after trying it on the phone: high and centred over the map; it blurs in, an answer morphs it into a short
+  «Ευχαριστούμε!» (the same for both answers) that leaves by itself. The map dims a little behind it, the sheet does not.
+- Never together with the install card, which waits for the next session. Not asked with Global Privacy Control.
+- Devices counted until now stop until they say yes, so the totals on `/stats` drop after the release. That is expected.
+
 ## 2026-12-14: the arrival reminder and the get-off alert work with the app closed, by Web Push (TEL-449)
 - **Web Push, in 1.0** (Kostas, 2026-12-09). Both should work as close as possible to the real app, also with the app
   closed, so real use can be tested. This replaces the research proposal of «open screen only, no server».
