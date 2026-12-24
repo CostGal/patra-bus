@@ -244,10 +244,14 @@ test('planTrips: up to 1 km the walk is first; buses that do not beat it are dro
   assert.deepEqual(out.map((i) => i.kind), ['walk', 'direct'], 'the bus is sooner, the walk stays on top');
 });
 
-test('planTrips: past 1 km the walk is not shown, unless no bus with a time goes there (TEL-173)', async () => {
+test('planTrips: past 1 km the walk is shown last, and only when it beats every bus with a time (TEL-173)', async () => {
   const A = pt(0), B = pt(1100); // 1,430 m on foot
   const plan = async (live) => (await planTrips(mkData(), A, B, { now: NOW, deps: mkDeps({ live }) })).itineraries;
   assert.ok((await plan({ s0: res([veh('A1', 300)]) })).every((i) => i.kind !== 'walk'));
+  const late = await plan({ s0: res([veh('A1', 2400)]) }); // the bus comes in 40′, the walk takes about 18′
+  assert.equal(late.length > 1, true);
+  assert.equal(late.at(-1).kind, 'walk');
+  assert.ok(late.at(-1).arriveAt < late[0].arriveAt);
   assert.equal((await plan({}))[0].kind, 'walk', 'no bus now: the walk is the answer');
 });
 
