@@ -15,7 +15,8 @@ Kostas, after the preview of PR #349. This replaces the two notifications of Q5 
 - **When we stop being sure, the user is told** not to wait for an alert, and nothing else is sent.
 - **Known gap:** a phone with no internet and its screen off cannot be reached by Web Push, not even to say «don't
   wait». The app says so when the alert is set.
-- **UI:** Kostas designs it first; the button does not go on the bus card.
+- **UI** (TEL-490): a bell inside the trip A→B, on the step that says where to get off. Not on the bus card, not on the
+  stop card. Kostas chose it from three drawings.
 
 ## 2026-12-24: the worker deletes problem reports after 12 months (TEL-504)
 - Reports are kept 12 months (Kostas, 2026-12-22) and the server deletes the older ones by itself (Kostas, 2026-12-24).
