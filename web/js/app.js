@@ -886,7 +886,7 @@ function makeTripPlan(dest, back) {
   const walkCache = new Map();
   const prefer = new Map(); // the "sticky bus" of each itinerary
   let start = null;
-  return async function plan({ onUpdate } = {}) {
+  return async function plan({ onUpdate, lessWalk = false } = {}) {
     tripCtl?.abort();
     const ctl = (tripCtl = new AbortController());
     const { signal } = ctl;
@@ -913,7 +913,7 @@ function makeTripPlan(dest, back) {
       { lat: dest.lat, lng: dest.lng, name: dest.name },
       {
         deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate },
-        signal, walkCache, prefer, onUpdate,
+        signal, walkCache, prefer, onUpdate, lessWalk,
       });
     prefer.clear();
     for (const it of res.itineraries || []) {
@@ -1147,6 +1147,7 @@ async function route() {
       const plan = makeTripPlan(dest, back);
       const lineFor = (code) => data.lineByCode.get(String(code));
       await mount(() => import('./trip-view.js'), (m) => m.mountTrip(content, ctx, {
+        lessWalk: !!getSettings().lessWalk, onLessWalk: (on) => setSetting('lessWalk', on),
         dest: dest.name, plan, lineFor, onBack: () => navigate(back), onOtherDest: tripOtherDest,
       }));
       break;

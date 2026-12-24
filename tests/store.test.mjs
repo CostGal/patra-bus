@@ -362,3 +362,11 @@ test('first-run flags: one settings event per real change', () => {
   s.setSetting('setupDone', true); s.setSetting('setupDone', 'yes');
   assert.deepEqual(seen, ['settings', 'settings']);
 });
+
+test('settings: «Λιγότερο περπάτημα» is absent until chosen, keeps only true or false (TEL-174)', () => {
+  const { s } = make();
+  assert.equal(s.getSettings().lessWalk, undefined);
+  assert.equal(s.setSetting('lessWalk', 'yes'), false);
+  assert.equal(s.setSetting('lessWalk', true), true);
+  assert.equal(s.getSettings().lessWalk, true);
+});

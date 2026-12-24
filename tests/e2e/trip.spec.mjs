@@ -51,6 +51,17 @@ test.describe('trip, with location', () => {
     await expect(page).toHaveURL(/#\/stop\/1011$/);
   });
 
+  test('«Λιγότερο περπάτημα» goes on with a tap and stays on the next time (TEL-174)', async ({ page }) => {
+    await page.goto('/?demo#/trip?stop=1011');
+    const less = page.locator('.tripv-less');
+    await expect(less).toHaveAttribute('aria-pressed', 'false', { timeout: 15_000 });
+    await less.click();
+    await expect(less).toHaveAttribute('aria-pressed', 'true');
+    await expect(chips(page).first()).toBeVisible();
+    await page.reload();
+    await expect(less).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
+  });
+
   test('a recent place: the search opens the trip to it; back is the place view, ✕ is home', async ({ page }) => {
     await seed(page, { place: PLACE });
     await page.goto('/?demo#/');
