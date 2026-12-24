@@ -6,6 +6,7 @@
   "scripts": {
     "fetch-static": "node scripts/fetch-static.mjs",
     "build-routes": "node scripts/build-routes.mjs",
+    "build-streets": "node scripts/build-streets.mjs",
     "build-addresses": "node scripts/build-addresses.mjs",
     "record-fixtures": "node scripts/record-fixtures.mjs",
     "test": "npm run test:unit && npm run test:e2e",

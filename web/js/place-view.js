@@ -36,7 +36,7 @@ export function mountPlace(container, ctx, { id = 'new' } = {}) {
 
   const input = h('input', {
     id: 'plc-q', class: 'sb-input', type: 'search', enterkeyhint: 'search', autocomplete: 'off', autocapitalize: 'off',
-    autocorrect: 'off', spellcheck: 'false', placeholder: t('Αναζήτηση διεύθυνσης ή στάσης'), 'aria-label': t('Αναζήτηση'),
+    placeholder: t('Αναζήτηση διεύθυνσης ή στάσης'), 'aria-label': t('Αναζήτηση'),
   });
   const list = h('div', { class: 'plc-list', 'aria-live': 'polite' });
   container.replaceChildren(h('section', { class: 'plc-view' }, head,
