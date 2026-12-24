@@ -14,7 +14,9 @@ import { t, tn, N_, onLangChange, lang, APP_NAME } from './i18n.js';
 import { CITIES, city, cityId, cityName, isCity, setActiveCity } from './cities.js';
 import { cityToOffer } from './city-detect.js';
 import { parseHash, formatHash, cityHash } from './route.js';
-import { searchPlaces, withoutShownStops } from './geocode.js';
+import { searchPlaces, ownPlaces, withoutShownStops } from './geocode.js';
+import { loadStreets } from './streets.js';
+import { loadPlaces } from './extra-places.js';
 import { searchKey } from './text.js';
 import { haversine, fmtDist, nearestStops, inArea } from './geo.js';
 import { pickStartStop } from './start-stop.js';
@@ -485,6 +487,7 @@ function openSearch() {
   appEl.classList.add('searching');
   sheetBefore = sheet.state;
   if (sheetBefore !== 'full') sheet.snap('full');
+  loadStreets(); loadPlaces(); // ready by the first letters
   searchPanel.hidden = false;
   searchInput.setAttribute('aria-expanded', 'true');
   menuPopover.close(false);
@@ -494,7 +497,8 @@ function openSearch() {
 function closeSearch(focusMenu = false, restore = false) {
   if (!searchOpen) return;
   searchOpen = false;
-  clearTimeout(kbHandoff);
+  cancelAnimationFrame(kbHandoff);
+  kbProxy.value = '';
   if (document.activeElement === kbProxy) kbProxy.blur();
   appEl.classList.remove('searching');
   if (restore && sheetBefore && sheetBefore !== 'full' && sheet.state === 'full') sheet.snap(sheetBefore);
@@ -575,8 +579,7 @@ function renderSearch(keepActive = false) {
     if (stopFirst) { stopPart(); placePart(); } else { placePart(); stopPart(); }
     if (places.q === q && places.loading) out.push(msg(t('Αναζήτηση τόπων…')));
     else if (places.q === q && places.failed && !found.length) out.push(msg(t('Δεν ήταν δυνατή η αναζήτηση τόπων.')));
-    else if (!stops.length && !found.length && q.length >= 3 && places.q === q) out.push(msg(t('Κανένα αποτέλεσμα')));
-    else if (!stops.length && q.length < 3) out.push(msg(t('Κανένα αποτέλεσμα')));
+    else if (!stops.length && !found.length) out.push(msg(t('Κανένα αποτέλεσμα')));
     const count = stops.length + found.length;
     if (count) say = [tn(count, '{n} αποτέλεσμα', '{n} αποτελέσματα'), say].filter(Boolean).join('. ');
   }
@@ -599,15 +602,17 @@ function setActive(i) {
 function schedulePlaces(q) {
   clearTimeout(placeTimer);
   placeCtl?.abort();
-  if (q.length < 3) { places = { q, loading: false, results: [], failed: false }; return; }
-  places = { q, loading: true, results: [], failed: false };
+  if (q.length < 2) { places = { q, loading: false, results: [], failed: false }; return; }
+  const near = locationService.current ? { lat: locationService.current.lat, lng: locationService.current.lng } : map.getCenter();
+  const mine = (places = { q, loading: true, results: [], failed: false });
+  // our own streets show at once; Photon's places join them when they arrive
+  ownPlaces(q, { near }).then((own) => { if (places === mine && own.length) { mine.results = own; renderSearch(true); } });
   placeTimer = setTimeout(async () => {
     const ctl = (placeCtl = new AbortController());
     try {
-      const near = locationService.current ? { lat: locationService.current.lat, lng: locationService.current.lng } : map.getCenter();
       const results = await searchPlaces(q, { near, signal: ctl.signal, data });
       if (ctl.signal.aborted) return;
-      places = { q, loading: false, results: results || [], failed: false };
+      places = { q, loading: false, results: results || [], failed: !!results?.offline };
     } catch (err) {
       if (ctl.signal.aborted || err?.name === 'AbortError') return;
       places = { q, loading: false, results: [], failed: true };
@@ -668,8 +673,30 @@ searchInput.addEventListener('touchend', (e) => {
   e.preventDefault(); // no native focus, so no pan
   kbProxy.focus({ preventScroll: true });
   openSearch();
-  kbHandoff = setTimeout(() => searchInput.focus({ preventScroll: true }), 320); // the sheet's up spring has settled
+  handFocus();
 });
+// The real field takes the focus only once it has stopped moving: a slow phone (the first open, while the map loads)
+// draws the sheet's way up slower than its 0.3 s, and Safari pans the page for a field that is still low (TEL-497).
+// Letters typed meanwhile went to the hidden field: they are kept.
+function handFocus() {
+  const start = performance.now();
+  let last = NaN;
+  let still = 0;
+  const step = () => {
+    if (!searchOpen) return;
+    const { top } = searchInput.getBoundingClientRect();
+    still = Math.abs(top - last) < 0.5 ? still + 1 : 0;
+    last = top;
+    const ms = performance.now() - start;
+    if ((ms < 320 || still < 2) && ms < 2500) { kbHandoff = requestAnimationFrame(step); return; }
+    const typed = kbProxy.value;
+    kbProxy.value = '';
+    searchInput.focus({ preventScroll: true });
+    if (typed && !searchInput.value) { searchInput.value = typed; searchInput.dispatchEvent(new Event('input')); }
+  };
+  cancelAnimationFrame(kbHandoff);
+  kbHandoff = requestAnimationFrame(step);
+}
 const vv = window.visualViewport;
 if (vv) {
   const onViewport = () => {
@@ -899,7 +926,7 @@ function makeTripPlan(dest, back) {
   const walkCache = new Map();
   const prefer = new Map(); // the "sticky bus" of each itinerary
   let start = null;
-  return async function plan({ onUpdate } = {}) {
+  return async function plan({ onUpdate, lessWalk = false } = {}) {
     tripCtl?.abort();
     const ctl = (tripCtl = new AbortController());
     const { signal } = ctl;
@@ -926,7 +953,7 @@ function makeTripPlan(dest, back) {
       { lat: dest.lat, lng: dest.lng, name: dest.name },
       {
         deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate },
-        signal, walkCache, prefer, onUpdate,
+        signal, walkCache, prefer, onUpdate, lessWalk,
       });
     prefer.clear();
     for (const it of res.itineraries || []) {
@@ -1008,10 +1035,14 @@ async function route() {
   const head = parts[0] || '';
   const arg = parts[1];
   if (head !== 'stop' || String(arg) !== autoStop) autoStop = null;
+  const cameFrom = currentHead;
   currentHead = SNAP[head] != null ? head : '';
+  // TEL-168: a stop and its report are one step apart: the form comes in from the right and goes back there (DESIGN §3)
+  const step = !booted || leftUp || reduceMotion.matches ? 0
+    : cameFrom === 'stop' && currentHead === 'report' ? 1 : cameFrom === 'report' && currentHead === 'stop' ? -1 : 0;
   // the search is home's first row (TEL-223); the other views put their own header there, with a ✕ back home
   const topBefore = leftUp ? sheet.el.getBoundingClientRect().top : null;
-  const oldBox = leftUp ? sheet.content.getBoundingClientRect() : null; // where the old content is, before the search bar pushes it
+  const oldBox = leftUp || step ? sheet.content.getBoundingClientRect() : null; // where the old content is, before the search bar pushes it
   searchbarEl.hidden = currentHead !== '';
   if (topBefore != null) sheet.keepTop(topBefore);
   if (currentHead !== 'report') reportCtx = { view: currentHead || 'home', ref: currentHead === 'stop' ? String(arg) : '' };
@@ -1051,6 +1082,20 @@ async function route() {
       ghost.animate([{ filter: 'blur(0)', opacity: 1 }, { filter: 'blur(10px)', opacity: 0 }], { duration: 260, easing: 'ease-out', fill: 'forwards' }).onfinish = () => ghost.remove();
     }
   }
+  if (step) {
+    const body = content.parentElement.getBoundingClientRect(); // the scroller: the old content leaves from where it was scrolled
+    const ghost = content.cloneNode(true);
+    ghost.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+    ghost.removeAttribute('id');
+    Object.assign(ghost.style, { position: 'absolute', left: `${oldBox.left - body.left}px`, top: `${oldBox.top - body.top}px`, width: `${oldBox.width}px` });
+    const box = sheet.el.getBoundingClientRect();
+    const clip = h('div', { 'aria-hidden': 'true' }, ghost);
+    clip.inert = true;
+    Object.assign(clip.style, { position: 'absolute', left: `${body.left - box.left}px`, top: `${body.top - box.top}px`, width: `${body.width}px`, height: `${body.height}px`, overflow: 'hidden', pointerEvents: 'none' });
+    sheet.el.append(clip);
+    ghost.animate([{ filter: 'blur(0)', opacity: 1, transform: 'none' }, { filter: 'blur(8px)', opacity: 0, transform: `translateX(${-28 * step}px)` }], { duration: 200, easing: 'ease-out', fill: 'forwards' }).onfinish = () => clip.remove();
+    content.animate([{ filter: 'blur(8px)', opacity: 0, transform: `translateX(${44 * step}px)` }, { filter: 'blur(0)', opacity: 1, transform: 'none' }], { duration: 380, delay: 40, easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'backwards' });
+  }
   content.replaceChildren();
   content.removeAttribute('aria-busy'); // set in index.html until the first view
   sheet.scrollToTop();
@@ -1059,7 +1104,7 @@ async function route() {
   leftUp = false;
   leftUpVelocity = 0;
   content.classList.remove('enter');
-  if (!swap && !reduceMotion.matches) { void content.offsetWidth; content.classList.add('enter'); }
+  if (!swap && !step && !reduceMotion.matches) { void content.offsetWidth; content.classList.add('enter'); }
   document.title = title();
 
   focusPt = null;
@@ -1160,6 +1205,7 @@ async function route() {
       const plan = makeTripPlan(dest, back);
       const lineFor = (code) => data.lineByCode.get(String(code));
       await mount(() => import('./trip-view.js'), (m) => m.mountTrip(content, ctx, {
+        lessWalk: !!getSettings().lessWalk, onLessWalk: (on) => setSetting('lessWalk', on),
         dest: dest.name, plan, lineFor, onBack: () => navigate(back), onOtherDest: tripOtherDest,
       }));
       break;
@@ -1169,8 +1215,7 @@ async function route() {
   }
   if (wantSearch && currentHead === '' && token === routeToken) {
     openSearch();
-    clearTimeout(kbHandoff);
-    kbHandoff = setTimeout(() => searchInput.focus({ preventScroll: true }), 320); // the sheet's up spring has settled
+    handFocus();
     return;
   }
   if (booted && (document.activeElement === document.body || !document.activeElement)) sheet.body.focus({ preventScroll: true });
@@ -1285,8 +1330,10 @@ async function chooseStartStop(started) {
 async function boot() {
   sheet = createSheet($('sheet'), { onSnap, onMove, follow: [$('menu-btn')] });
   // Settings and Report are "up only": a swipe down (or a tap on the handle) from up opens home at mid in one move
-  $('sheet').addEventListener('sheet:leave-menu', (e) => { if (e.detail?.open) showLeaveMenu(!!e.detail.low); else dropLeaveMenu(); });
-  $('sheet').addEventListener('sheet:leave', (e) => { e.preventDefault(); const low = !!e.detail?.low; showLeaveMenu(low); leftUp = true; leftUpVelocity = e.detail?.velocity || 0; navigate('#/', { snap: low ? 'peek' : 'half' }); });
+  // (a report opened from a stop goes back to that stop instead, TEL-168: no home copy under the finger)
+  const reportStop = () => (currentHead === 'report' && reportCtx.view === 'stop' ? reportCtx.ref : '');
+  $('sheet').addEventListener('sheet:leave-menu', (e) => { if (e.detail?.open && reportStop()) return; if (e.detail?.open) showLeaveMenu(!!e.detail.low); else dropLeaveMenu(); });
+  $('sheet').addEventListener('sheet:leave', (e) => { e.preventDefault(); const low = !!e.detail?.low; const stop = reportStop(); if (!stop) showLeaveMenu(low); leftUp = true; leftUpVelocity = e.detail?.velocity || 0; navigate(stop ? `#/stop/${encodeURIComponent(stop)}` : '#/', { snap: low ? 'peek' : 'half' }); });
   buildChrome();
   // TEL-42: the map is built after the first view (map.start() below); until then its calls wait in order.
   map = createMapLater($('map'), { theme: resolveTheme(), attribInto: $('map-attrib'), avoid: { top: ['#menu-btn', '#offline-pill'], right: ['#fabs-bottom'] }, onStopClick, onStopHold, onVehicleClick, onMapClick, onLongPress, onUserMove, onBearing, onFail: enterNoMap });

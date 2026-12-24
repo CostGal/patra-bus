@@ -21,6 +21,7 @@ const XFER_EST_PENALTY_SEC = 300; // +5′ more when the wait at the change is e
 const HIDE_SEC = 300;             // a transfer with a known wait is hidden when a direct bus arrives ≤ 5′ after it
 const HIDE_EST_SEC = 600;         // … ≤ 10′ after it when the wait is an estimated range
 const MIN_GAP_SEC = 120;          // smallest headway believed from two listed buses
+const LESS_WALK_X = 3;            // «Λιγότερο περπάτημα»: a minute on foot costs as three on the bus when picking stops
 const LEG_FALLBACK_SEC = 90; // bus seconds per stop when legSec is missing
 const MAX_STALE_SEC = 20;    // a bus due "now" stays listed for a few seconds
 const estWalkSec = (a, b) => (haversine(a, b) * 1.3) / 1.3; // straight ×1.3 at 1.3 m/s
@@ -72,7 +73,7 @@ export function candidateTrips(data, from, to, opts = {}) {
         const walkFromEst = wFrom.get(alight.code);
         if (walkToEst + walkFromEst >= direct) continue; // walking straight there is no worse
         const rideEst = rideSecBetween(route, bi, ai);
-        const cost = walkToEst + rideEst + walkFromEst;
+        const cost = (walkToEst + walkFromEst) * (o.lessWalk ? LESS_WALK_X : 1) + rideEst;
         const prev = best.get(route.code);
         if (!prev || cost < prev.cost) {
           best.set(route.code, { route, board, alight, bi, ai, nStops: ai - bi, walkToEst, walkFromEst, rideEst, cost, confidence: confOf(route) });
@@ -513,16 +514,20 @@ export const FAR_WALK_M = 1000;
 const walkMOf = (it) => it.legs.reduce((s, l) => s + (l.kind === 'walk' ? (Number.isFinite(l.meters) ? l.meters : (l.seconds || 0) * 1.3) : 0), 0);
 const isNearWalk = (it) => it.kind === 'walk' && walkMOf(it) <= FAR_WALK_M;
 const isLiveIt = (it) => it.kind === 'walk' || busLegOf(it)?.departSource === 'live';
-export function rankItineraries(its) {
+// lessWalk («Λιγότερο περπάτημα», topic 1, TEL-174): less walking goes first, above live and the earlier arrival (Kostas, 24/12), and a walk-only trip
+// goes last.
+export function rankItineraries(its, { lessWalk = false } = {}) {
   const walkMin = (it) => Math.round(walkSecOf(it) / 60);
   const at = (it) => (it.arriveAt == null ? null : it.arriveAt + (it.rankPenaltySec || 0) * 1000);
   const isXfer = (it) => it.kind === 'transfer';
   const far = (it) => (walkMOf(it) > FAR_WALK_M ? 1 : 0);
   return [...its].sort((a, b) => {
-    if (isNearWalk(a) !== isNearWalk(b)) return isNearWalk(a) ? -1 : 1;
+    if (lessWalk && (a.kind === 'walk') !== (b.kind === 'walk') && its.some((i) => i.kind !== 'walk' && i.arriveAt != null)) return a.kind === 'walk' ? 1 : -1;
+    if (!lessWalk && isNearWalk(a) !== isNearWalk(b)) return isNearWalk(a) ? -1 : 1;
     const A = at(a), B = at(b);
     if (A == null || B == null) return A == null && B == null ? estTotalOf(a) - estTotalOf(b) : A == null ? 1 : -1;
     if (far(a) !== far(b)) return far(a) - far(b);
+    if (lessWalk && walkMin(a) !== walkMin(b)) return walkMin(a) - walkMin(b);
     if (isLiveIt(a) !== isLiveIt(b)) return isLiveIt(a) ? -1 : 1;
     const ma = Math.floor(A / 60000), mb = Math.floor(B / 60000);
     if (ma !== mb) return ma - mb;
@@ -579,7 +584,7 @@ export function whyNoCandidates(data, from, to) {
 // → { itineraries, reason, now, liveTotal, liveFailed, pending }
 //   reason (only when itineraries is empty): 'no-data' | 'outside-from' | 'outside-to' | 'no-board-stops' | 'no-alight-stops' | 'no-route'
 //   pending: walking legs still on the straight-line estimate (0 in the returned, final result)
-// opts: { deps: { fetchLive, walkRoute, walkEstimate }, now, signal, bufferSec, walkCache: Map, prefer: Map<id, busKey>, onUpdate }
+// opts: { deps: { fetchLive, walkRoute, walkEstimate }, now, signal, bufferSec, lessWalk, walkCache: Map, prefer: Map<id, busKey>, onUpdate }
 //   onUpdate fires as soon as live data is in (walks = estimates) and again as each OSRM leg arrives.
 export async function planTrips(data, from, to, opts = {}) {
   const deps = opts.deps;
@@ -594,16 +599,18 @@ export async function planTrips(data, from, to, opts = {}) {
   const cache = opts.walkCache || new Map();
   const stale = () => { if (opts.signal?.aborted) throw abortError(); };
 
+  const lessWalk = !!opts.lessWalk;
   let radii = {};
-  let cands = candidateTrips(data, from, to, { walkEst });
+  let cands = candidateTrips(data, from, to, { walkEst, lessWalk });
   if (!cands.length) {
     radii = { boardRadius: LIMITS.farRadius, alightRadius: LIMITS.farRadius };
-    cands = candidateTrips(data, from, to, { walkEst, ...radii });
+    cands = candidateTrips(data, from, to, { walkEst, lessWalk, ...radii });
   }
   const tcands = transferCandidates(data, from, to, { walkEst, ...radii });
   // Live budget (≤ maxLiveStops in total): direct trips take ≤ 3 board + ≤ 2 alight stops (≤ 1 alight when transfers
   // compete); transfers add the stops where bus A and bus B are boarded.
-  const picks = shortlist(cands, tcands.length ? { maxAlightStops: 1 } : {});
+  // With «Λιγότερο περπάτημα» direct trips keep both alight stops: the nearer one must not push a live bus out.
+  const picks = shortlist(cands, tcands.length && !lessWalk ? { maxAlightStops: 1 } : {});
   const directCodes = new Set(picks.flatMap((c) => [c.board.code, c.alight.code]));
   const tpicks = shortlistTransfers(tcands, directCodes);
   const direct = walkEst(from, to);
@@ -635,13 +642,13 @@ export async function planTrips(data, from, to, opts = {}) {
     const timed = its.filter((i) => i.arriveAt != null);
     if (walkIt && !isNearWalk(walkIt) && timed.length) {
       if (timed.some((i) => i.arriveAt < walkIt.arriveAt + 60000)) walkIt = null;
-      else return [...rankItineraries(its).slice(0, LIMITS.maxResults - 1), walkIt];
+      else return [...rankItineraries(its, { lessWalk }).slice(0, LIMITS.maxResults - 1), walkIt];
     }
-    if (walkIt && isNearWalk(walkIt)) { // short walk: buses that do not beat it are noise
+    if (walkIt && isNearWalk(walkIt) && !lessWalk) { // short walk: buses that do not beat it are noise
       its = its.filter((i) => i.arriveAt != null && i.arriveAt < walkIt.arriveAt - 60000);
     }
     if (walkIt) its.push(walkIt);
-    return rankItineraries(its).slice(0, LIMITS.maxResults);
+    return rankItineraries(its, { lessWalk }).slice(0, LIMITS.maxResults);
   };
 
   // Precise walking legs, requested in rank order so the best result settles first.

@@ -63,20 +63,21 @@ export function buildStreets(rows) {
   return out;
 }
 
-async function latestFiles() {
+export async function latestFiles(type = 'theme=places/type=place/') {
   const list = async (q) => { const r = await fetch(`${BUCKET}?list-type=2&${q}`); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); };
   const releases = [...(await list('prefix=release/&delimiter=/')).matchAll(/<Prefix>(release\/\d[^<]+)<\/Prefix>/g)].map((m) => m[1]).sort();
   const release = releases.at(-1);
   if (!release) throw new Error('no Overture release found');
-  const xml = await list(`prefix=${encodeURIComponent(`${release}theme=places/type=place/`)}`);
+  const xml = await list(`prefix=${encodeURIComponent(`${release}${type}`)}`);
   return { release: release.split('/')[1], urls: [...xml.matchAll(/<Key>([^<]+\.parquet)<\/Key>/g)].map((m) => BUCKET + m[1].split('/').map(encodeURIComponent).join('/')) };
 }
 
-async function readRows(urls, box) {
+// Every row of these files inside the box, as { …columns, lat, lng } (the middle of the row's own box).
+export async function readRows(urls, box, columns) {
   const { asyncBufferFromUrl, cachedAsyncBuffer, parquetMetadataAsync, parquetReadObjects } = await import('hyparquet');
   const { compressors } = await import('hyparquet-compressors');
   const rows = [];
-  for (const url of urls) {
+  const readFile = async (url) => {
     const file = cachedAsyncBuffer(await asyncBufferFromUrl({ url }));
     const metadata = await parquetMetadataAsync(file);
     let start = 0;
@@ -85,15 +86,17 @@ async function readRows(urls, box) {
       const stat = (k) => g.columns.find((c) => c.meta_data.path_in_schema.join('.') === `bbox.${k}`).meta_data.statistics;
       const hit = stat('xmin').min_value <= box.east && stat('xmin').max_value >= box.west && stat('ymin').min_value <= box.north && stat('ymin').max_value >= box.south;
       if (hit) {
-        for (const r of await parquetReadObjects({ file, metadata, compressors, rowStart: start, rowEnd: end, columns: ['bbox', 'confidence', 'addresses'] })) {
-          const { xmin: lng, ymin: lat } = r.bbox;
-          if (lng < box.west || lng > box.east || lat < box.south || lat > box.north || !(r.confidence >= MIN_CONFIDENCE)) continue;
-          rows.push({ address: r.addresses?.[0]?.freeform, lat, lng });
+        for (const r of await parquetReadObjects({ file, metadata, compressors, rowStart: start, rowEnd: end, columns: ['bbox', ...columns] })) {
+          const lng = (r.bbox.xmin + r.bbox.xmax) / 2, lat = (r.bbox.ymin + r.bbox.ymax) / 2;
+          if (lng < box.west || lng > box.east || lat < box.south || lat > box.north) continue;
+          rows.push({ ...r, lat, lng });
         }
       }
       start = end;
     }
-  }
+  };
+  const queue = [...urls];
+  await Promise.all(Array.from({ length: 8 }, async () => { while (queue.length) await readFile(queue.shift()); }));
   return rows;
 }
 
@@ -101,7 +104,9 @@ async function main() {
   const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1];
   setActiveCity(arg('city') || DEFAULT_CITY);
   const { release, urls } = await latestFiles();
-  const rows = await readRows(urls, city().bbox);
+  const rows = (await readRows(urls, city().bbox, ['confidence', 'addresses']))
+    .filter((r) => r.confidence >= MIN_CONFIDENCE)
+    .map((r) => ({ address: r.addresses?.[0]?.freeform, lat: r.lat, lng: r.lng }));
   const streets = buildStreets(rows);
   const count = Object.values(streets).reduce((n, p) => n + p.length, 0);
   console.log(`${city().id}: Overture ${release}, ${rows.length} places, ${Object.keys(streets).length} streets, ${count} numbers`);

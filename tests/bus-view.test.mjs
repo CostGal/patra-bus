@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { busTimeline, locateOnRoute, inText, MAX_SNAP_M } from '../web/js/bus-view.js';
+import { busTimeline, busGlance, locateOnRoute, inText, MAX_SNAP_M } from '../web/js/bus-view.js';
 import { buildIndex } from '../web/js/data.js';
 
 const NOW = 1_800_000_000_000;
@@ -125,4 +125,35 @@ test('real routes.json: every anchor on every route gives a well-formed, monoton
       }
     }
   }
+});
+
+test('busGlance: my stop while the bus is on its way there, else the next stop (TEL-448)', () => {
+  const route = { stops: ['A', 'B', 'C', 'D', 'E'], legSec: [60, 60, 60, 60], confidence: 1 };
+  const now = 1_000_000_000;
+  const tl = busTimeline(route, 'D', 130, now, null, now); // between A and B
+  assert.equal(tl.next, 1);
+  const mine = busGlance(tl, 'D');
+  assert.deepEqual([mine.row.code, mine.mine], ['D', true]);
+  const late = busGlance(tl, 'A'); // it has passed A
+  assert.deepEqual([late.row.code, late.mine], ['B', false]);
+  assert.deepEqual([busGlance(tl, null).row.code, busGlance(tl, null).mine], ['B', false]);
+});
+
+test('roadAhead: from the bus to my stop, on its own pass of a road driven twice (TEL-448)', async () => {
+  const { roadAhead } = await import('../web/js/bus-view.js');
+  const { placeOnPath } = await import('../web/js/geo.js');
+  // out along lat 0 to lng .03, and back on the same road; A .00, B .01, C .03, D .02 (on the way back), E .00
+  const coords = [[0, 0], [0.01, 0], [0.02, 0], [0.03, 0], [0.02, 0], [0.01, 0], [0, 0]];
+  const stop = (lng) => ({ lat: 0.0001, lng });
+  const places = placeOnPath(coords, [0, 0.01, 0.03, 0.02, 0].map(stop));
+  assert.deepEqual(places.map((x) => Math.round(x * 100) / 100), [0, 1, 3, 4, 6]);
+  const lngs = (r) => r.map((c) => Math.round(c[0] * 1000) / 1000);
+  // between C and D, driving back: the line goes back to E and not out again
+  const back = roadAhead(coords, places, { seg: 2, usedPosition: true }, { lat: 0, lng: 0.025 }, 4);
+  assert.deepEqual(lngs(back), [0.025, 0.025, 0.02, 0.01, 0]);
+  // between A and B, on the way out
+  assert.deepEqual(lngs(roadAhead(coords, places, { seg: 0, usedPosition: true }, { lat: 0, lng: 0.005 }, 2)), [0.005, 0.005, 0.01, 0.02, 0.03]);
+  // no position: from the last stop it passed; nothing left: null
+  assert.deepEqual(lngs(roadAhead(coords, places, { seg: 1 }, null, 2)), [0.01, 0.02, 0.03]);
+  assert.equal(roadAhead(coords, places, { seg: 4 }, null, 4), null);
 });

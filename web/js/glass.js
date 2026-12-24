@@ -70,7 +70,7 @@ function addLens() {
 // controls also grow, lean towards the finger and spring back with a wobble.
 const SURFACE = '.fab, .sheet, #menu-pop, .su-card, .wl-card';
 const CONTROL = 'button, a[href], [role="button"], summary, label, .atile-link';
-const ROW = '.stop-row, .su-choice'; // full-width list rows (and the setup's choices): a highlight, no growing
+const ROW = '.stop-row, .su-choice, .stopv-report, .rp-kind'; // full-width list rows (and the setup's choices): a highlight, no growing
 const QUIET_ROW = '.set-sum, .set-fav-link, .plc-sr'; // TEL-373: whole rows do not react to touch or hold; a tap still opens them
 const QUIET_AREA = '.set-sec, .set-lang'; // TEL-373: Settings' cards around them: a finger there does not press the sheet
 const ROUND = '.btn.round, .sb-btn, .fab'; // round buttons grow the most

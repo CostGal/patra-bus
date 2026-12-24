@@ -25,6 +25,7 @@ const VALID = {
   city: isCity, // absent until the user picks one: the default city applies
   welcomeSeen: (v) => typeof v === 'boolean', // absent = the testers' welcome was not shown yet
   setupDone: (v) => typeof v === 'boolean', // absent = the first-run setup (language, city, LIVE / ΠΡΟΓΡ.) was not shown yet
+  lessWalk: (v) => typeof v === 'boolean', // TEL-174: «Λιγότερο περπάτημα» in the trip; absent = off
   usageStats: (v) => typeof v === 'boolean',
   usageDay: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v), // Athens day of the last "open" sent; stays on the device
   usageInstall: (v) => typeof v === 'boolean', // true once the "install" count was sent from this device
