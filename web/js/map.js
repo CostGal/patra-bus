@@ -5,7 +5,7 @@
 import { icon } from './ui.js';
 import { t, onLangChange, lang } from './i18n.js';
 import { city } from './cities.js';
-import { BASE_STYLE, MAP_FONT, styleFor, addPlaces, setMapLanguage } from './map-style.js';
+import { BASE_STYLE, MAP_FONT, styleFor, addHouses, addPlaces, setMapLanguage } from './map-style.js';
 import { STOP_LAYERS, FULL_ZOOM, addStopLayers, drawStopPin, setSelectedStopFilter, createSelectedStop, stopBearings } from './map-stops.js';
 import { loadData, loadShapes } from './data.js';
 
@@ -331,6 +331,7 @@ export function createMap(container, opts = {}) {
 
   function rebuild() {
     styleReady = true;
+    addHouses(map, theme);
     addPlaces(map, theme, lang());
     symbolBefore = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
     addUserAccuracy();
