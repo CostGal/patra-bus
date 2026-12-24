@@ -171,6 +171,8 @@ html.glass-fx .tripv-opt[aria-checked="true"] { background: transparent; border-
 .tg-ico { position: relative; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--live); color: var(--live-foreground); }
 .tg-ico .icon { width: 21px; height: 21px; stroke-width: 2.4; }
 .tg-btn { flex: none; width: 100%; }
+/* short phones (iPhone SE): mid is half the screen, so the button must fit in less */
+@media (max-height: 700px) { .tg { gap: var(--space-2); } .tg-big { font-size: 48px; } .tg-big.is-words { font-size: 42px; } .tg-track { margin-top: 10px; } }
 
 /* reduced motion: nothing grows or slides; things just swap */
 @media (prefers-reduced-motion: reduce) {
