@@ -161,7 +161,8 @@ The dictionary does not look at the city, so a Corfu word that is in it is accen
   OSRM and Photon are never cached.
 - `CACHE` (`sw.js:4`) is rewritten at deploy by `scripts/stamp-cache.mjs`; nobody bumps it by hand. The committed value stays.
 - There is no offline map download any more; only the runtime map cache above exists.
-- `app.js:836-839` registers it after load. A page offline shows a pill (`app.js:296-309`).
+- `app.js:836-839` registers it after load. A page offline shows a pill over the map (`#offline-pill`), unless
+  the sheet says it itself (`[data-offline-said]`: the stop's banner or error, the bus's banner) and is at mid or up (TEL-69).
 
 ## 10. Boot screen, first run, welcome, problem report
 - **Boot screen** (TEL-255, variant C «Σήμα LIVE»; `index.html` `#boot` and its inline head script, `css/boot.css`,
