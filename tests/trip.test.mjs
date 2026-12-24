@@ -231,9 +231,9 @@ test('planTrips: a failed live request sets liveError, the plan still returns', 
   assert.equal(direct(out).status, 'none');
 });
 
-test('planTrips: short trip → walk-only result; buses that do not beat the walk are dropped', async () => {
+test('planTrips: up to 1 km the walk is first; buses that do not beat it are dropped (TEL-173)', async () => {
   const data = mkData();
-  const A = pt(0), B = pt(1100);
+  const A = pt(0), B = pt(700); // 910 m on foot;
   let out = (await planTrips(data, A, B, { now: NOW, deps: mkDeps({ live: { s0: res([veh('A1', 1500)]) } }) })).itineraries;
   assert.deepEqual(out.map((i) => i.kind), ['walk']);
   assert.equal(out[0].leaveInSec, 0);
@@ -241,7 +241,14 @@ test('planTrips: short trip → walk-only result; buses that do not beat the wal
   assert.equal(out[0].arriveSource, 'estimated');
   assert.equal(out[0].arriveAt, NOW + out[0].legs[0].seconds * 1000);
   out = (await planTrips(data, A, B, { now: NOW, deps: mkDeps({ live: { s0: res([veh('A1', 300)]) } }) })).itineraries;
-  assert.deepEqual(out.map((i) => i.kind), ['direct', 'walk']);
+  assert.deepEqual(out.map((i) => i.kind), ['walk', 'direct'], 'the bus is sooner, the walk stays on top');
+});
+
+test('planTrips: past 1 km the walk is not shown, unless no bus with a time goes there (TEL-173)', async () => {
+  const A = pt(0), B = pt(1100); // 1,430 m on foot
+  const plan = async (live) => (await planTrips(mkData(), A, B, { now: NOW, deps: mkDeps({ live }) })).itineraries;
+  assert.ok((await plan({ s0: res([veh('A1', 300)]) })).every((i) => i.kind !== 'walk'));
+  assert.equal((await plan({}))[0].kind, 'walk', 'no bus now: the walk is the answer');
 });
 
 test('planTrips: with no bus a walk up to ~45′ is offered first; a long walk is not offered when the bus is faster', async () => {
@@ -339,6 +346,9 @@ test('reasonsOf: why the first result is recommended', () => {
   assert.deepEqual(why([mk(20, { id: 'a', walk: 3 }), mk(25, { id: 'b', src: 'scheduled', walk: 6 })]), ['live', 'fastest', 'least-walk']);
   assert.deepEqual(why([mk(25, { id: 'a' }), mk(18, { id: 'b', src: 'scheduled' })]), ['live']);
   assert.deepEqual(why([mk(20, { id: 'a', walk: 5 }), mk(20, { id: 'b', walk: 5, sec: 30 })]), ['fastest']);
+  const near = { id: 'w', kind: 'walk', arriveAt: NOW + 12 * 60000, legs: [{ kind: 'walk', seconds: 720, meters: 900 }] };
+  assert.deepEqual(why([mk(9, { id: 'a', walk: 2 }), near]), ['near']);
+  assert.deepEqual(why([mk(20, { id: 'a', walk: 2 }), near]), ['near', 'fastest']);
 });
 
 test('walkItinerary shape', () => {
