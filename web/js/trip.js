@@ -514,7 +514,7 @@ export const FAR_WALK_M = 1000;
 const walkMOf = (it) => it.legs.reduce((s, l) => s + (l.kind === 'walk' ? (Number.isFinite(l.meters) ? l.meters : (l.seconds || 0) * 1.3) : 0), 0);
 const isNearWalk = (it) => it.kind === 'walk' && walkMOf(it) <= FAR_WALK_M;
 const isLiveIt = (it) => it.kind === 'walk' || busLegOf(it)?.departSource === 'live';
-// lessWalk («Λιγότερο περπάτημα», topic 1, TEL-174): less walking goes above the earlier arrival, and a walk-only trip
+// lessWalk («Λιγότερο περπάτημα», topic 1, TEL-174): less walking goes first, above live and the earlier arrival (Kostas, 24/12), and a walk-only trip
 // goes last.
 export function rankItineraries(its, { lessWalk = false } = {}) {
   const walkMin = (it) => Math.round(walkSecOf(it) / 60);
@@ -527,8 +527,8 @@ export function rankItineraries(its, { lessWalk = false } = {}) {
     const A = at(a), B = at(b);
     if (A == null || B == null) return A == null && B == null ? estTotalOf(a) - estTotalOf(b) : A == null ? 1 : -1;
     if (far(a) !== far(b)) return far(a) - far(b);
-    if (isLiveIt(a) !== isLiveIt(b)) return isLiveIt(a) ? -1 : 1;
     if (lessWalk && walkMin(a) !== walkMin(b)) return walkMin(a) - walkMin(b);
+    if (isLiveIt(a) !== isLiveIt(b)) return isLiveIt(a) ? -1 : 1;
     const ma = Math.floor(A / 60000), mb = Math.floor(B / 60000);
     if (ma !== mb) return ma - mb;
     if (isXfer(a) !== isXfer(b)) return isXfer(a) ? 1 : -1; // a direct bus wins ties
