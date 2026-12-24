@@ -147,6 +147,31 @@ html.glass-fx .tripv-opt[aria-checked="true"] { background: transparent; border-
 .tripv-state-sub { margin: 0; font-size: var(--text-sm); }
 .tripv-state .btn { margin-top: var(--space-2); }
 
+/* ---- step by step (TEL-499, js/guide.js): a row of steps, one big answer, one button ---- */
+.tripv-go-li { list-style: none; display: flex; }
+.tripv-go .icon { width: 20px; height: 20px; }
+.tg { display: flex; flex-direction: column; gap: var(--space-3); opacity: var(--l, 1); }
+.tg [hidden] { display: none; }
+.tg-steps { display: flex; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.tg-steps li { flex: 1; height: 34px; border-radius: var(--radius-full); display: grid; place-items: center; background: color-mix(in srgb, var(--card) 70%, transparent); color: var(--muted-foreground); }
+.tg-steps li.on { background: var(--primary); color: var(--primary-foreground); }
+.tg-steps li.past { opacity: .5; }
+.tg-steps .icon { width: 20px; height: 20px; }
+.tg-main { text-align: center; }
+.tg-hero { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.tg .tg-hero .badge { font-size: 22px; padding: .3em .5em; }
+.tg-big { font-size: 64px; line-height: 1; font-weight: 800; letter-spacing: -.03em; }
+.tg-big.is-words { font-size: clamp(40px, 14vw, 56px); }
+.tg-big.is-live { color: var(--live); }
+.tg-name { margin-top: var(--space-1); font-size: 20px; line-height: 1.25; font-weight: var(--weight-bold); overflow-wrap: anywhere; }
+.tg-sub { margin-top: 2px; font-size: var(--text-md); color: var(--muted-foreground); }
+.tg-track { position: relative; display: flex; justify-content: space-between; align-items: center; margin: 18px 14px 0; }
+.tg-track::before { content: ''; position: absolute; left: 14px; right: 14px; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: color-mix(in srgb, var(--live) 45%, transparent); }
+.tg-track i { position: relative; width: 14px; height: 14px; border-radius: 50%; background: var(--card); border: 3px solid var(--live); }
+.tg-ico { position: relative; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--live); color: var(--live-foreground); }
+.tg-ico .icon { width: 21px; height: 21px; stroke-width: 2.4; }
+.tg-btn { flex: none; width: 100%; }
+
 /* reduced motion: nothing grows or slides; things just swap */
 @media (prefers-reduced-motion: reduce) {
   .tripv-title.card-title, .tripv-head.is-up .tripv-title.card-title { transform: none; }

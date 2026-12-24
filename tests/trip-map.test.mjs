@@ -135,10 +135,10 @@ test('drawTrip draws every overlay and the markers; clearTrip removes them all',
   assert.deepEqual(calls, ['clear trip-0', 'clear trip-1', 'clear trip-2', 'clear trip-stops', 'clearMarkers trip']);
 });
 
-test('trip-map.js imports only ./data.js and asks for nothing itself', () => {
+test('trip-map.js imports only ./data.js and ./geo.js and asks for nothing itself', () => {
   const src = readFileSync(new URL('../web/js/trip-map.js', import.meta.url), 'utf8');
   const imports = [...src.matchAll(/^import .* from '(.+)';$/gm)].map((m) => m[1]);
-  assert.deepEqual(imports, ['./data.js']);
+  assert.deepEqual(imports, ['./data.js', './geo.js']);
   for (const bad of ['fetch(', 'localStorage', 'setInterval', 'setTimeout']) assert.ok(!src.includes(bad), bad);
 });
 

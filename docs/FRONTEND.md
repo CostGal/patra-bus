@@ -75,6 +75,7 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   OpenStreetMap bus stops from Photon are dropped (our stops cover them). A Photon place whose name starts with
   the query gets `exact: true` and goes first; then the search list shows «Τόποι» above «Στάσεις», unless a
   stop's name starts with the query or its code is the query (TEL-161).
+- **Step by step**: `guide.js` (opened by `trip-view.js`; compares the position with the stops on the device, polls one stop at a time).
 - **Vehicle**: `bus-view.js`, `data.js` (loads stops, lines, routes; search ranking).
 - **Storage, settings, share**: `store.js` (the main blob), `settings-view.js`, `share.js` (Web Share, else clipboard),
   `usage.js` (anonymous counts), `stats-ask.js` (asks once before them, TEL-501), `app-update.js` («update the app» when older than the worker's `minApp`, TEL-286).
