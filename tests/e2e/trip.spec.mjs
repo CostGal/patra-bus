@@ -62,6 +62,19 @@ test.describe('trip, with location', () => {
     await expect(less).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
   });
 
+  test('step by step hides «Λιγότερο περπάτημα», and back brings it back (TEL-499)', async ({ page }) => {
+    await page.goto('/?demo#/trip?stop=1011');
+    const less = page.locator('.tripv-less');
+    await expect(less).toBeVisible({ timeout: 15_000 });
+    await page.locator('.tripv-go').click();
+    await expect(page.locator('.tg')).toBeVisible();
+    await expect(less).toBeHidden();
+    await page.setViewportSize({ width: 375, height: 667 }); // a short phone still shows the whole button
+    await expect(page.locator('.tg-btn')).toBeInViewport({ ratio: 1 });
+    await page.locator('.tripv-head button[aria-label="Πίσω"]').click();
+    await expect(less).toBeVisible();
+  });
+
   test('a recent place: the search opens the trip to it; back is the place view, ✕ is home', async ({ page }) => {
     await seed(page, { place: PLACE });
     await page.goto('/?demo#/');
