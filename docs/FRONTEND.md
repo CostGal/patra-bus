@@ -97,6 +97,10 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
 - `streets.json` (TEL-497): every street name with its middle (`[name, lat, lng]`), OpenStreetMap's roads through Overture
   Maps. Built by `npm run build-streets` (`-- --city=corfu`), committed, loaded when the search opens (about 31 KB for
   Patras).
+- `houses/14/{x}/{y}.pbf` (TEL-497): the houses OpenStreetMap lacks (Microsoft's footprints through Overture Maps, ODbL),
+  as small vector tiles, so the phone loads only what is on screen (at most 52 KB a tile). Built by `npm run build-houses`
+  (`-- --city=corfu`), committed, drawn by `addHouses()` in `map-style.js` like the map's own buildings. A tile with no such
+  houses has no file: its 404 is expected. Not in SHELL.
 - `addresses.json` (TEL-497): known house numbers per street (`number, lat × 1e5, lng × 1e5, …`), from the addresses of
   shops in Overture Maps. Built by `npm run build-addresses` (`-- --city=corfu`), committed, loaded only when someone
   searches a street with a number. On 2026-12-22, with a fifth of the shops held out: Patras half within 15 m, 81% within
