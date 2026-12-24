@@ -12,6 +12,25 @@ The list of features (keep / cut / later) is the Notion card TEL-216.
 - Never together with the install card, which waits for the next session. Not asked with Global Privacy Control.
 - Devices counted until now stop until they say yes, so the totals on `/stats` drop after the release. That is expected.
 
+## 2026-12-14: the arrival reminder and the get-off alert work with the app closed, by Web Push (TEL-449)
+- **Web Push, in 1.0** (Kostas, 2026-12-09). Both should work as close as possible to the real app, also with the app
+  closed, so real use can be tested. This replaces the research proposal of «open screen only, no server».
+- **Built from zero**, not from the old push code removed in TEL-256 (the 2026-11-11 entry below still holds for that).
+- **Rules first.** CLAUDE.md rules 4 and 6 were changed before any code, with text Kostas approved (TEL-483, PR #338,
+  2026-12-15): what the worker keeps, for how long, what it deletes.
+- **Arrival reminder: one-off** (Q2). The worker keeps the push subscription with {city, stop, route, minutes} only until
+  the notification is sent, the user cancels it, or 90 minutes pass, then deletes it. No repeating reminders.
+- **Get-off alert («Θα κατέβω σε…») also with the screen off** (Q3), on the same Web Push setup. The worker keeps
+  {city, destination stop, route, vehicleCode} once, the same way.
+- **When** (Q5): 2 stops and 1 stop before the destination. Counted in stops, not minutes, and no setting.
+- **It rests on `vehicleCode`.** TEL-485 (PR #342, 2026-12-15) measured that a bus keeps the same `vehicleCode` from stop
+  to stop (Patras line 601). If a later check shows it does not, the get-off alert goes back to «app open only»
+  (Kostas, 2026-12-14). A check in Corfu with a live bus comes before the code.
+- **GPS** (Q4): only when location is already allowed and the app is open. The position is compared with the stops on
+  the device and never leaves it.
+- **iPhone:** Web Push works only in the installed app. When it is not installed, the app says so clearly.
+- The `push` counter adds 1 per notification sent (day × city).
+
 ## 2026-12-05: the 1.0 feature list (TEL-216)
 - Kostas went through the list on 2026-12-05 and 2026-12-06. The full list, in three parts (A: in the working 1.0, B: mockups only,
   for the investor presentation, Γ: after 1.0), is the Notion card TEL-216.

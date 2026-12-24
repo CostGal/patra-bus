@@ -400,6 +400,15 @@ test('autoStart: when granted, or allowed before (TEL-482)', async () => {
   assert.equal(next.count('watch'), 0);
 });
 
+test('forgetGrant drops the remembered grant and the next fix does not write it back (TEL-498)', async () => {
+  const r = rig({ storage: new Map() });
+  r.svc.start(); await flush(); r.fire(A, 10);
+  assert.equal(r.store.get('patra-bus:loc-granted'), '1');
+  r.svc.forgetGrant();
+  r.fire(A, 10);
+  assert.equal(r.store.has('patra-bus:loc-granted'), false);
+});
+
 test('waitForFix resolves with the first fix, or null on timeout', async () => {
   const r = await started();
   const p = r.svc.waitForFix(1000);

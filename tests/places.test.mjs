@@ -29,6 +29,23 @@ test('places: set / get / remove, home and work first', () => {
   assert.deepEqual(p.getPlaces().map((x) => x.id), ['home', 'work']);
 });
 
+test('places: clearPlaces removes every city and tells the open screens (TEL-498)', () => {
+  const storage = fakeStorage();
+  let now = 'patra';
+  const p = createPlaces({ storage, city: () => now });
+  p.setPlace(HOME);
+  now = 'corfu';
+  p.setPlace({ ...WORK, lat: 39.62, lng: 19.92 });
+  const seen = [];
+  p.onPlacesChange((list) => seen.push(list));
+  p.clearPlaces();
+  assert.deepEqual(p.getPlaces(), []);
+  now = 'patra';
+  assert.deepEqual(p.getPlaces(), []);
+  assert.equal(storage.getItem('patra-bus:places'), null);
+  assert.deepEqual(seen, [[]]);
+});
+
 test('places: at most 3 custom places; home/work do not count; invalid input rejected', () => {
   let n = 0;
   const p = createPlaces({ storage: fakeStorage(), rand: () => (n++ % 10) / 10 });

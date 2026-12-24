@@ -4,7 +4,7 @@ import './boot-city.js'; // must stay first: picks the active city before any ot
 import { h, icon, toast, lineBadge, cardHead } from './ui.js';
 import { loadData, searchStops } from './data.js';
 import { bootScreen } from './boot.js';
-import { createMap } from './map.js';
+import { createMapLater } from './map.js';
 import { createSheet } from './sheet.js';
 import { createSpringLoop } from './motion.js';
 import locationService from './location.js';
@@ -1288,8 +1288,8 @@ async function boot() {
   $('sheet').addEventListener('sheet:leave-menu', (e) => { if (e.detail?.open) showLeaveMenu(!!e.detail.low); else dropLeaveMenu(); });
   $('sheet').addEventListener('sheet:leave', (e) => { e.preventDefault(); const low = !!e.detail?.low; showLeaveMenu(low); leftUp = true; leftUpVelocity = e.detail?.velocity || 0; navigate('#/', { snap: low ? 'peek' : 'half' }); });
   buildChrome();
-  map = createMap($('map'), { theme: resolveTheme(), attribInto: $('map-attrib'), avoid: { top: ['#menu-btn', '#offline-pill'], right: ['#fabs-bottom'] }, onStopClick, onStopHold, onVehicleClick, onMapClick, onLongPress, onUserMove, onBearing });
-  if (!map.available) enterNoMap(map.reason);
+  // TEL-42: the map is built after the first view (map.start() below); until then its calls wait in order.
+  map = createMapLater($('map'), { theme: resolveTheme(), attribInto: $('map-attrib'), avoid: { top: ['#menu-btn', '#offline-pill'], right: ['#fabs-bottom'] }, onStopClick, onStopHold, onVehicleClick, onMapClick, onLongPress, onUserMove, onBearing, onFail: enterNoMap });
   applyTheme();
   setLocMode('idle');
   // Before the data, so a slow network does not eat the time the start stop waits for a fix (TEL-365).
@@ -1326,6 +1326,8 @@ async function boot() {
   await route();
   booted = true;
   bootScreen.finish();
+  // TEL-42: the list is on screen; now the map (its script, 785 KB, was the slowest part of the first view).
+  requestAnimationFrame(() => setTimeout(() => map.start(), 0));
   // One-time thank-you for the testers, only when opened as an installed app (or with ?welcome to preview). Never blocks boot.
   // After the first-run setup, when both apply (first launch of the installed app), and never under the boot screen.
   // Then the cards over the map: the question about the counts not in the session of the setup (a city picked there

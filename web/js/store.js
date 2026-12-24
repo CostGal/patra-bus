@@ -227,9 +227,12 @@ export function createStore({ storage = defaultStorage, events = defaultEvents()
     state.settings = kept; save(); emit('settings');
   }
 
+  // Everything goes, except a «no» to the anonymous counts: deleting the data must not switch them back on (TEL-498).
   function clearAll() {
+    const optedOut = getSettings().usageStats === false;
     state = sanitize(null);
     try { const s = storage(); if (s) { s.removeItem(KEY); s.removeItem(LEGACY_FAVS); lastRaw = null; } } catch { /* ignore */ }
+    if (optedOut) { state.settings.usageStats = false; save(); }
     emit('all');
   }
 

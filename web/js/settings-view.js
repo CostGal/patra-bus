@@ -4,6 +4,7 @@
 // notifications section, the «reminder before you leave» row and the walking speed are gone (Kostas, 2026-11-21).
 import { h, icon, cardHead } from './ui.js';
 import { getSettings, setSetting, getFavorites, removeFavorite, moveFavorite, clearRecents, clearAll, onChange, applyTheme } from './store.js';
+import { clearPlaces } from './places.js';
 import { t, N_, setLang, onLangChange, locale, lang, APP_NAME, APP_VERSION, APP_BUILD } from './i18n.js';
 import { CITIES, city, cityId, cityName, dataDir } from './cities.js';
 import { cityHash } from './route.js';
@@ -219,7 +220,7 @@ function build(container, ctx, keep) {
       return;
     }
     clearTimeout(armed); timers.delete(armed); armed = null;
-    clearAll(); applyTheme('auto');
+    clearAll(); clearPlaces(); ctx.location?.forgetGrant?.(); applyTheme('auto');
     wipeBtn.textContent = t('Διαγραφή όλων των δεδομένων');
     say(t('Τα δεδομένα της εφαρμογής διαγράφηκαν από αυτή τη συσκευή'));
   } }, t('Διαγραφή όλων των δεδομένων'));
@@ -230,7 +231,7 @@ function build(container, ctx, keep) {
     segmented('usageStats', idUsage, [[true, t('Ναι')], [false, t('Όχι')]]));
   const data = sec('data', t('Δεδομένα'), freshness, usageRow,
     h('div', { class: 'set-line' }, h('div', { class: 'set-actions' }, clearRecentsBtn, wipeBtn),
-      ...info(t('Η διαγραφή αφορά αγαπημένα, πρόσφατα και ρυθμίσεις αυτής της συσκευής.'))));
+      ...info(t('Σβήνει αγαπημένα, πρόσφατα, Σπίτι, Δουλειά, άλλους τόπους και ρυθμίσεις από αυτή τη συσκευή. Αν έκλεισες τα στατιστικά, μένουν κλειστά.'))));
 
   // ---------- version (TEL-406): the last line of Settings, outside the folded sections, to check which release is live ----------
   // App: stamped from the release tag at deploy. Server: what GET /version says (asked once after boot, js/app-update.js).
