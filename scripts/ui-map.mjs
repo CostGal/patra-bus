@@ -77,6 +77,7 @@ export const UI = [
   { id: 'S13', nick: 'refresh', name: 'Ανανέωση', sel: '.stopv-refresh' },
   { id: 'S14', nick: 'show all', name: 'Εμφάνιση όλων (αφίξεις)', sel: '.stopv-more' },
   { id: 'S15', nick: 'action row', name: 'Σειρά κουμπιών στάσης (pills)', sel: '.stopv-acts' }, // TEL-227 (S8 on the glass branch before it took main)
+  { id: 'S17', nick: 'stop report', name: 'Αναφορά προβλήματος (στάση)', sel: '.stopv-report' }, // TEL-168
   { id: 'S16', nick: 'directions', name: 'Οδηγίες ως εδώ (pill)', sel: '.stopv-pill.primary' }, // was S9 there
 
   { id: 'E1', nick: 'nearby card', name: 'Κάρτα «κοντά σου»', sel: '.nb', gone: true },
