@@ -325,6 +325,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     seq++; // a plan() on its way must not change the trip under your feet
     clearTimeout(planTimer);
     cards.hidden = true; body.hidden = true;
+    less.hidden = true; // the choice is made: draw() brings it back with the options
     peek.replaceChildren(...it.legs.filter((l) => l.kind === 'bus').map((l) => badge(l.lineCode)), h('span', { class: 'tripv-peek-to' }, t('προς {dest}', { dest })));
     const target = (s) => (s.kind === 'wait' ? s.leg.board : s.kind === 'ride' ? s.leg.alight : s.kind === 'walk' ? s.leg.to : null);
     guide = mountGuide(root, structuredClone(it), {
