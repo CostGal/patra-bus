@@ -294,6 +294,14 @@ export function createMap(container, opts = {}) {
       }, before);
       return;
     }
+    if (o.style.kind === 'past') { // the part of a trip you have done: the same line, faded (js/guide.js)
+      map.addLayer({
+        id: `${src}-line`, type: 'line', source: src, filter: lineFilter,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': color, 'line-width': widthExpr(6), 'line-opacity': 0.3 },
+      }, before);
+      return;
+    }
     if (o.style.kind === 'walk') {
       const walk = o.style.color || c.walk;
       map.addLayer({

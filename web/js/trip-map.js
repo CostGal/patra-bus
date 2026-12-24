@@ -2,6 +2,7 @@
 // tripFeatures() is pure (tests); drawTrip() / clearTrip() hand its result to the map API of js/map.js.
 // Sends nothing: walk geometry comes with the itinerary (OSRM already answered, js/walk.js), shapes.json is our own file.
 import { loadShapes } from './data.js';
+import { closestOnPath } from './geo.js';
 
 const MIN_WALK_M = 25; // a shorter walk is not drawn
 
@@ -60,15 +61,17 @@ const metersApprox = (a, b) => Math.hypot((a.lng - b.lng) * 111320 * KM_LNG(a.la
 // line's colour (no caller does now). stops: the codes to keep on the map (board and get off); passing: the stops a
 // ride goes by, drawn as small rings on the line.
 export function tripFeatures(it, { routeByCode, stopByCode, lineByCode, shapes, appColor = true } = {}) {
-  const overlays = [], markers = [], points = [], stops = new Set(), passing = [];
+  const overlays = [], markers = [], points = [], stops = new Set(), passing = [], legOf = []; // legOf[i] = the leg of overlay i
   const legs = it?.legs || [];
+  let leg = null;
   const add = (coords, style) => {
     const c = (coords || []).filter(okLL);
     if (c.length < 2) return;
     overlays.push({ id: `trip-${overlays.length}`, fc: lineFC(c), style: { ...style, top: true } });
+    legOf.push(legs.indexOf(leg));
     for (const [lng, lat] of c) points.push({ lat, lng });
   };
-  for (const leg of legs) {
+  for (leg of legs) {
     const a = leg.kind === 'bus' ? leg.board : leg.from;
     const b = leg.kind === 'bus' ? leg.alight : leg.to;
     for (const p of [a, b]) if (okPt(p)) points.push({ lat: p.lat, lng: p.lng });
@@ -99,7 +102,7 @@ export function tripFeatures(it, { routeByCode, stopByCode, lineByCode, shapes, 
   const same = (m, n) => (m.code != null && m.code === n.code) || (m.lat === n.lat && m.lng === n.lng);
   const kept = markers.filter((m) => m.kind !== 'alight' || !markers.some((n) => n.kind === 'board' && same(m, n)));
   if (passing.length) overlays.push({ id: 'trip-stops', fc: { type: 'FeatureCollection', features: passing.map((c) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } })) }, style: { kind: 'stops', top: true } });
-  return { overlays, markers: kept, points, stops };
+  return { overlays, markers: kept, points, stops, legOf };
 }
 
 // ---------------------------------------------------------------- drawing
@@ -114,6 +117,7 @@ const shapes = () => {
 };
 const shapesNow = () => (sh.base === loadShapes() ? sh.now : null);
 let drawn = []; // overlay ids on the map now
+let last = null; // what paint() drew, for fadeDone()
 let gen = 0; // bumped by every draw and clear: a late shapes.json redraws only the trip it was asked for
 
 function paint(map, it, data) {
@@ -123,6 +127,7 @@ function paint(map, it, data) {
   for (const id of drawn) if (!ids.includes(id)) map.clearOverlay(id);
   for (const o of f.overlays) map.setOverlay(o.id, o.fc, o.style);
   drawn = ids;
+  last = { overlays: f.overlays, legOf: f.legOf };
   drawIn(map, f.overlays);
   map.setMarkers('trip', f.markers);
   return f;
@@ -191,7 +196,39 @@ export function drawTrip(map, it, data) {
   return { points: f.points };
 }
 
+// Step by step: what you have done of the trip fades, up to `p` on leg `legIndex` (js/guide.js). A point off the line
+// moves nothing. done and left are drawn as two overlays, so the line never has a gap.
+export const splitAt = (coords, p, maxM = 80) => {
+  const c = closestOnPath(coords, p);
+  if (!c || c.meters > maxM) return null;
+  const at = [c.point.lng, c.point.lat];
+  return { done: [...coords.slice(0, c.index + 1), at], left: [at, ...coords.slice(c.index + 1)] };
+};
+export function fadeDone(map, legIndex, p) {
+  if (!last || !map.setOverlayData) return;
+  const done = [];
+  let moved = false;
+  last.overlays.forEach((o, i) => {
+    const leg = last.legOf[i];
+    if (leg == null || leg > legIndex) return;
+    const c = o.fc.features[0].geometry.coordinates;
+    if (leg < legIndex) { done.push(c); o.left = []; moved = true; return; }
+    const s = p && splitAt(c, p);
+    if (s) { done.push(s.done); o.left = s.left; moved = true; } else if (o.left) done.push(o.done || []);
+    if (s) o.done = s.done;
+  });
+  if (!moved) return;
+  anim++; // the draw-in must not paint over it
+  const fc = { type: 'FeatureCollection', features: done.filter((c) => c.length > 1).map((c) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } })) };
+  if (drawn.includes('trip-past')) map.setOverlayData('trip-past', fc);
+  else { map.setOverlay('trip-past', fc, { kind: 'past', top: true }); drawn.push('trip-past'); }
+  last.overlays.forEach((o, i) => {
+    if (o.left && last.legOf[i] != null) map.setOverlayData(o.id, o.left.length > 1 ? lineFC(o.left) : { type: 'FeatureCollection', features: [] });
+  });
+}
+
 export function clearTrip(map) {
+  last = null;
   gen++;
   anim++;
   for (const id of drawn) map.clearOverlay(id);

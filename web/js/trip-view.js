@@ -10,7 +10,8 @@ import { t, tn, N_, etaTxt, etaWords } from './i18n.js';
 import { fmtDist } from './geo.js';
 import { arrivalTile } from './arrivals-view.js';
 import { retime, leaveState, reasonsOf } from './trip.js';
-import { drawTrip, clearTrip } from './trip-map.js';
+import { drawTrip, clearTrip, fadeDone } from './trip-map.js';
+import { mountGuide } from './guide.js';
 
 const MAX_OPTS = 3; // option cards
 const PLAN_MS = 20000; // plan() again every 20 s while the page is visible, never faster (CLAUDE.md: live ≥ 15 s)
@@ -181,6 +182,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   let retimed = ''; // the bus we already re-timed after it was missed (once per bus)
   let lastPlanAt = 0, seq = 0;
   let tickTimer = null, planTimer = null;
+  let guide = null; // step by step (js/guide.js): while it runs the chosen trip is frozen and plan() rests
 
   const lf = (code) => lineFor(String(code)) || { code: String(code) };
   const badge = (code) => lineBadge({ ...lf(code), code: String(code) });
@@ -191,7 +193,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   const peek = h('div', { class: 'tripv-peek', 'aria-hidden': 'true' });
   const head = h('header', { class: 'tripv-head' },
     h('div', { class: 'tripv-top card-head' },
-      round('back', t('Πίσω'), () => onBack?.()),
+      round('back', t('Πίσω'), () => (guide ? endGuide() : onBack?.())),
       h('div', { class: 'tripv-titles' }, title, peek, h('span', { class: 'tripv-peek-end', 'aria-hidden': 'true', 'data-peek-end': '' })), // low ends under it (js/sheet.js)
       round('close', t('Κλείσιμο'), () => ctx.navigate('#/'))));
   // the options: one card each, in rank order; the chosen one is open (its tiles and steps), the others are one row
@@ -309,6 +311,40 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     } catch (err) { console.warn('[trip map]', err); }
   }
 
+  // ---- step by step (TEL-499): the same card, one step at a time; back returns to the options ----
+  function startGuide(it) {
+    if (guide || dead) return;
+    seq++; // a plan() on its way must not change the trip under your feet
+    clearTimeout(planTimer);
+    cards.hidden = true; body.hidden = true;
+    peek.replaceChildren(...it.legs.filter((l) => l.kind === 'bus').map((l) => badge(l.lineCode)), h('span', { class: 'tripv-peek-to' }, t('προς {dest}', { dest })));
+    const target = (s) => (s.kind === 'wait' ? s.leg.board : s.kind === 'ride' ? s.leg.alight : s.kind === 'walk' ? s.leg.to : null);
+    guide = mountGuide(root, structuredClone(it), {
+      data: ctx.data, location: ctx.location, badge, dest, say,
+      setTitle: (x) => { if (title.textContent !== x) title.textContent = x; },
+      onStage: (s, fix) => {
+        const to = target(s);
+        if (!ctx.map) return;
+        try {
+          if (s.legIndex > 0) fadeDone(ctx.map, s.kind === 'wait' ? s.legIndex - 1 : s.legIndex, fix);
+          if (to) ctx.map.fitTo([...(fix ? [{ lat: fix.lat, lng: fix.lng }] : s.kind === 'ride' ? [s.leg.board] : []), { lat: to.lat, lng: to.lng }], { maxZoom: 16, settle: true });
+        } catch (err) { console.warn('[trip map]', err); }
+      },
+      onMove: (leg, fix) => { try { if (ctx.map) fadeDone(ctx.map, leg, fix); } catch (err) { console.warn('[trip map]', err); } },
+      onEnd: () => ctx.navigate('#/'),
+    });
+    ctx.sheet?.snap('half');
+  }
+  function endGuide() {
+    guide?.destroy();
+    guide = null;
+    lastTitle = ''; mapKey = ''; // drawn again whole, without the faded part
+    if (ctx.map) try { clearTrip(ctx.map); } catch (err) { console.warn('[trip map]', err); }
+    body.hidden = false;
+    choose(chosenId, true);
+    runPlan();
+  }
+
   function stateBlock(ico, titleText, sub, btnText, onclick) {
     return h('div', { class: 'tripv-state', 'data-mid-end': '1' },
       icon(ico), h('p', { class: 'tripv-state-title' }, titleText),
@@ -404,6 +440,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       if (pill && x.chip.eta) chipPills.push({ pill, btn, it, n: i + 1, total: x.chip.total });
       lis.push(h('li', { class: `tripv-card${on ? ' is-open' : ''}${x.rec ? ' is-rec' : ''}` }, btn));
       if (!on) return;
+      lis.push(h('li', { class: 'tripv-go-li' }, h('button', { type: 'button', class: 'g-pill primary tripv-go', 'data-key': 'go', onclick: () => startGuide(it) }, icon('route'), h('span', {}, t('Ξεκίνα')))));
       // the other options, in one line: «ή 🚶 24′ · ή 601 22:16 ↑»; mid ends with it
       const seen = new Set(); // two options that read the same («ή 601 23:37») show once
       const others = models.map((y, j) => [y, its[j]]).filter(([y, yit]) => {
@@ -463,7 +500,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     choose(chosenId); // keeps the chosen option by its id; the first when it is gone
   }
   async function runPlan(force = false) {
-    if (dead || typeof plan !== 'function') return;
+    if (dead || guide || typeof plan !== 'function') return;
     if (!force && Date.now() - lastPlanAt < PLAN_MS) { schedule(); return; }
     lastPlanAt = Date.now();
     schedule();
@@ -481,6 +518,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
 
   // ---- clock: the countdown every second, from the times we already have ----
   function tick() {
+    if (guide) { guide.tick(); return; }
     if (dead || !its.length) return;
     const now = Date.now();
     const it = its.find((x) => x.id === chosenId);
@@ -508,7 +546,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   function schedule() {
     clearTimeout(planTimer);
     planTimer = null;
-    if (dead || document.visibilityState !== 'visible') return;
+    if (dead || guide || document.visibilityState !== 'visible') return;
     planTimer = setTimeout(() => runPlan(), Math.max(0, lastPlanAt + PLAN_MS - Date.now()));
   }
   function onVisibility() {
@@ -528,6 +566,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   return {
     destroy() {
       dead = true;
+      guide?.destroy();
       clearInterval(tickTimer); clearTimeout(planTimer);
       clearTimeout(sayTimer);
       document.removeEventListener('visibilitychange', onVisibility);
