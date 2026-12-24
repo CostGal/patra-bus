@@ -4,6 +4,19 @@ Product decisions by Kostas that a session cannot read from the code. Newest fir
 decided, and what it means for the work. A decision changes only with a new entry here; the Notion card is the history.
 The list of features (keep / cut / later) is the Notion card TEL-216.
 
+## 2026-12-24: the get-off alert is one notification, sent only when we are sure (TEL-488, TEL-490)
+
+Kostas, after the preview of PR #349. This replaces the two notifications of Q5 below (2026-12-14).
+
+- **One notification, not two.** Two are too many. Whether it comes 2 stops or 1 stop before the destination is still
+  open: Amarildo and Kostas's Claude settle it. No setting.
+- **Only when we are sure.** A wrong alert is a reason to uninstall. When the bus is not live or its place is in doubt
+  from the start, the alert is not set and the app says why.
+- **When we stop being sure, the user is told** not to wait for an alert, and nothing else is sent.
+- **Known gap:** a phone with no internet and its screen off cannot be reached by Web Push, not even to say «don't
+  wait». The app says so when the alert is set.
+- **UI:** Kostas designs it first; the button does not go on the bus card.
+
 ## 2026-12-22: the 1.0 scope is locked (TEL-216)
 - Kostas chose, topic by topic, what goes into 1.0. This replaces parts A and B of the 2026-12-05 list below.
 - **For whom:** first the daily rider in Patras. Corfu stays as it is.
@@ -37,7 +50,7 @@ The list of features (keep / cut / later) is the Notion card TEL-216.
   the notification is sent, the user cancels it, or 90 minutes pass, then deletes it. No repeating reminders.
 - **Get-off alert («Θα κατέβω σε…») also with the screen off** (Q3), on the same Web Push setup. The worker keeps
   {city, destination stop, route, vehicleCode} once, the same way.
-- **When** (Q5): 2 stops and 1 stop before the destination. Counted in stops, not minutes, and no setting.
+- **When** (Q5; replaced on 2026-12-24, above): 2 stops and 1 stop before the destination. Counted in stops, not minutes, and no setting.
 - **It rests on `vehicleCode`.** TEL-485 (PR #342, 2026-12-15) measured that a bus keeps the same `vehicleCode` from stop
   to stop (Patras line 601). If a later check shows it does not, the get-off alert goes back to «app open only»
   (Kostas, 2026-12-14). A check in Corfu with a live bus comes before the code.
