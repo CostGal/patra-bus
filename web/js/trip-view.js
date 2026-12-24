@@ -135,11 +135,11 @@ export function tripModel(it, now = Date.now(), dest = '') {
 
 // The model of the whole result: the option cards (≤ 3), in rank order (js/trip.js). The first is «Προτεινόμενο»
 // when there is another to compare with, with the reasons why (TEL-451 topic 1, TEL-176).
-const REASON = { live: N_('Live'), fastest: N_('φτάνει πρώτο'), 'least-walk': N_('λιγότερο περπάτημα') };
+const REASON = { live: N_('Live'), near: N_('είναι κοντά'), fastest: N_('φτάνει πρώτο'), 'least-walk': N_('λιγότερο περπάτημα') };
 export function optionsModel(itineraries, now = Date.now(), dest = '') {
   const its = (itineraries || []).slice(0, MAX_OPTS);
   const models = its.map((it) => ({ ...tripModel(it, now, dest), rec: false, reasons: [] }));
-  if (its.length > 1 && its[0].kind === 'walk') models[0].notes.push(t('Με τα πόδια φτάνεις πιο γρήγορα.'));
+  if (its.length > 1 && its[0].kind === 'walk' && its.slice(1).every((x) => x.arriveAt == null || x.arriveAt >= its[0].arriveAt)) models[0].notes.push(t('Με τα πόδια φτάνεις πιο γρήγορα.'));
   if (its.length > 1) {
     models[0].rec = true;
     models[0].reasons = reasonsOf(its).map((k) => t(REASON[k]));
