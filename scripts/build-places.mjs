@@ -1,4 +1,4 @@
-// Builds web/data/places/14/{x}/{y}.pbf: named places (shops, cafés, chemists, hotels…) OpenStreetMap lacks, so the map
+// Builds web/data/places/14/{x}/{y}.pbf (for the map) and web/data/places.json (the same places, for the search): named places (shops, cafés, chemists, hotels…) OpenStreetMap lacks, so the map
 // is not empty outside the centre (TEL-497). They come from Overture Maps "places". The map's own places stay as they
 // are and win when two labels meet; ours are added only where the map shows few (map-style.js, addPlaces).
 // Only name, kind and point are kept. No citybus call happens here.
@@ -128,6 +128,8 @@ async function main() {
     await mkdir(new URL(`${ZOOM}/${t.x}/`, dir), { recursive: true });
     await writeFile(new URL(`${ZOOM}/${t.x}/${t.y}.pbf`, dir), t.body);
   }
+  const lines = places.map((p) => JSON.stringify([p.name, p.cls, +p.lat.toFixed(5), +p.lng.toFixed(5)]));
+  await writeFile(new URL('../places.json', dir), `{"source":"Overture Maps ${release}","places":[\n${lines.join(',\n')}\n]}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

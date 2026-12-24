@@ -16,6 +16,7 @@ import { cityToOffer } from './city-detect.js';
 import { parseHash, formatHash, cityHash } from './route.js';
 import { searchPlaces, ownPlaces, withoutShownStops } from './geocode.js';
 import { loadStreets } from './streets.js';
+import { loadPlaces } from './extra-places.js';
 import { searchKey } from './text.js';
 import { haversine, fmtDist, nearestStops, inArea } from './geo.js';
 import { pickStartStop } from './start-stop.js';
@@ -486,7 +487,7 @@ function openSearch() {
   appEl.classList.add('searching');
   sheetBefore = sheet.state;
   if (sheetBefore !== 'full') sheet.snap('full');
-  loadStreets(); // ready by the first letters
+  loadStreets(); loadPlaces(); // ready by the first letters
   searchPanel.hidden = false;
   searchInput.setAttribute('aria-expanded', 'true');
   menuPopover.close(false);

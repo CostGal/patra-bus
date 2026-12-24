@@ -105,6 +105,9 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   234 in Corfu on 2026-12-24), from Overture Maps, as small vector tiles like the houses. Built by `npm run build-places`
   (`-- --city=corfu`; `--list` prints them for a check by eye), committed, drawn by `addPlaces()` under every label
   of the map, so they never push out a street name or a place it has itself. Not in SHELL.
+- `places.json` (TEL-497): the same places as `[name, class, lat, lng]`, written by the same script, so what the map shows can
+  be searched (`extra-places.js`; about 9 KB for Patras over the network). Loaded when the search opens; they come after
+  Photon's answers and send nothing to anyone.
 - `addresses.json` (TEL-497): known house numbers per street (`number, lat × 1e5, lng × 1e5, …`), from the addresses of
   shops in Overture Maps. Built by `npm run build-addresses` (`-- --city=corfu`), committed, loaded only when someone
   searches a street with a number. On 2026-12-22, with a fifth of the shops held out: Patras half within 15 m, 81% within
