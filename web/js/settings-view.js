@@ -17,7 +17,7 @@ const LINKS = [
   ['MapLibre GL JS', 'https://maplibre.org', N_('απεικόνιση χάρτη')],
   ['OSRM / FOSSGIS routing', 'https://routing.openstreetmap.de', N_('διαδρομές περπατήματος')],
   ['Photon by komoot', 'https://photon.komoot.io', N_('αναζήτηση τόπων')],
-  ['Overture Maps Foundation', 'https://overturemaps.org', N_('αριθμοί διευθύνσεων, σπίτια (Microsoft)')],
+  ['Overture Maps Foundation', 'https://overturemaps.org', N_('αριθμοί διευθύνσεων, μέρη, σπίτια (Microsoft)')],
 ];
 // The transit data comes from the active city's citybus.gr site.
 const dataSource = () => { const u = new URL(city().page); return [u.host, u.origin, N_('στάσεις, γραμμές και αφίξεις')]; };
