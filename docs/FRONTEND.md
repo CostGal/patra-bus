@@ -10,6 +10,8 @@ How the phone app in `web/` is built and what it keeps on the device. `web/` is 
   (`liberty` for light, `fiord` for dark, `map.js:9-12`).
 - On Android the map's canvas is drawn at 1.5 pixels per point at most (`mapPixelRatio` in `platform.js`, TEL-411): it is what
   costs most on cheap phones. iPhone and computers use the screen's own sharpness.
+- At rest the app draws nothing: every pulse on the map stops after a few beats (TEL-418, `map-idle.spec.mjs`). An animation
+  that repeats for ever keeps the phone drawing at full rate; use one only while something loads.
 - The site is served from `/patra-bus/` on GitHub Pages, so every path inside `web/` is relative (`./data/…`, `sw.js`,
   `start_url: "./"`). A path starting with `/` breaks the live site.
 - One CSS file and one `i18n-en-<feature>.js` per feature (`css/report.css`, `i18n-en-report.js`), so two people do not edit the
@@ -43,6 +45,7 @@ with an optional city prefix: `#/corfu/stop/801`.
 | `#/settings` | `settings-view.js` | settings, data, about, credits | 709 |
 | `#/report` | `report-view.js` | problem report form | 713 |
 | `#/install` | `install-view.js` | how to install the app (TEL-409; ☰ row only in a browser tab) | — |
+| `#/privacy` | `privacy-view.js` | what happens to the user's data, then the terms of use (TEL-468; ☰ and Settings → Σχετικά). A change to CLAUDE.md rule 4 or 6 changes its text and `VALID_FROM` | — |
 
 An unknown first segment goes back to `#/` (`app.js:660`). `SNAP` (`app.js:630`) says how high the sheet opens for each view.
 Every view exports `mountX(container, ctx, params) → { destroy() }`. It draws inside `container` and must remove its timers,

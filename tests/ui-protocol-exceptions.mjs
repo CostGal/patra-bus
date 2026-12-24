@@ -65,6 +65,9 @@ export const VIEW_EXCEPTIONS = {
   report: {
     U2: 'up, the card is edge to edge but .sheet-inset keeps its 8 px: 24 px from the edge (ui-kit.css), as the stop, the trip, the bus and the favourites (TEL-252)',
   },
+  privacy: {
+    U2: 'the same as install and the settings: 24 px from the edge up (TEL-468)',
+  },
   install: {
     U2: 'up, the card is edge to edge but .sheet-inset keeps its 8 px: 24 px from the edge (ui-kit.css), as the settings and the report (TEL-409)',
   },
