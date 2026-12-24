@@ -258,7 +258,7 @@ function buildMenu() {
     // a plain button: the menu closes after it (popover click handler), the share sheet opens from the same tap
     h('button', { type: 'button', class: 'pop-item', onclick: shareApp }, icon('share'), t('Μοιράσου την εφαρμογή')),
     item('#/settings', 'settings', t('Ρυθμίσεις και σχετικά')),
-    item('#/privacy', 'shield', t('Απόρρητο')));
+    item('#/privacy', 'shield', t('Απόρρητο και όροι')));
   menuPop.replaceChildren(main, kinds);
   // the menu under the card is inert, so a tap on it lands on the panel itself
   menuPop.onclick = (e) => { if (e.target === menuPop && main.inert) showKinds(false); };
@@ -1104,7 +1104,7 @@ async function route() {
       await mount(() => import('./install-view.js'), (m) => m.mountInstall(content, ctx));
       break;
     case 'privacy': // TEL-468: what happens to the user's data
-      document.title = `${t('Απόρρητο')} · ${title()}`;
+      document.title = `${t('Απόρρητο και όροι')} · ${title()}`;
       await mount(() => import('./privacy-view.js'), (m) => m.mountPrivacy(content, ctx));
       break;
     case 'place': // TEL-239: set Σπίτι, Δουλειά or a new place in the sheet

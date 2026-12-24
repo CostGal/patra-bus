@@ -1,5 +1,5 @@
-// Privacy (TEL-468, owner: extras): what happens to the user's data, in plain words. Opened from the ☰ menu and from
-// Settings → Σχετικά. The text must stay true to CLAUDE.md rules 4 and 6: a change there changes a line here, and VALID_FROM.
+// Privacy and terms (TEL-468, owner: extras): what happens to the user's data, then the terms of use, in plain words.
+// Opened from the ☰ menu and from Settings → Σχετικά. The text must stay true to CLAUDE.md rules 4 and 6: a change there changes a line here, and VALID_FROM.
 // Styles: css/extras.css (prefix pv-), text classes shared with the settings.
 import { h, cardHead } from './ui.js';
 import { t, N_, lang } from './i18n.js';
@@ -95,6 +95,34 @@ const SECTIONS = [
   ] },
 ];
 
+// The terms of use, under the privacy text on the same page (Kostas, 2026-12-24).
+const TERMS = [
+  { title: N_('Τι είναι'), blocks: [
+    { p: N_('Το Telematica είναι δωρεάν. Είναι ανεξάρτητη εφαρμογή και δεν συνδέεται με το ΚΤΕΛ ή το citybus.gr.') },
+  ] },
+  { title: N_('Οι ώρες μπορεί να έχουν λάθη'), blocks: [
+    { list: [
+      N_('Το «LIVE» είναι εκτίμηση για λεωφορείο που κινείται τώρα.'),
+      N_('Το «ΠΡΟΓΡ.» είναι μόνο το πρόγραμμα. Το λεωφορείο μπορεί να αργήσει ή να μην έρθει.'),
+      N_('Η διαδρομή και το περπάτημα είναι προτάσεις. Στον δρόμο κοίτα γύρω σου και τα σήματα.'),
+    ] },
+    { p: N_('Για κάτι σημαντικό, μη βασίζεσαι μόνο στην εφαρμογή.') },
+  ] },
+  { title: N_('Τι ευθύνη έχουμε'), blocks: [
+    { p: N_('Δίνουμε την εφαρμογή όπως είναι. Δεν υποσχόμαστε ότι θα δουλεύει πάντα ή χωρίς λάθη. Δεν ευθυνόμαστε αν χάσεις ένα λεωφορείο ή ένα ραντεβού επειδή μια ώρα ήταν λάθος. Όπου ο νόμος δεν επιτρέπει να περιορίσουμε την ευθύνη μας, ισχύει ο νόμος.') },
+  ] },
+  { title: N_('Τι ζητάμε από εσένα'), blocks: [
+    { list: [
+      N_('Μη στέλνεις αυτόματα ή μαζικά αιτήματα στον server μας.'),
+      N_('Μη στέλνεις ψεύτικες αναφορές.'),
+    ] },
+  ] },
+  { title: N_('Αλλαγές και νόμος'), blocks: [
+    { p: N_('Η εφαρμογή μπορεί να αλλάξει ή να σταματήσει. Αν αλλάξουν οι όροι, θα το γράψουμε εδώ με νέα ημερομηνία. Ισχύει το ελληνικό δίκαιο. Αν ζεις σε άλλη χώρα της ΕΕ, κρατάς και τα δικαιώματα καταναλωτή που έχεις εκεί.') },
+    { p: N_('Για ό,τι θέλεις, γράψε μας στο {email}. Ισχύει από: {date}.') },
+  ] },
+];
+
 const FILL = {
   '{email}': () => h('a', { class: 'set-link pv-link', href: `mailto:${EMAIL}` }, EMAIL),
   '{dpa}': () => h('a', { class: 'set-link pv-link', href: 'https://www.dpa.gr', target: '_blank', rel: 'noopener noreferrer' }, 'dpa.gr'),
@@ -113,9 +141,15 @@ function block(b) {
   return h('p', { class: 'set-p' }, lead(b.lead), rich(b.p));
 }
 
+const section = (level) => ({ title, blocks }) => h('section', { class: 'pv-sec' }, h(level, { class: 'pv-title' }, t(title)), blocks.map(block));
+
 export function mountPrivacy(container, ctx) {
-  const head = cardHead({ title: t('Απόρρητο'), closeLabel: t('Κλείσιμο'), onClose: () => ctx.navigate('#/') });
+  const head = cardHead({ title: t('Απόρρητο και όροι'), closeLabel: t('Κλείσιμο'), onClose: () => ctx.navigate('#/') });
   container.replaceChildren(h('div', { class: 'ex-view pv sheet-inset' }, head.el,
-    SECTIONS.map(({ title, blocks }) => h('section', { class: 'pv-sec' }, h('h2', { class: 'pv-title' }, t(title)), blocks.map(block)))));
+    SECTIONS.map(section('h2')),
+    h('section', { class: 'pv-sec' },
+      h('h2', { class: 'pv-part' }, t('Όροι χρήσης')),
+      h('p', { class: 'set-p' }, t('Όταν χρησιμοποιείς το Telematica, συμφωνείς με αυτά:'))),
+    TERMS.map(section('h3'))));
   return { destroy() { head.destroy(); } };
 }

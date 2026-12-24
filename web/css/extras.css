@@ -252,6 +252,7 @@ html.glass .stop-menu-list { background: color-mix(in srgb, var(--card) 76%, tra
 .pv-sec { padding: var(--space-3) 0 var(--space-2); }
 .pv-sec + .pv-sec { border-top: 1px solid var(--border); }
 .pv .pv-title { margin: 0 0 var(--space-2); font-size: 1.0625rem; line-height: 1.3; font-weight: 700; }
+.pv .pv-part { margin: var(--space-3) 0 var(--space-2); font-size: 1.375rem; line-height: 1.25; font-weight: 700; color: var(--foreground); }
 .pv-list { margin: 0 0 var(--space-2); list-style: disc; padding-inline-start: 20px; font-size: var(--text-md); }
 .pv-list li { margin: 0 0 var(--space-1); }
 .pv .pv-link { display: inline; margin: 0; overflow-wrap: anywhere; }
