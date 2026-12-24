@@ -41,6 +41,11 @@ const PAIRS = [
   ['Εστιατόριο', 'Restaurant'],
   ['Γρήγορο φαγητό', 'Fast food'],
   ['Μπαρ', 'Bar'],
+  ['στάση {name}', '{name} stop'],
+  ['Παγωτό', 'Ice cream'],
+  ['Τρόφιμα', 'Groceries'],
+  ['Κατάστημα', 'Shop'],
+  ['Διαμονή', 'Place to stay'],
   ['Τράπεζα', 'Bank'],
   ['Ταχυδρομείο', 'Post office'],
   ['Αστυνομία', 'Police'],
@@ -157,7 +162,7 @@ const PAIRS = [
   ['απεικόνιση χάρτη', 'map rendering'],
   ['διαδρομές περπατήματος', 'walking routes'],
   ['αναζήτηση τόπων', 'place search'],
-  ['αριθμοί διευθύνσεων, σπίτια (Microsoft)', 'house numbers, houses (Microsoft)'],
+  ['αριθμοί διευθύνσεων, μέρη, σπίτια (Microsoft)', 'house numbers, places, houses (Microsoft)'],
   ['στάσεις, γραμμές και αφίξεις', 'stops, lines and arrivals'],
 
   // ---- stops on a route (vehicle page) ----
