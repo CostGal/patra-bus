@@ -229,6 +229,7 @@ const PAIRS = [
   ['Κάτι πήγε στραβά.', 'Something went wrong.'],
   [' Πάτα για τη διαδρομή του οχήματος.', ' Tap for the vehicle\'s route.'],
   [' Πάτα για τη γραμμή.', ' Tap for the line.'],
+  ['Χωρίς σύνδεση · ενημερώθηκε πριν {age}', 'No connection · updated {age} ago'],
   ['Παλιά δεδομένα: ενημερώθηκαν πριν {age}.', 'Old data: updated {age} ago.'],
   ['δεδομένα προσομοίωσης', 'simulated data'],
   ['Εκτός live', 'No longer live'],

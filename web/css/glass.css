@@ -158,7 +158,7 @@ html.glass :is(.menu-fab, .fab, .sheet, #menu-pop, .su-card, .wl-card).g-press {
 html.glass :is(.sb-btn, .btn.round).g-press { background-color: var(--g-pressed); }
 /* controls that are not glass surfaces are lifted off the sheet by a shadow. Not the ones with no rounded box of their
    own, where this rim would be a square (TEL-373): list rows have their highlight, a link dims, the bus only grows */
-html.glass .g-press:not(.menu-fab, .fab, .sheet, #menu-pop, .su-card, .wl-card, .stop-row, .set-link, .veh) {
+html.glass .g-press:not(.menu-fab, .fab, .sheet, #menu-pop, .su-card, .wl-card, .stop-row, .stopv-report, .rp-kind, .set-link, .veh) {
   box-shadow: inset 0 1px 0 var(--g-edge), inset 0 0 0 1px var(--g-rim), 0 10px 28px rgba(0, 0, 0, .16);
 }
 html.glass .set-link.g-press { opacity: .55; }
@@ -193,6 +193,9 @@ html.glass .stop-row::before {
 }
 html.glass .stop-row.g-press { box-shadow: none; }
 html.glass .stop-row.g-press::before { opacity: 1; transition-duration: .12s; }
+/* a row that is a card, or lies in one (the stop's report, the report's kinds; TEL-168): the card itself darkens a little */
+html.glass :is(.stopv-report, .rp-kind) { transition: background-color .3s ease-out; }
+html.glass :is(.stopv-report, .rp-kind).g-press { background-color: color-mix(in srgb, var(--foreground) 9%, var(--card)); transition-duration: .08s; }
 
 /* the locate button: held, it fills with the app's blue; a tap sends out a ring (js/glass.js: .g-ping) */
 html.glass .fab.g-press {

@@ -5,6 +5,7 @@
 import { icon } from './ui.js';
 import { t, onLangChange, lang } from './i18n.js';
 import { city } from './cities.js';
+import { currentPlatform, mapPixelRatio } from './platform.js';
 import { BASE_STYLE, MAP_FONT, styleFor, addPlaces, setMapLanguage } from './map-style.js';
 import { STOP_LAYERS, FULL_ZOOM, addStopLayers, drawStopPin, setSelectedStopFilter, createSelectedStop, stopBearings } from './map-stops.js';
 import { loadData, loadShapes } from './data.js';
@@ -80,6 +81,7 @@ export function createMap(container, opts = {}) {
       touchPitch: false,
       dragRotate: true,
       fadeDuration: 120,
+      pixelRatio: mapPixelRatio(currentPlatform().os, globalThis.devicePixelRatio), // TEL-411
     });
   } catch (err) {
     console.warn('[map] init failed', err);
@@ -443,6 +445,13 @@ export function createMap(container, opts = {}) {
   let userAccuracy = 0;
   let userHeadingAcc = null;
   let userHeading = null;
+  // TEL-418: the dot pulses three beats and rests (app.css). A pulse that never stops keeps the phone drawing, at full
+  // rate, while nothing changes. It plays again when the user comes back to the app or asks «where am I».
+  function pingUser() {
+    if (document.hidden) return;
+    for (const a of userEl.querySelector('.user-dot')?.getAnimations({ subtree: true }) ?? []) { a.currentTime = 0; a.play(); }
+  }
+  document.addEventListener('visibilitychange', pingUser);
   const userItem = {
     cur: null, to: null,
     apply(p) {
@@ -809,6 +818,7 @@ export function createMap(container, opts = {}) {
         return;
       }
       if (!userItem.cur) return;
+      pingUser();
       const o = { center: ll(userItem.cur), padding: pad, duration: 600, essential: false };
       if (map.getZoom() < 15.5) o.zoom = 16.5;
       if (mode === 'compass' && userHeading != null) o.bearing = userHeading;

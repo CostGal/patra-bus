@@ -253,6 +253,8 @@ export function mountBus(container, ctx, { vehicleCode, route: routeParam, stop:
     else if (found && !found.v.live) msgs.push(t('Δεν υπάρχει ζωντανή θέση για αυτό το δρομολόγιο: οι ώρες βασίζονται στο πρόγραμμα της στάσης και μπορεί να μην τηρηθούν.'));
     banner.hidden = !msgs.length;
     banner.textContent = msgs.join(' ');
+    // it says there is no connection: the note over the map does not say it again (TEL-69, app.css)
+    banner.toggleAttribute('data-offline-said', navigator.onLine === false && !!anchorCode && st.error?.kind === 'network' && (!st.data || (stale && !gone)));
     banner.classList.toggle('is-bad', gone || !!(st.error && !st.data));
 
     // timeline
