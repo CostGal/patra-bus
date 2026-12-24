@@ -636,10 +636,14 @@ export async function planTrips(data, from, to, opts = {}) {
       from, to, bufferSec, now, prefer: opts.prefer?.get(transferId(c)) ?? null,
     })).filter((t) => t.status !== 'none');
     its.push(...hideWeakTransfers(its, tits));
-    // On foot (Kostas, TEL-451 topic 2, 2026-12-15, TEL-173): up to 1 km it is offered, and first. Farther it is not
-    // shown, unless no bus with a known time goes there now.
+    // On foot (Kostas, TEL-451 topic 2, 2026-12-15, TEL-173): up to 1 km it is offered, and first. Farther it is
+    // shown last, and only when it arrives before every bus with a known time (2026-12-24), or when there is none.
     let walkIt = direct <= LIMITS.walkOnlyFallbackSec ? walkItinerary(walkFor(from, to), from, to, now) : null;
-    if (walkIt && !isNearWalk(walkIt) && its.some((i) => i.arriveAt != null)) walkIt = null;
+    const timed = its.filter((i) => i.arriveAt != null);
+    if (walkIt && !isNearWalk(walkIt) && timed.length) {
+      if (timed.some((i) => i.arriveAt < walkIt.arriveAt + 60000)) walkIt = null;
+      else return [...rankItineraries(its, { lessWalk }).slice(0, LIMITS.maxResults - 1), walkIt];
+    }
     if (walkIt && isNearWalk(walkIt) && !lessWalk) { // short walk: buses that do not beat it are noise
       its = its.filter((i) => i.arriveAt != null && i.arriveAt < walkIt.arriveAt - 60000);
     }
