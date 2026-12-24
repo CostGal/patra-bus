@@ -5,7 +5,7 @@
 import { h, icon, lineBadge, fmtClock, fitCardName } from './ui.js';
 import { createLivePoller, DEMO, STALE_MS } from './api.js';
 import { loadShapes } from './data.js';
-import { closestOnPath } from './geo.js';
+import { closestOnPath, placeOnPath, cutPath } from './geo.js';
 import { t, tn, N_, APP_NAME, ageWords, etaWords, etaTxt } from './i18n.js';
 import { cityHash } from './route.js';
 
@@ -89,14 +89,35 @@ export function busTimeline(route, anchorStop, anchorEtaSec, fetchedAt, vehicleP
   };
 }
 
-// The three rows of the folded list are the bus, this stop and the terminus: the stop the bus was opened from while the bus is on its way there (mine), else the next
-// stop.
+// The three rows of the list are the bus, this stop and the terminus: the stop the bus was opened from while the bus is
+// on its way there (mine), else the next stop.
 export function busGlance(tl, myStop) {
   const at = tl.rows[tl.anchor];
   const isMine = (r) => r.code === String(myStop) && r.state === 'upcoming';
   const mine = myStop == null ? null : isMine(at) ? at : tl.rows.find(isMine) || null;
   const row = mine || tl.rows[tl.next] || at;
   return { row, mine: !!mine };
+}
+
+// The road the bus still has to drive, for the map: from the bus (p, or the last stop it passed) to stop `to` of the route.
+// places = placeOnPath(coords, the route's stops). The bus is looked for only between its two stops, so on a road driven
+// twice the line does not jump to the other pass. null when there is nothing to draw.
+export function roadAhead(coords, places, tl, p, to) {
+  const end = places[to];
+  if (end == null) return null;
+  let from = places[Math.max(0, tl.seg)];
+  if (p) {
+    const lo = tl.usedPosition ? from : places[0], hi = tl.usedPosition ? places[tl.seg + 1] : end;
+    if (hi > lo) {
+      const cut = cutPath(coords, lo, hi), c = closestOnPath(cut, p);
+      // back from the cut's own numbers to the path's
+      const i0 = Math.floor(lo), a = c.index === 0 ? lo : i0 + c.index, b = c.index + 2 === cut.length ? hi : i0 + c.index + 1;
+      from = a + (b - a) * c.t;
+    }
+  }
+  if (from >= end) return null;
+  const road = cutPath(coords, from, end);
+  return p ? [[p.lng, p.lat], ...road] : road;
 }
 
 // "τώρα" / "σε 9 λεπτά" / "σε 1 ώρα και 5 λεπτά" (TEL-254)
@@ -130,11 +151,13 @@ export function mountBus(container, ctx, { vehicleCode, route: routeParam, stop:
   let st = { data: null, error: null, loading: true, nextAt: 0 };
   let lastFetched = 0;
   let poller = null;
-  let rowEls = []; // { li, name, sub, clock, inn, tag, i }
-  const open = [false, false]; // the stops before mine, the stops after it: folded until tapped (TEL-448)
+  let rowEls = []; // { li, dot, name, sub, when, i, full }
+  let open = false; // all the stops ahead, or only mine and the terminus (TEL-448)
   let moreOpen = false;
-  let fitted = false;
+  let fittedAt = 0; // fetchedAt of the last position the map was fitted to
   let markersKey = '';
+  let path = null; // { coords, places }: the route's road and where each stop sits on it
+  let drawnKey = '';
   let tl = null;
   let timer = null;
 
@@ -166,21 +189,24 @@ export function mountBus(container, ctx, { vehicleCode, route: routeParam, stop:
   const banner = h('div', { class: 'bv-banner', role: 'status', hidden: true });
   const caveat = h('p', { class: 'ex-note', role: 'note', hidden: true });
   const list = h('ol', { class: 'bv-list' });
+  const allBtn = h('button', { type: 'button', class: 'bv-all press', hidden: true, 'aria-expanded': 'false', onclick: () => {
+    open = !open;
+    if (open) list.before(allBtn); else list.after(allBtn); // open: above the long list, where the thumb is
+    paint(Date.now());
+    allBtn.focus({ preventScroll: true });
+  } });
   const foot = h('p', { class: 'ex-sub bv-foot' });
   const legend = h('p', { class: 'ex-sub bv-legend' });
   // secondary text lives behind the "⋯" button
   const more = h('div', { class: 'bv-more', hidden: true }, caveat, foot, legend,
     DEMO ? h('p', { class: 'ex-note' }, t('Δεδομένα προσομοίωσης (demo): δεν είναι πραγματικά λεωφορεία.')) : null);
-  root.append(head, banner, list, more);
+  root.append(head, banner, list, allBtn, more);
   container.replaceChildren(root);
 
-  // The stops between two of the three rows, as one button: «9 στάσεις», opens in place.
-  const folds = [0, 1].map((k) => {
-    const label = h('span', {});
-    const btn = h('button', { type: 'button', class: 'bv-foldbtn press', 'aria-expanded': 'false', onclick: () => { open[k] = !open[k]; paint(Date.now()); } },
-      h('span', { class: 'bv-dot is-small', 'aria-hidden': 'true' }), label, icon('chevron-down'));
-    return { li: h('li', { class: 'bv-fold', hidden: true }, btn), btn, label };
-  });
+  // the bus itself, above the stops ahead of it
+  const busSub = h('span', { class: 'ex-sub' });
+  const busLi = h('li', { class: 'bv-row is-key is-bus' }, h('span', { class: 'bv-dot', 'aria-hidden': 'true' }, icon('bus')),
+    h('div', { class: 'bv-link' }, h('span', { class: 'bv-name' }, t('Το λεωφορείο')), busSub));
 
   // ---- the name, as the stop's (js/arrivals-view.js, U4): one line at low and mid, 17 px, shrunk down to 14 px before
   // it is cut with "…"; at up its own row, 24 px (less if its longest word would not fit), up to two lines. Towards up
@@ -223,10 +249,9 @@ export function mountBus(container, ctx, { vehicleCode, route: routeParam, stop:
       const name = h('span', { class: 'bv-name' }, s ? s.displayName : t('Στάση {code}', { code: c }));
       const li = h('li', { class: 'bv-row', 'data-i': String(i) }, dot,
         h('a', { class: 'bv-link press', href: cityHash(`#/stop/${encodeURIComponent(c)}`) }, name, sub), when);
-      rowEls.push({ li, dot, when, sub, i, plainSub: end ? `${end} · #${c}` : `#${c}`, ico: '' });
+      rowEls.push({ li, dot, name, when, sub, i, full: name.textContent, plainSub: end ? `${end} · #${c}` : `#${c}`, ico: '' });
       list.append(li);
     });
-    list.append(folds[0].li, folds[1].li);
   }
 
   // ---- header + header-ish bits ----
@@ -280,37 +305,40 @@ export function mountBus(container, ctx, { vehicleCode, route: routeParam, stop:
       list.classList.toggle('is-tl', !!g);
       list.classList.toggle('is-live', !!g && found.v.live);
       const mid = g ? g.row.index : -1; // my stop, or the next one
-      // where the bus is now: the stop it left last. Before the first stop, the first stop itself.
-      const busAt = !g ? -1 : tl.seg >= 0 ? tl.seg : mid > 0 ? 0 : -1;
       const setIco = (r, name) => { if (r.ico !== name) { r.ico = name; r.dot.replaceChildren(...(name ? [icon(name)] : [])); } };
+      let folded = 0;
       for (const r of rowEls) {
         const row = tl ? tl.rows[r.i] : null;
+        const end = r.i === n - 1;
         r.li.removeAttribute('aria-current');
         if (!row) { // no live data: the plain list of the route's stops
-          r.li.className = `bv-row${r.i === 0 || r.i === n - 1 ? ' is-key' : ''}${r.i === n - 1 ? ' is-end' : ''}`;
-          r.li.hidden = false; setIco(r, ''); r.when.textContent = ''; r.sub.textContent = r.plainSub;
+          r.li.className = `bv-row${r.i === 0 || end ? ' is-key' : ''}${end ? ' is-end' : ''}`;
+          r.li.hidden = false; setIco(r, ''); r.name.textContent = r.full; r.when.textContent = ''; r.sub.textContent = r.plainSub;
           continue;
         }
-        const role = r.i === mid ? 'mid' : r.i === busAt ? 'bus' : r.i === n - 1 ? 'end' : '';
-        r.li.className = `bv-row${role ? ` is-key is-${role}` : ''}${r.i === n - 1 ? ' is-end' : ''}`;
-        r.li.hidden = !role && (r.i < busAt || r.i <= tl.seg || !open[r.i < mid ? 0 : 1]);
-        setIco(r, role === 'bus' ? 'bus' : role === 'mid' ? (g.mine ? 'me' : 'pin') : role === 'end' ? 'flag' : '');
+        const role = r.i === mid ? 'mid' : end ? 'end' : '';
+        const small = !role && r.i > tl.seg;
+        if (small) folded++;
+        r.li.className = `bv-row${role ? ` is-key is-${role}` : ''}${end ? ' is-end' : ''}`;
+        r.li.hidden = !role && !(small && open);
+        setIco(r, role === 'mid' ? (g.mine ? 'me' : 'pin') : role === 'end' ? 'flag' : '');
+        r.name.textContent = role === 'end' && !/^(Τέρμα|Last stop)/.test(r.full) ? t('Τέρμα: {name}', { name: r.full }) : r.full;
         const clock = row.at == null ? '' : `${row.kind === 'anchor' ? '' : '≈ '}${fmtClock(row.at)}`;
         r.sub.textContent = role === 'mid' ? `${g.mine ? t('η στάση σου') : t('επόμενη στάση')} · ${clock}` : '';
-        r.when.textContent = role === 'mid' ? etaTxt(row.etaSec)
-          : role === 'bus' ? (tl.seg < 0 ? etaTxt(row.etaSec) : tl.t < 0.3 ? t('τώρα') : t('πέρασε')) : clock;
+        r.when.textContent = role === 'mid' ? etaTxt(row.etaSec) : clock;
         if (role === 'mid') r.li.setAttribute('aria-current', 'step');
       }
-      // the folded stops, one button per gap
-      const counts = g ? [busAt < 0 ? 0 : mid - busAt - 1, n - 2 - mid] : [0, 0];
-      folds.forEach((f, k) => {
-        f.li.hidden = counts[k] < 1;
-        if (counts[k] < 1) return;
-        const before = rowEls[(k ? mid : busAt) + 1].li;
-        if (f.li.nextSibling !== before) list.insertBefore(f.li, before);
-        f.label.textContent = tn(counts[k], '{n} στάση', '{n} στάσεις');
-        f.btn.setAttribute('aria-expanded', String(open[k]));
-      });
+      if (g) {
+        const last = nameOf(route.stops[Math.max(0, tl.seg)]);
+        const left = mid - tl.seg;
+        busSub.textContent = tl.seg < 0 ? t('Ξεκινά από: {name}', { name: last })
+          : g.mine ? `${tn(left, '{n} στάση μακριά', '{n} στάσεις μακριά')} · ${last}` : last;
+        const before = rowEls[tl.seg + 1].li;
+        if (busLi.nextSibling !== before) list.insertBefore(busLi, before);
+      } else busLi.remove();
+      allBtn.hidden = !folded;
+      allBtn.textContent = open ? t('Λιγότερες στάσεις') : t('Όλες οι στάσεις');
+      allBtn.setAttribute('aria-expanded', String(open));
     }
 
     // footer + legend (behind "⋯")
@@ -326,46 +354,61 @@ export function mountBus(container, ctx, { vehicleCode, route: routeParam, stop:
   }
 
   // ---- map ----
+  // Only what the rider asks: the road from the bus to my stop, the bus and the minutes left. The other stops hide, and
+  // the map zooms in by itself as the bus comes closer, until the user moves it (Kostas, TEL-448).
+  function setPath(coords) {
+    path = { coords, places: placeOnPath(coords, route.stops.map((c) => data.stopByCode.get(c))) };
+    drawnKey = '';
+  }
   function drawRoute() {
     if (!route) return;
     const pts = route.stops.map((c) => data.stopByCode.get(c)).filter(Boolean);
-    const stopLine = pts.map((s) => [s.lng, s.lat]);
-    const color = (line() || {}).color;
-    onMap((m) => m.setOverlay('bus', routeFc(stopLine, route.code), { kind: 'route', color }));
+    if (pts.length < 2 || pts.length !== route.stops.length) return; // the places must match the route's stops
+    setPath(pts.map((s) => [s.lng, s.lat]));
     const code = route.code;
     shapes().then((sh) => {
       const coords = validShape(sh && sh[code]);
       if (dead || !coords || !route || route.code !== code) return;
-      onMap((m) => m.setOverlay('bus', routeFc(coords, code), { kind: 'route', color: (line() || {}).color }));
+      setPath(coords);
+      pushMap();
     });
   }
 
   function pushMap() {
     const l = line();
     const showBus = !!found && !gone && found.v.live && Number.isFinite(found.v.lat);
+    const at = showBus ? { lat: found.v.lat, lng: found.v.lng } : null;
     // `key` (not vehicleCode) so the marker glides between polls but is not clickable here
-    onMap((m) => m.setVehicles('bus', showBus
-      ? [{ key: 'bus', lat: found.v.lat, lng: found.v.lng, lineCode: found.v.lineCode, color: found.v.color || (l && l.color) || '#757575', textColor: found.v.textColor || (l && l.textColor) || '#fff' }]
-      : []));
-    if (!route || !tl) { if (markersKey) { markersKey = ''; onMap((m) => m.clearMarkers('bus-stops')); } return; }
-    const key = `${route.code}|${tl.next}|${tl.anchor}`;
-    if (key !== markersKey) {
-      markersKey = key;
-      const n = route.stops.length;
-      const ms = [];
-      for (let i = tl.next; i < n; i++) {
-        const s = data.stopByCode.get(route.stops[i]);
-        if (!s) continue;
-        const last = i === n - 1;
-        ms.push({ lat: s.lat, lng: s.lng, kind: last ? 'dest' : 'origin', label: last || i === tl.anchor ? s.displayName : undefined });
+    onMap((m) => m.setVehicles('bus', at ? [{ key: 'bus', ...at, lineCode: l ? l.code : found.v.lineCode, pin: true, color: 'var(--live)', textColor: 'var(--live-foreground)' }] : []));
+    if (!route || !path) return;
+    const g = tl ? busGlance(tl, origin) : null;
+    const to = g && g.mine ? g.row.index : route.stops.length - 1; // past my stop: what is left of the route
+
+    const key = `${route.code}|${tl ? `${found.fetchedAt}|${tl.seg}|${to}` : ''}`;
+    if (key !== drawnKey) {
+      drawnKey = key;
+      // no live data: the whole route, in its colour
+      const road = tl ? roadAhead(path.coords, path.places, tl, at, to) : path.coords;
+      const style = tl ? { kind: 'ahead', live: found.v.live } : { kind: 'route', color: (l || {}).color };
+      onMap((m) => {
+        m.setFocus(tl ? [] : null);
+        m.highlightStop(tl ? null : anchorCode, { still: true });
+        if (road) m.setOverlay('bus', routeFc(road, route.code), style); else m.clearOverlay('bus');
+      });
+      if (tl && road && fittedAt !== found.fetchedAt) {
+        const first = !fittedAt;
+        fittedAt = found.fetchedAt;
+        onMap((m) => m.fitTo(road.map(([lng, lat]) => ({ lat, lng })), { maxZoom: 17, follow: !first }));
       }
-      onMap((m) => m.setMarkers('bus-stops', ms));
     }
-    if (!fitted) {
-      fitted = true;
-      const pts = route.stops.slice(Math.max(0, tl.next)).map((c) => data.stopByCode.get(c)).filter(Boolean).map((s) => ({ lat: s.lat, lng: s.lng }));
-      if (showBus) pts.push({ lat: found.v.lat, lng: found.v.lng });
-      if (pts.length) onMap((m) => m.fitTo(pts, { maxZoom: 16 }));
+
+    const s = data.stopByCode.get(route.stops[to]);
+    const text = g && g.mine ? etaTxt(g.row.etaSec) : '';
+    const mk = tl && s ? `${s.code}|${text}` : '';
+    if (mk !== markersKey) {
+      markersKey = mk;
+      onMap((m) => m.setMarkers('bus-stops', !mk ? [] : [{ lat: s.lat, lng: s.lng, ...(text
+        ? { kind: 'me', text, label: `${s.displayName}, ${inText(g.row.etaSec)}` } : { kind: 'dest', label: s.displayName }) }]));
     }
   }
 
@@ -381,7 +424,7 @@ export function mountBus(container, ctx, { vehicleCode, route: routeParam, stop:
       if (s.data && s.data.fetchedAt !== lastFetched) { lastFetched = s.data.fetchedAt; handle(s.data); }
       paint(Date.now());
     });
-    onMap((m) => m.highlightStop(code));
+    if (!tl) onMap((m) => m.highlightStop(code));
   }
 
   function handle(d) {
@@ -440,7 +483,7 @@ export function mountBus(container, ctx, { vehicleCode, route: routeParam, stop:
       document.fonts?.removeEventListener('loadingdone', fitName);
       if (poller) poller.destroy();
       mapQ = mapQ.then(() => {
-        try { if (ctx.map) { ctx.map.clearVehicles('bus'); ctx.map.clearOverlay('bus'); ctx.map.clearMarkers('bus-stops'); ctx.map.highlightStop(null); } } catch (e) { console.warn('map', e); }
+        try { if (ctx.map) { ctx.map.clearVehicles('bus'); ctx.map.clearOverlay('bus'); ctx.map.clearMarkers('bus-stops'); ctx.map.highlightStop(null); ctx.map.setFocus(null); } } catch (e) { console.warn('map', e); }
       });
       root.remove();
     },
