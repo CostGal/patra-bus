@@ -104,6 +104,7 @@ test('stylesheets only use tokens that exist', () => {
   const local = new Set(['--hit', '--lc', '--lc-text', '--c', '--t', '--i', '--row-h', '--pl-line', '--pl-line-text', '--sheet-y', '--sheet-t', '--panel-w',
     '--top-inset', '--chips-h', '--offline-h', '--chips-fl', '--chips-fr', '--kb',
     '--l', '--u', '--name-px', '--name-n', '--name-up-n', // the sheet's drag (js/sheet.js); a long name's sizes (js/bus-view.js)
+    '--bc', '--bc-on', // the bus screen's live or scheduled colour (css/extras.css, TEL-448)
     '--usual-cut', // how much of the opening usual-delay mark is hidden (js/arrivals-view.js)
     '--sa-k', '--sa-d', '--sa-undim', // the question about the counts: its blur in, the map's dim (css/extras.css, TEL-501)
     '--sheet-vis']); // how much of the sheet shows, for a centred toast (js/app.js, TEL-286)

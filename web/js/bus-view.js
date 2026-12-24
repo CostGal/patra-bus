@@ -6,7 +6,7 @@ import { h, icon, lineBadge, fmtClock, fitCardName } from './ui.js';
 import { createLivePoller, DEMO, STALE_MS } from './api.js';
 import { loadShapes } from './data.js';
 import { closestOnPath } from './geo.js';
-import { t, N_, APP_NAME, ageWords, etaWords } from './i18n.js';
+import { t, tn, N_, APP_NAME, ageWords, etaWords, etaTxt } from './i18n.js';
 import { cityHash } from './route.js';
 
 export const MAX_SNAP_M = 250; // a GPS fix farther than this from the stop polyline is not trusted for placement
@@ -89,6 +89,16 @@ export function busTimeline(route, anchorStop, anchorEtaSec, fetchedAt, vehicleP
   };
 }
 
+// The three rows of the folded list are the bus, this stop and the terminus: the stop the bus was opened from while the bus is on its way there (mine), else the next
+// stop.
+export function busGlance(tl, myStop) {
+  const at = tl.rows[tl.anchor];
+  const isMine = (r) => r.code === String(myStop) && r.state === 'upcoming';
+  const mine = myStop == null ? null : isMine(at) ? at : tl.rows.find(isMine) || null;
+  const row = mine || tl.rows[tl.next] || at;
+  return { row, mine: !!mine };
+}
+
 // "τώρα" / "σε 9 λεπτά" / "σε 1 ώρα και 5 λεπτά" (TEL-254)
 export const inText = (sec) => (sec < NOW_SEC ? t('τώρα') : t('σε {when}', { when: etaWords(sec) }));
 
@@ -121,7 +131,7 @@ export function mountBus(container, ctx, { vehicleCode, route: routeParam, stop:
   let lastFetched = 0;
   let poller = null;
   let rowEls = []; // { li, name, sub, clock, inn, tag, i }
-  let passedOpen = false;
+  const open = [false, false]; // the stops before mine, the stops after it: folded until tapped (TEL-448)
   let moreOpen = false;
   let fitted = false;
   let markersKey = '';
@@ -154,22 +164,23 @@ export function mountBus(container, ctx, { vehicleCode, route: routeParam, stop:
         h('span', { class: 'bv-peek-end', 'aria-hidden': 'true', 'data-peek-end': '' })), // low ends under it (js/sheet.js)
       closeBtn));
   const banner = h('div', { class: 'bv-banner', role: 'status', hidden: true });
-  const summary = h('div', { class: 'bv-summary', 'aria-live': 'polite', hidden: true });
   const caveat = h('p', { class: 'ex-note', role: 'note', hidden: true });
-  const toggle = h('button', { type: 'button', class: 'btn rect sm bv-toggle', 'aria-expanded': 'false', hidden: true, onclick: () => { passedOpen = !passedOpen; paint(Date.now()); } });
   const list = h('ol', { class: 'bv-list' });
   const foot = h('p', { class: 'ex-sub bv-foot' });
   const legend = h('p', { class: 'ex-sub bv-legend' });
   // secondary text lives behind the "⋯" button
   const more = h('div', { class: 'bv-more', hidden: true }, caveat, foot, legend,
     DEMO ? h('p', { class: 'ex-note' }, t('Δεδομένα προσομοίωσης (demo): δεν είναι πραγματικά λεωφορεία.')) : null);
-  root.append(head, banner, summary, toggle, list, more);
+  root.append(head, banner, list, more);
   container.replaceChildren(root);
 
-  // The bus sits between two rows: a pseudo-row the list moves around.
-  const busName = h('span', { class: 'bv-bus-name' });
-  const busRow = h('li', { class: 'bv-row bv-busrow', hidden: true },
-    h('span', { class: 'bv-bus-ico', 'aria-hidden': 'true' }, icon('bus')), h('div', { class: 'bv-bus-text' }, busName));
+  // The stops between two of the three rows, as one button: «9 στάσεις», opens in place.
+  const folds = [0, 1].map((k) => {
+    const label = h('span', {});
+    const btn = h('button', { type: 'button', class: 'bv-foldbtn press', 'aria-expanded': 'false', onclick: () => { open[k] = !open[k]; paint(Date.now()); } },
+      h('span', { class: 'bv-dot is-small', 'aria-hidden': 'true' }), label, icon('chevron-down'));
+    return { li: h('li', { class: 'bv-fold', hidden: true }, btn), btn, label };
+  });
 
   // ---- the name, as the stop's (js/arrivals-view.js, U4): one line at low and mid, 17 px, shrunk down to 14 px before
   // it is cut with "…"; at up its own row, 24 px (less if its longest word would not fit), up to two lines. Towards up
@@ -206,18 +217,16 @@ export function mountBus(container, ctx, { vehicleCode, route: routeParam, stop:
     route.stops.forEach((c, i) => {
       const s = data.stopByCode.get(c);
       const end = i === 0 ? t('Αφετηρία') : i === n - 1 ? t('Τέρμα') : '';
-      const clock = h('span', { class: 'bv-clock' });
-      const inn = h('span', { class: 'bv-in' });
-      const tag = h('span', { class: 'bv-tag' });
+      const when = h('span', { class: 'bv-when tabular' });
+      const sub = h('span', { class: 'ex-sub' });
+      const dot = h('span', { class: 'bv-dot', 'aria-hidden': 'true' });
       const name = h('span', { class: 'bv-name' }, s ? s.displayName : t('Στάση {code}', { code: c }));
-      const li = h('li', { class: `bv-row${end ? ' is-end' : ''}`, 'data-i': String(i) },
-        h('span', { class: 'bv-dot', 'aria-hidden': 'true' }),
-        h('a', { class: 'bv-link press', href: cityHash(`#/stop/${encodeURIComponent(c)}`) }, name, h('span', { class: 'ex-sub' }, end ? `${end} · #${c}` : `#${c}`)),
-        h('span', { class: 'bv-when tabular' }, clock, inn, tag));
-      rowEls.push({ li, clock, inn, tag, i });
+      const li = h('li', { class: 'bv-row', 'data-i': String(i) }, dot,
+        h('a', { class: 'bv-link press', href: cityHash(`#/stop/${encodeURIComponent(c)}`) }, name, sub), when);
+      rowEls.push({ li, dot, when, sub, i, plainSub: end ? `${end} · #${c}` : `#${c}`, ico: '' });
       list.append(li);
     });
-    list.append(busRow);
+    list.append(folds[0].li, folds[1].li);
   }
 
   // ---- header + header-ish bits ----
@@ -256,69 +265,56 @@ export function mountBus(container, ctx, { vehicleCode, route: routeParam, stop:
     banner.classList.toggle('is-bad', gone || !!(st.error && !st.data));
 
     // timeline
-    let terminus = '';
     tl = null;
     if (route && found && !gone) {
       tl = busTimeline(route, found.stop, found.v.etaSec, found.fetchedAt, found.pos, now);
     }
+    const g = tl ? busGlance(tl, origin) : null;
+    if (g && origin && !g.mine && banner.hidden) { banner.hidden = false; banner.textContent = t('Πέρασε από τη στάση «{name}».', { name: nameOf(origin) }); }
     caveat.hidden = !(route && Number(route.confidence) < LOW_CONF);
     caveat.textContent = t('Η σειρά των στάσεων αυτής της διαδρομής συμπεραίνεται και ίσως έχει λάθη (κυκλική ή με φουρκέτες)· οι ώρες είναι ενδεικτικές.');
 
     if (!route) {
       list.replaceChildren(h('li', { class: 'ex-empty' }, t('Δεν υπάρχει γνωστή σειρά στάσεων για αυτή τη διαδρομή.')));
-      summary.hidden = true; toggle.hidden = true;
     } else {
-      const seg = tl ? tl.seg : -1;
+      list.classList.toggle('is-tl', !!g);
+      list.classList.toggle('is-live', !!g && found.v.live);
+      const mid = g ? g.row.index : -1; // my stop, or the next one
+      // where the bus is now: the stop it left last. Before the first stop, the first stop itself.
+      const busAt = !g ? -1 : tl.seg >= 0 ? tl.seg : mid > 0 ? 0 : -1;
+      const setIco = (r, name) => { if (r.ico !== name) { r.ico = name; r.dot.replaceChildren(...(name ? [icon(name)] : [])); } };
       for (const r of rowEls) {
         const row = tl ? tl.rows[r.i] : null;
-        const passed = !!row && row.state === 'passed';
-        const isNext = !!row && row.index === tl.next && row.state === 'upcoming';
-        const isAnchor = !!row && row.kind === 'anchor';
-        r.li.className = `bv-row${r.i === 0 || r.i === n - 1 ? ' is-end' : ''}${r.i === 0 ? ' is-first' : ''}${r.i === n - 1 ? ' is-last' : ''}${passed ? ' is-passed' : ''}${isNext ? ' is-next' : ''}${isAnchor ? ' is-anchor' : ''}${!row ? ' is-plain' : ''}`;
-        // old passed stops are folded away, the last one stays as context
-        r.li.hidden = !!row && passed && r.i < seg && !passedOpen;
         r.li.removeAttribute('aria-current');
-        if (!row) { r.clock.textContent = ''; r.inn.textContent = ''; r.tag.textContent = ''; continue; }
-        if (passed) { r.clock.textContent = ''; r.inn.textContent = t('πέρασε'); r.tag.textContent = ''; continue; }
-        const exact = row.kind === 'anchor';
-        r.clock.textContent = `${exact ? '' : '≈ '}${fmtClock(row.at)}`;
-        r.inn.textContent = inText(row.etaSec);
-        r.tag.textContent = exact ? t('live') : ''; // the "≈" already says estimate; the rest is in "⋯"
-        r.tag.className = `bv-tag${exact ? ' bv-tag-live' : ''}`;
-        if (isNext) r.li.setAttribute('aria-current', 'step');
+        if (!row) { // no live data: the plain list of the route's stops
+          r.li.className = `bv-row${r.i === 0 || r.i === n - 1 ? ' is-key' : ''}${r.i === n - 1 ? ' is-end' : ''}`;
+          r.li.hidden = false; setIco(r, ''); r.when.textContent = ''; r.sub.textContent = r.plainSub;
+          continue;
+        }
+        const role = r.i === mid ? 'mid' : r.i === busAt ? 'bus' : r.i === n - 1 ? 'end' : '';
+        r.li.className = `bv-row${role ? ` is-key is-${role}` : ''}${r.i === n - 1 ? ' is-end' : ''}`;
+        r.li.hidden = !role && (r.i < busAt || r.i <= tl.seg || !open[r.i < mid ? 0 : 1]);
+        setIco(r, role === 'bus' ? 'bus' : role === 'mid' ? (g.mine ? 'me' : 'pin') : role === 'end' ? 'flag' : '');
+        const clock = row.at == null ? '' : `${row.kind === 'anchor' ? '' : '≈ '}${fmtClock(row.at)}`;
+        r.sub.textContent = role === 'mid' ? `${g.mine ? t('η στάση σου') : t('επόμενη στάση')} · ${clock}` : '';
+        r.when.textContent = role === 'mid' ? etaTxt(row.etaSec)
+          : role === 'bus' ? (tl.seg < 0 ? etaTxt(row.etaSec) : tl.t < 0.3 ? t('τώρα') : t('πέρασε')) : clock;
+        if (role === 'mid') r.li.setAttribute('aria-current', 'step');
       }
-      // bus pseudo-row between seg and seg + 1
-      busRow.hidden = !tl;
-      if (tl) {
-        const before = rowEls[seg + 1] ? rowEls[seg + 1].li : busRow; // seg + 1 === n cannot happen (anchor is ahead)
-        if (before !== busRow && busRow.nextSibling !== before) list.insertBefore(busRow, before);
-        const prevName = seg >= 0 ? nameOf(route.stops[seg]) : null;
-        const nextName = tl.next < n ? nameOf(route.stops[tl.next]) : null;
-        busName.textContent = !found.v.live ? t('Χωρίς live θέση')
-          : prevName && nextName ? t('Ανάμεσα σε «{a}» και «{b}»', { a: prevName, b: nextName })
-            : nextName ? t('Στην αφετηρία «{a}»', { a: nextName }) : t('Στο τέρμα');
-      }
-      // toggle for the folded stops
-      const folded = tl ? Math.max(0, seg) : 0; // stops 0 .. seg - 1
-      toggle.hidden = folded < 1;
-      toggle.setAttribute('aria-expanded', String(passedOpen));
-      toggle.textContent = passedOpen ? t('Απόκρυψη προηγούμενων') : t('Προηγούμενες στάσεις ({n})', { n: folded });
-
-      // summary
-      if (tl) {
-        const nx = tl.rows[tl.next];
-        const last = tl.rows[n - 1];
-        const parts = [];
-        if (nx && tl.next < n) parts.push(h('div', { class: 'bv-sum-main' }, t('Επόμενη: '), h('b', {}, nameOf(nx.code)), ` · ${inText(nx.etaSec)}`));
-        summary.replaceChildren(...parts);
-        summary.hidden = !parts.length;
-        terminus = last && last.state === 'upcoming' && last !== nx ? t('Τέρμα «{name}»: ≈ {clock} · {when} (εκτίμηση)', { name: nameOf(last.code), clock: fmtClock(last.at), when: inText(last.etaSec) }) : '';
-      } else { summary.hidden = true; terminus = ''; }
+      // the folded stops, one button per gap
+      const counts = g ? [busAt < 0 ? 0 : mid - busAt - 1, n - 2 - mid] : [0, 0];
+      folds.forEach((f, k) => {
+        f.li.hidden = counts[k] < 1;
+        if (counts[k] < 1) return;
+        const before = rowEls[(k ? mid : busAt) + 1].li;
+        if (f.li.nextSibling !== before) list.insertBefore(f.li, before);
+        f.label.textContent = tn(counts[k], '{n} στάση', '{n} στάσεις');
+        f.btn.setAttribute('aria-expanded', String(open[k]));
+      });
     }
 
     // footer + legend (behind "⋯")
     const bits = [];
-    if (terminus) bits.push(terminus);
     if (st.data) bits.push(t('Ενημερώθηκε πριν {age}', { age: ageWords(age) }));
     if (st.loading) bits.push(t('ανανέωση…'));
     foot.textContent = bits.join(' · ');

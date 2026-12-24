@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { busTimeline, locateOnRoute, inText, MAX_SNAP_M } from '../web/js/bus-view.js';
+import { busTimeline, busGlance, locateOnRoute, inText, MAX_SNAP_M } from '../web/js/bus-view.js';
 import { buildIndex } from '../web/js/data.js';
 
 const NOW = 1_800_000_000_000;
@@ -125,4 +125,16 @@ test('real routes.json: every anchor on every route gives a well-formed, monoton
       }
     }
   }
+});
+
+test('busGlance: my stop while the bus is on its way there, else the next stop (TEL-448)', () => {
+  const route = { stops: ['A', 'B', 'C', 'D', 'E'], legSec: [60, 60, 60, 60], confidence: 1 };
+  const now = 1_000_000_000;
+  const tl = busTimeline(route, 'D', 130, now, null, now); // between A and B
+  assert.equal(tl.next, 1);
+  const mine = busGlance(tl, 'D');
+  assert.deepEqual([mine.row.code, mine.mine], ['D', true]);
+  const late = busGlance(tl, 'A'); // it has passed A
+  assert.deepEqual([late.row.code, late.mine], ['B', false]);
+  assert.deepEqual([busGlance(tl, null).row.code, busGlance(tl, null).mine], ['B', false]);
 });
