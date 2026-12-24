@@ -22,6 +22,10 @@ export function jsonStore(key, { storage } = {}) {
     write(v) {
       try { ls().setItem(key, JSON.stringify(v)); mem = null; } catch { mem = v; }
     },
+    clear() {
+      mem = null;
+      try { ls()?.removeItem(key); } catch { /* ignore */ }
+    },
   };
 }
 
@@ -49,7 +53,8 @@ export function createPlaces({ storage, now = Date.now, rand = Math.random, city
     const custom = list.filter((p) => slotOrder(p) === 2).slice(0, MAX_CUSTOM);
     return [...list.filter((p) => slotOrder(p) < 2), ...custom].sort((a, b) => slotOrder(a) - slotOrder(b));
   };
-  const save = (list) => { kv.write([...all().filter((p) => p.city !== city()), ...list]); for (const fn of [...subs]) { try { fn(list); } catch { /* ignore */ } } };
+  const emit = (list) => { for (const fn of [...subs]) { try { fn(list); } catch { /* ignore */ } } };
+  const save = (list) => { kv.write([...all().filter((p) => p.city !== city()), ...list]); emit(list); };
   return {
     getPlaces: load,
     // → the stored place, or null (invalid, or a 4th custom place). No id = a new custom place.
@@ -71,12 +76,14 @@ export function createPlaces({ storage, now = Date.now, rand = Math.random, city
       save(next);
       return true;
     },
+    // «Διαγραφή όλων των δεδομένων»: the places of every city, not only the active one (TEL-498).
+    clearPlaces() { kv.clear(); emit([]); },
     onPlacesChange(fn) { subs.add(fn); return () => subs.delete(fn); },
   };
 }
 
 const real = createPlaces();
-export const { getPlaces, setPlace, removePlace, onPlacesChange } = real;
+export const { getPlaces, setPlace, removePlace, clearPlaces, onPlacesChange } = real;
 
 // Helpers for other views ("Αποθήκευση ως Σπίτι/Δουλειά"). `pt` = { lat, lng }.
 export const saveAs = (id, pt) => real.setPlace({ id, name: DEFAULT_NAMES[id], lat: pt?.lat, lng: pt?.lng });
