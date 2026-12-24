@@ -11,6 +11,8 @@ export const PAIRS = [
   ['Κάτι άλλο', 'Something else'],
   ['Τι συνέβη;', 'What happened?'],
   ['Περίγραψε τι έγινε και τι περίμενες να δεις. Αν αφορά στάση ή γραμμή, γράψε ποια.', 'Describe what happened and what you expected to see. If it is about a stop or a line, say which one.'],
+  ['Π.χ. το λεωφορείο δεν ήρθε, ή η στάση δεν είναι εκεί που δείχνει ο χάρτης.', 'For example: the bus did not come, or the stop is not where the map shows it.'],
+  ['Πίσω στη στάση', 'Back to the stop'],
   ['Τι θα ήθελες;', 'What would you like?'],
   ['Περίγραψε την ιδέα σου και πώς θα σε βοηθούσε.', 'Describe your idea and how it would help you.'],
   ['Τι θέλεις να μας πεις;', 'What would you like to tell us?'],

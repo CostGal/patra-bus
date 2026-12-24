@@ -127,3 +127,39 @@ test('report form: the message question fits the kind (TEL-386)', async ({ page 
     await expect(page.locator('label.rp-label').first()).toHaveText(label);
   }
 });
+
+// TEL-168: the stop's own report button. The form names the stop, sends its code, and leaves back to the stop.
+test('report from a stop: the stop is filled in and shown, and the way out is the stop', async ({ page }) => {
+  let sent = null;
+  await page.route('http://localhost:8787/api/report', (route) => {
+    if (route.request().method() === 'POST') sent = route.request().postDataJSON();
+    return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, json: { ok: true } });
+  });
+  await page.goto('/?debug#/stop/1011');
+  await expect(page.locator('.stopv .atile').first()).toBeVisible();
+  await page.evaluate(() => window.__app.sheet.snap('full'));
+  await page.locator('.stopv-report').click();
+  await expect(page.locator('.rp-stop')).toContainText('1011');
+  await page.locator('.rp-text').fill('Το 201 δεν ήρθε ποτέ στις 18:40.');
+  await page.locator('.rp-submit').click();
+  await expect(page.locator('.rp-done')).toBeVisible();
+  expect(sent.category).toBe('data');
+  expect(sent.diag).toMatchObject({ view: 'stop', ref: '1011', city: 'patra' });
+  await page.locator('.rp-back').click();
+  await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/#\/stop\/1011$/);
+  // up again, as the user left it, with the name on its own row under the buttons
+  await expect.poll(() => page.evaluate(() => window.__app.sheet.el.dataset.state)).toBe('full');
+  await expect(page.locator('.stopv-head')).toHaveClass(/is-up/);
+});
+
+test('report from a stop: pulling the form down goes back to the stop, not home (TEL-168)', async ({ page }) => {
+  await page.goto('/?demo&debug#/stop/1011');
+  await expect(page.locator('.stopv .atile').first()).toBeVisible();
+  await page.evaluate(() => window.__app.sheet.snap('full'));
+  await page.locator('.stopv-report').click();
+  await expect(page.locator('.rp-stop')).toBeVisible();
+  await page.locator('#sheet-handle').click();
+  await expect(page.locator('.stopv .atile').first()).toBeVisible();
+  expect(await page.evaluate(() => location.hash)).toMatch(/#\/stop\/1011$/);
+  expect(await page.locator('.leave-menu').count()).toBe(0);
+});

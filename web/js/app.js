@@ -1034,10 +1034,14 @@ async function route() {
   const head = parts[0] || '';
   const arg = parts[1];
   if (head !== 'stop' || String(arg) !== autoStop) autoStop = null;
+  const cameFrom = currentHead;
   currentHead = SNAP[head] != null ? head : '';
+  // TEL-168: a stop and its report are one step apart: the form comes in from the right and goes back there (DESIGN §3)
+  const step = !booted || leftUp || reduceMotion.matches ? 0
+    : cameFrom === 'stop' && currentHead === 'report' ? 1 : cameFrom === 'report' && currentHead === 'stop' ? -1 : 0;
   // the search is home's first row (TEL-223); the other views put their own header there, with a ✕ back home
   const topBefore = leftUp ? sheet.el.getBoundingClientRect().top : null;
-  const oldBox = leftUp ? sheet.content.getBoundingClientRect() : null; // where the old content is, before the search bar pushes it
+  const oldBox = leftUp || step ? sheet.content.getBoundingClientRect() : null; // where the old content is, before the search bar pushes it
   searchbarEl.hidden = currentHead !== '';
   if (topBefore != null) sheet.keepTop(topBefore);
   if (currentHead !== 'report') reportCtx = { view: currentHead || 'home', ref: currentHead === 'stop' ? String(arg) : '' };
@@ -1077,6 +1081,20 @@ async function route() {
       ghost.animate([{ filter: 'blur(0)', opacity: 1 }, { filter: 'blur(10px)', opacity: 0 }], { duration: 260, easing: 'ease-out', fill: 'forwards' }).onfinish = () => ghost.remove();
     }
   }
+  if (step) {
+    const body = content.parentElement.getBoundingClientRect(); // the scroller: the old content leaves from where it was scrolled
+    const ghost = content.cloneNode(true);
+    ghost.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+    ghost.removeAttribute('id');
+    Object.assign(ghost.style, { position: 'absolute', left: `${oldBox.left - body.left}px`, top: `${oldBox.top - body.top}px`, width: `${oldBox.width}px` });
+    const box = sheet.el.getBoundingClientRect();
+    const clip = h('div', { 'aria-hidden': 'true' }, ghost);
+    clip.inert = true;
+    Object.assign(clip.style, { position: 'absolute', left: `${body.left - box.left}px`, top: `${body.top - box.top}px`, width: `${body.width}px`, height: `${body.height}px`, overflow: 'hidden', pointerEvents: 'none' });
+    sheet.el.append(clip);
+    ghost.animate([{ filter: 'blur(0)', opacity: 1, transform: 'none' }, { filter: 'blur(8px)', opacity: 0, transform: `translateX(${-28 * step}px)` }], { duration: 200, easing: 'ease-out', fill: 'forwards' }).onfinish = () => clip.remove();
+    content.animate([{ filter: 'blur(8px)', opacity: 0, transform: `translateX(${44 * step}px)` }, { filter: 'blur(0)', opacity: 1, transform: 'none' }], { duration: 380, delay: 40, easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'backwards' });
+  }
   content.replaceChildren();
   content.removeAttribute('aria-busy'); // set in index.html until the first view
   sheet.scrollToTop();
@@ -1085,7 +1103,7 @@ async function route() {
   leftUp = false;
   leftUpVelocity = 0;
   content.classList.remove('enter');
-  if (!swap && !reduceMotion.matches) { void content.offsetWidth; content.classList.add('enter'); }
+  if (!swap && !step && !reduceMotion.matches) { void content.offsetWidth; content.classList.add('enter'); }
   document.title = title();
 
   focusPt = null;
@@ -1310,8 +1328,10 @@ async function chooseStartStop(started) {
 async function boot() {
   sheet = createSheet($('sheet'), { onSnap, onMove, follow: [$('menu-btn')] });
   // Settings and Report are "up only": a swipe down (or a tap on the handle) from up opens home at mid in one move
-  $('sheet').addEventListener('sheet:leave-menu', (e) => { if (e.detail?.open) showLeaveMenu(!!e.detail.low); else dropLeaveMenu(); });
-  $('sheet').addEventListener('sheet:leave', (e) => { e.preventDefault(); const low = !!e.detail?.low; showLeaveMenu(low); leftUp = true; leftUpVelocity = e.detail?.velocity || 0; navigate('#/', { snap: low ? 'peek' : 'half' }); });
+  // (a report opened from a stop goes back to that stop instead, TEL-168: no home copy under the finger)
+  const reportStop = () => (currentHead === 'report' && reportCtx.view === 'stop' ? reportCtx.ref : '');
+  $('sheet').addEventListener('sheet:leave-menu', (e) => { if (e.detail?.open && reportStop()) return; if (e.detail?.open) showLeaveMenu(!!e.detail.low); else dropLeaveMenu(); });
+  $('sheet').addEventListener('sheet:leave', (e) => { e.preventDefault(); const low = !!e.detail?.low; const stop = reportStop(); if (!stop) showLeaveMenu(low); leftUp = true; leftUpVelocity = e.detail?.velocity || 0; navigate(stop ? `#/stop/${encodeURIComponent(stop)}` : '#/', { snap: low ? 'peek' : 'half' }); });
   buildChrome();
   // TEL-42: the map is built after the first view (map.start() below); until then its calls wait in order.
   map = createMapLater($('map'), { theme: resolveTheme(), attribInto: $('map-attrib'), avoid: { top: ['#menu-btn', '#offline-pill'], right: ['#fabs-bottom'] }, onStopClick, onStopHold, onVehicleClick, onMapClick, onLongPress, onUserMove, onBearing, onFail: enterNoMap });
