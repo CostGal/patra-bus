@@ -4,6 +4,10 @@ Product decisions by Kostas that a session cannot read from the code. Newest fir
 decided, and what it means for the work. A decision changes only with a new entry here; the Notion card is the history.
 The list of features (keep / cut / later) is the Notion card TEL-216.
 
+## 2026-12-24: the worker deletes problem reports after 12 months (TEL-504)
+- Reports are kept 12 months (Kostas, 2026-12-22) and the server deletes the older ones by itself (Kostas, 2026-12-24).
+  The privacy text promises it, so this goes to users no later than the privacy page.
+
 ## 2026-12-14: the arrival reminder and the get-off alert work with the app closed, by Web Push (TEL-449)
 - **Web Push, in 1.0** (Kostas, 2026-12-09). Both should work as close as possible to the real app, also with the app
   closed, so real use can be tested. This replaces the research proposal of «open screen only, no server».
