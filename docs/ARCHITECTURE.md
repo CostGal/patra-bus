@@ -25,7 +25,7 @@ The app side comes in TEL-489/490; routines stay removed (TEL-256).
                                                       arrival reminders (≤ 90′)
 
  Phone also talks DIRECTLY to: OpenFreeMap (map tiles) | OSRM/FOSSGIS (walking route) | Photon (place search)
- Worker also talks to: Notion (only when a user sends "Report a problem")
+ Worker also talks to: Notion (when a user sends "Report a problem", and once a day to delete reports past 12 months)
                        push services of Google, Apple, Mozilla, Microsoft (only to send a reminder the user set; encrypted)
 ```
 
@@ -41,7 +41,7 @@ works and which the app calls since v0.9.5, and the old `patra-bus.patra-bus.wor
 | **Cloudflare Durable Objects** ⓖ | **`Stats`**: delay statistics (last 200 samples per route + stop), read by the app. **`Reminder`** (TEL-488, migration `v5`; the old push classes were deleted with their data by `v4`, TEL-256): one object per city with the arrival reminders, each a push subscription (endpoint and keys) with `{city, stop, route, minutes}` | No place names or coordinates are stored. A reminder is deleted when sent, cancelled, refused by the push service or 90 minutes old, and is never logged or linked to the counters (CLAUDE.md rules 4 and 6). `Counters` is in the next row. |
 | **Cloudflare Durable Object `Counters`** ⓖ | Anonymous daily totals: one number per (Athens day, metric, city), e.g. "3 feedback reports from Patras on 2026-10-25". Measured by the app (6 metrics, through `POST /api/count`) and by the Worker itself (`feedback` after a forwarded report, plus 4 data-quality metrics: calls to citybus.gr, failures, live/scheduled arrivals sent, counted only on a cache MISS, in one Durable Object request per MISS; the app can never send these). The device keeps only that it already sent each metric, inside the `patra-bus:v2` blob (markers `usageDay`, `usageWeek`, `usageMonth`, `usageNew`, `usageInstall`), so "Delete all" clears them too. Details, the full metric list, Settings/GPC/preview rules: [WORKER.md](WORKER.md) section 8 and CLAUDE.md rule 4. | No IP, device id, user id, stop, line or free text are ever stored; an app request can only add 1 to a row; the Worker's data-quality metrics add amounts (at most 1,000 per row per request). Counting is best effort and never blocks the request it rides on. Read only through the private page `GET /stats` → `GET /api/admin/counts` with `Authorization: Bearer <STATS_TOKEN>` (Cloudflare secret; 401 wrong token, 429 after 3 wrong tries / 10′ per IP in memory, 503 without the secret; no CORS header, `no-store`, token never in a URL; `worker/src/admin.js`, TEL-195). |
 | **GitHub repo** | Stops, lines, routes (`web/data/`), all code | Public. Secrets are never committed. |
-| **Notion** | Problem reports a user chose to send | Via the Worker. |
+| **Notion** | Problem reports a user chose to send | Via the Worker, which moves them to Notion's trash after 12 months (TEL-504). |
 
 Third-party services (free, no key). Credits: Settings → Σχετικά lists OpenStreetMap, OpenFreeMap, MapLibre, OSRM / FOSSGIS, Photon, Overture Maps and citybus.gr; the map shows the OpenFreeMap / OpenStreetMap attribution behind its (i) button:
 - **OpenFreeMap**: map pictures. The phone fetches them directly.

@@ -17,6 +17,10 @@ Kostas, after the preview of PR #349. This replaces the two notifications of Q5 
   wait». The app says so when the alert is set.
 - **UI:** Kostas designs it first; the button does not go on the bus card.
 
+## 2026-12-24: the worker deletes problem reports after 12 months (TEL-504)
+- Reports are kept 12 months (Kostas, 2026-12-22) and the server deletes the older ones by itself (Kostas, 2026-12-24).
+  The privacy text promises it, so this goes to users no later than the privacy page.
+
 ## 2026-12-22: the 1.0 scope is locked (TEL-216)
 - Kostas chose, topic by topic, what goes into 1.0. This replaces parts A and B of the 2026-12-05 list below.
 - **For whom:** first the daily rider in Patras. Corfu stays as it is.

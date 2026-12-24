@@ -95,8 +95,8 @@ test('scheduled handler hands the renewal to waitUntil', async () => {
   const pending = [];
   await withPage(nowS() + 48 * 3600, async () => {
     await worker.scheduled({}, { KV }, { waitUntil: (p) => pending.push(p) });
-    assert.equal(pending.length, 1);
-    await pending[0];
+    assert.equal(pending.length, 2, 'the tokens and the old reports (report-clean.test.mjs)');
+    await Promise.all(pending);
   });
 });
 

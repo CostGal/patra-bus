@@ -410,7 +410,7 @@ html.glass .sheet:has(.fav-view) .sheet-handle { height: 6px; padding-top: 5px; 
   position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: #1a73e8;
   border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .45); box-sizing: border-box;
 }
-.user-dot::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; border: 2px solid #1a73e8; opacity: 0; animation: user-ping 2.4s ease-out infinite; }
+.user-dot::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; border: 2px solid #1a73e8; opacity: 0; animation: user-ping 2.4s ease-out 3 both; } /* TEL-418: three beats, then it rests; map.js plays it again */
 @keyframes user-ping { 0% { opacity: .6; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.4); } }
 .user-mk.manual .user-dot { background: #fff; border: 4px solid #1a73e8; }
 .user-mk.manual .user-dot::after { display: none; }

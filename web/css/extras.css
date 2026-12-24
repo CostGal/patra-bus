@@ -281,3 +281,13 @@ html[data-theme="dark"] .sa { --sa-undim: .25; }
 /* reduced motion: nothing grows, moves or morphs, a short cross-fade of the text only (DESIGN §7) */
 @media (prefers-reduced-motion: reduce) { .sa-card { scale: none; transition: none; } .sa-ask, .sa-thanks { filter: none !important; } }
 
+
+/* ---- privacy (TEL-468, js/privacy-view.js) ---- */
+.pv-sec { padding: var(--space-3) 0 var(--space-2); }
+.pv-sec + .pv-sec { border-top: 1px solid var(--border); }
+.pv .pv-title { margin: 0 0 var(--space-2); font-size: 1.0625rem; line-height: 1.3; font-weight: 700; }
+.pv .pv-part { margin: var(--space-3) 0 var(--space-2); font-size: 1.375rem; line-height: 1.25; font-weight: 700; color: var(--foreground); }
+.pv-list { margin: 0 0 var(--space-2); list-style: disc; padding-inline-start: 20px; font-size: var(--text-md); }
+.pv-list li { margin: 0 0 var(--space-1); }
+.pv .pv-link { display: inline; margin: 0; overflow-wrap: anywhere; }
+.pv-service { display: grid; gap: 2px; align-content: center; padding: var(--space-2) 0; }
