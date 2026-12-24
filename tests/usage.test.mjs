@@ -12,7 +12,7 @@ const DAY = 86400 * 1000;
 // tests stay about open and install.
 const SENT_BEFORE = { usageNew: true, usageWeek: '2026-10-26', usageMonth: '2026-10' };
 function run({ settings = {}, ok = true, fresh = false, ...opts } = {}) {
-  const s = { ...DEFAULT_SETTINGS, ...(fresh ? {} : SENT_BEFORE), ...settings };
+  const s = { ...DEFAULT_SETTINGS, usageStats: true, ...(fresh ? {} : SENT_BEFORE), ...settings };
   const posted = [];
   const p = reportUsage({
     settings: s,
@@ -30,14 +30,14 @@ function run({ settings = {}, ok = true, fresh = false, ...opts } = {}) {
 }
 
 test('usageAllowed: production only, switch on, no demo, no GPC', () => {
-  const base = { settings: DEFAULT_SETTINGS, origin: PROD_ORIGIN, demo: false, gpc: undefined };
+  const base = { settings: { ...DEFAULT_SETTINGS, usageStats: true }, origin: PROD_ORIGIN, demo: false, gpc: undefined };
   assert.equal(usageAllowed(base), true);
   assert.equal(usageAllowed({ ...base, settings: { usageStats: false } }), false);
   assert.equal(usageAllowed({ ...base, gpc: true }), false);
   assert.equal(usageAllowed({ ...base, demo: true }), false);
   assert.equal(usageAllowed({ ...base, origin: 'http://localhost:8080' }), false);
   assert.equal(usageAllowed({ ...base, origin: 'https://claude-tel-1-x-patra-bus-dev.patra-bus.workers.dev' }), false);
-  assert.equal(DEFAULT_SETTINGS.usageStats, true, 'on by default');
+  assert.equal(usageAllowed({ ...base, settings: DEFAULT_SETTINGS }), false, 'off until the user says yes (TEL-501)');
 });
 
 test('open: sent once per Athens day, again the next day', async () => {

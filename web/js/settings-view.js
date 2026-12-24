@@ -4,6 +4,7 @@
 // notifications section, the «reminder before you leave» row and the walking speed are gone (Kostas, 2026-11-21).
 import { h, icon, cardHead } from './ui.js';
 import { getSettings, setSetting, getFavorites, removeFavorite, moveFavorite, clearRecents, clearAll, onChange, applyTheme } from './store.js';
+import { clearPlaces } from './places.js';
 import { t, N_, setLang, onLangChange, locale, lang, APP_NAME, APP_VERSION, APP_BUILD } from './i18n.js';
 import { CITIES, city, cityId, cityName, dataDir } from './cities.js';
 import { cityHash } from './route.js';
@@ -121,7 +122,7 @@ function build(container, ctx, keep) {
       setSetting(key, value);
       if (key === 'theme') applyTheme(value);
     });
-    const sync = () => paint(getSettings()[key]);
+    const sync = () => paint(getSettings()[key] ?? false); // usageStats, not answered yet = «Όχι» (TEL-501)
     syncs.push(sync); sync();
     return bar;
   }
@@ -219,7 +220,7 @@ function build(container, ctx, keep) {
       return;
     }
     clearTimeout(armed); timers.delete(armed); armed = null;
-    clearAll(); applyTheme('auto');
+    clearAll(); clearPlaces(); ctx.location?.forgetGrant?.(); applyTheme('auto');
     wipeBtn.textContent = t('Διαγραφή όλων των δεδομένων');
     say(t('Τα δεδομένα της εφαρμογής διαγράφηκαν από αυτή τη συσκευή'));
   } }, t('Διαγραφή όλων των δεδομένων'));
@@ -230,7 +231,7 @@ function build(container, ctx, keep) {
     segmented('usageStats', idUsage, [[true, t('Ναι')], [false, t('Όχι')]]));
   const data = sec('data', t('Δεδομένα'), freshness, usageRow,
     h('div', { class: 'set-line' }, h('div', { class: 'set-actions' }, clearRecentsBtn, wipeBtn),
-      ...info(t('Η διαγραφή αφορά αγαπημένα, πρόσφατα και ρυθμίσεις αυτής της συσκευής.'))));
+      ...info(t('Σβήνει αγαπημένα, πρόσφατα, Σπίτι, Δουλειά, άλλους τόπους και ρυθμίσεις από αυτή τη συσκευή. Αν έκλεισες τα στατιστικά, μένουν κλειστά.'))));
 
   // ---------- version (TEL-406): the last line of Settings, outside the folded sections, to check which release is live ----------
   // App: stamped from the release tag at deploy. Server: what GET /version says (asked once after boot, js/app-update.js).
@@ -251,7 +252,7 @@ function build(container, ctx, keep) {
       h('span', { class: 'ex-chip ex-chip-sched' }, t('ΠΡΟΓΡ.')),
       h('p', { class: 'set-p' }, t('Δεν υπάρχει θέση οχήματος. Πρόκειται για την προγραμματισμένη ώρα, και το λεωφορείο μπορεί να καθυστερήσει ή να μην έρθει.'))),
     h('p', { class: 'ex-note', role: 'note' }, t('Το {name} είναι ανεξάρτητη εφαρμογή, δεν συνδέεται με το ΚΤΕΛ ή το citybus.gr. Τα δεδομένα προέρχονται από το {host} και μπορεί να έχουν λάθη ή καθυστερήσεις. Μην βασίζεσαι σε αυτά για κρίσιμες μετακινήσεις.', { name: APP_NAME, host: dataSource()[0] })),
-    h('p', { class: 'set-p' }, t('Η τοποθεσία σου μένει στη συσκευή. Όταν ζητάς διαδρομή ή ψάχνεις τόπο, στέλνονται στις υπηρεσίες χαρτών (OSRM, Photon) μόνο οι συντεταγμένες και το κείμενο που χρειάζονται. Δεν υπάρχουν λογαριασμοί. Μετράμε μόνο ανώνυμα πόσες συσκευές ανοίγουν την εφαρμογή κάθε μέρα (κλείνει από τα Δεδομένα).')),
+    h('p', { class: 'set-p' }, t('Η τοποθεσία σου μένει στη συσκευή. Όταν ζητάς διαδρομή ή ψάχνεις τόπο, στέλνονται στις υπηρεσίες χαρτών (OSRM, Photon) μόνο οι συντεταγμένες και το κείμενο που χρειάζονται. Δεν υπάρχουν λογαριασμοί. Μόνο αν πεις «Ναι», μετράμε ανώνυμα πόσες συσκευές ανοίγουν την εφαρμογή (αλλάζει από τα Δεδομένα).')),
     h('h3', { class: 'set-sub' }, t('Πηγές και άδειες')),
     h('ul', { class: 'set-list' }, [...LINKS, dataSource()].map(([name, href, what]) => h('li', { class: 'set-item' },
       h('a', { class: 'set-link', href, target: '_blank', rel: 'noopener noreferrer' }, name), h('span', { class: 'ex-sub' }, t(what))))));

@@ -181,6 +181,8 @@ test('liveError and «walking is faster» notes', () => {
   const [w] = optionsModel([walkOnly(600), direct()], NOW);
   assert.ok(w.notes.includes('Με τα πόδια φτάνεις πιο γρήγορα.'));
   assert.ok(!optionsModel([walkOnly(600)], NOW)[0].notes.includes('Με τα πόδια φτάνεις πιο γρήγορα.'), 'not when it is the only option');
+  const sooner = direct(); sooner.arriveAt = NOW + 60000;
+  assert.ok(!optionsModel([walkOnly(600), sooner], NOW)[0].notes.includes('Με τα πόδια φτάνεις πιο γρήγορα.'), 'not when a bus arrives first');
 });
 
 // ---- summary tiles and the chip's arrival clock (TEL-294) ----

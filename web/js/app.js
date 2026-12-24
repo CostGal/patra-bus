@@ -4,7 +4,7 @@ import './boot-city.js'; // must stay first: picks the active city before any ot
 import { h, icon, toast, lineBadge, cardHead } from './ui.js';
 import { loadData, searchStops } from './data.js';
 import { bootScreen } from './boot.js';
-import { createMap } from './map.js';
+import { createMapLater } from './map.js';
 import { createSheet } from './sheet.js';
 import { createSpringLoop } from './motion.js';
 import locationService from './location.js';
@@ -19,10 +19,18 @@ import { searchKey } from './text.js';
 import { haversine, fmtDist, nearestStops, inArea } from './geo.js';
 import { pickStartStop } from './start-stop.js';
 import { captureInstallPrompt, canInstall, createInstallHint } from './install-view.js';
+import { createStatsAsk } from './stats-ask.js';
 import { IS_DEV, mountDevBadge } from './dev-tools.js';
 import { shareLink } from './share.js';
 try { localStorage.removeItem('patra-bus:reminders'); } catch { /* no storage */ } // left by older versions (TEL-351)
 
+// True in the browser session where the first-run setup was shown (also after its reload for another city).
+const firstSession = (setup) => {
+  try {
+    if (setup) sessionStorage.setItem('patra-bus:first', '1');
+    return sessionStorage.getItem('patra-bus:first') === '1';
+  } catch { return setup; }
+};
 // Was the page opened on the home view (not a deep link)? Only then the first-run setup may appear.
 const bootHome = parseHash(location.hash).path === '/';
 // First-run setup (js/setup.js, TEL-74): fetched in parallel with boot, opened just before the first route.
@@ -170,6 +178,10 @@ captureInstallPrompt();
 // Under the sheet (z 19, like the map buttons): it moves with the sheet up to mid, then the sheet slides over it.
 const installHint = createInstallHint({ onHow: () => { location.hash = cityHash('#/install'); } });
 document.getElementById('app')?.append(installHint.el);
+// TEL-501: once, over the map, the question before the anonymous counts. Never both: the install card waits.
+const statsAsk = createStatsAsk({ onYes: () => import('./usage.js').then((m) => m.reportUsage()).catch(() => {}) });
+document.getElementById('app')?.append(statsAsk.el);
+const updateHints = () => { const home = currentHead === ''; statsAsk.update(home); installHint.update(home && !statsAsk.used); };
 
 // ---------------------------------------------------------------- menu popover (navigation + map theme)
 const menuBtn = $('menu-btn');
@@ -343,6 +355,7 @@ function onMove({ visible, lift, opacity }) {
   toastHost.style.transform = `translate(-50%, ${-lift}px)`;
   toastHost.style.setProperty('--sheet-vis', `${visible}px`); // a centred toast (TEL-286) sits in the middle of the map left above the sheet
   installHint.el.style.transform = lift ? `translateY(${-lift}px)` : '';
+  statsAsk.move(visible);
 }
 
 // ---------------------------------------------------------------- locate FAB (idle -> centre -> follow -> compass)
@@ -1071,7 +1084,7 @@ async function route() {
     }
   };
 
-  if (booted) installHint.update(currentHead === ''); // TEL-409: the install card shows on home only
+  if (booted) updateHints(); // TEL-409, TEL-501: both cards show on home only
   switch (currentHead) {
     case 'stop': {
       const stop = data.stopByCode.get(String(arg));
@@ -1275,8 +1288,8 @@ async function boot() {
   $('sheet').addEventListener('sheet:leave-menu', (e) => { if (e.detail?.open) showLeaveMenu(!!e.detail.low); else dropLeaveMenu(); });
   $('sheet').addEventListener('sheet:leave', (e) => { e.preventDefault(); const low = !!e.detail?.low; showLeaveMenu(low); leftUp = true; leftUpVelocity = e.detail?.velocity || 0; navigate('#/', { snap: low ? 'peek' : 'half' }); });
   buildChrome();
-  map = createMap($('map'), { theme: resolveTheme(), attribInto: $('map-attrib'), avoid: { top: ['#menu-btn', '#offline-pill'], right: ['#fabs-bottom'] }, onStopClick, onStopHold, onVehicleClick, onMapClick, onLongPress, onUserMove, onBearing });
-  if (!map.available) enterNoMap(map.reason);
+  // TEL-42: the map is built after the first view (map.start() below); until then its calls wait in order.
+  map = createMapLater($('map'), { theme: resolveTheme(), attribInto: $('map-attrib'), avoid: { top: ['#menu-btn', '#offline-pill'], right: ['#fabs-bottom'] }, onStopClick, onStopHold, onVehicleClick, onMapClick, onLongPress, onUserMove, onBearing, onFail: enterNoMap });
   applyTheme();
   setLocMode('idle');
   // Before the data, so a slow network does not eat the time the start stop waits for a fix (TEL-365).
@@ -1313,11 +1326,16 @@ async function boot() {
   await route();
   booted = true;
   bootScreen.finish();
-  // after the first-run setup, never under the boot screen
-  Promise.resolve(setupClosed).then(() => bootScreen.leaving).then(() => installHint.update(currentHead === '')).catch(() => {});
+  // TEL-42: the list is on screen; now the map (its script, 785 KB, was the slowest part of the first view).
+  requestAnimationFrame(() => setTimeout(() => map.start(), 0));
   // One-time thank-you for the testers, only when opened as an installed app (or with ?welcome to preview). Never blocks boot.
   // After the first-run setup, when both apply (first launch of the installed app), and never under the boot screen.
-  Promise.resolve(setupClosed).then(() => bootScreen.leaving).then(() => import('./welcome.js').then((m) => m.maybeWelcome()).catch(() => {}));
+  // Then the cards over the map: the question about the counts not in the session of the setup (a city picked there
+  // reloads the page, so it is remembered for the session) nor with the thank-you.
+  const first = firstSession(!!setupClosed);
+  Promise.resolve(setupClosed).then(() => bootScreen.leaving)
+    .then(() => import('./welcome.js').then((m) => m.maybeWelcome()).catch(() => {}))
+    .then((welcome) => { statsAsk.arm({ first: first || !!welcome }); updateHints(); }).catch(() => {});
   // Anonymous daily open/install count (CLAUDE.md rule 4): off the boot path, silent on failure.
   import('./usage.js').then((m) => m.reportUsage()).catch(() => {});
   // «Update the app» when this app is older than the worker's minApp (TEL-286): off the boot path, silent on failure.

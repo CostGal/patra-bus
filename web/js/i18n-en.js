@@ -122,6 +122,12 @@ const PAIRS = [
   ['Ανώνυμα στατιστικά χρήσης', 'Anonymous usage stats'],
   ['Μία φορά την ημέρα στέλνεται μόνο ότι άνοιξε η εφαρμογή και σε ποια πόλη. Χωρίς id, τοποθεσία ή στοιχεία σου.',
     'Once a day, only the fact that the app was opened and in which city is sent. No id, location or personal data.'],
+  // The question before the counts (stats-ask.js, TEL-501)
+  ['Ανώνυμα στατιστικά', 'Anonymous stats'],
+  ['Ανώνυμα στατιστικά;', 'Anonymous stats?'],
+  ['Ευχαριστούμε!', 'Thank you!'],
+  ['Μετράμε πόσοι ανοίγουν ή εγκαθιστούν την εφαρμογή, ανά πόλη.', 'We count how many people open or install the app, per city.'],
+  ['Χωρίς όνομα ή τοποθεσία. Αλλάζει στις Ρυθμίσεις.', 'No name or location. Change it in Settings.'],
   ['Ναι', 'Yes'],
   ['Όχι', 'No'],
   ['{stops} στάσεις · {lines} γραμμές', '{stops} stops · {lines} lines'],
@@ -131,7 +137,7 @@ const PAIRS = [
   ['Διαγραφή όλων των δεδομένων', 'Delete all data'],
   ['Σίγουρα; Πάτα ξανά για διαγραφή', 'Sure? Tap again to delete'],
   ['Τα δεδομένα της εφαρμογής διαγράφηκαν από αυτή τη συσκευή', 'App data deleted from this device'],
-  ['Η διαγραφή αφορά αγαπημένα, πρόσφατα και ρυθμίσεις αυτής της συσκευής.', 'Deletes favourites, recents and settings on this device.'],
+  ['Σβήνει αγαπημένα, πρόσφατα, Σπίτι, Δουλειά, άλλους τόπους και ρυθμίσεις από αυτή τη συσκευή. Αν έκλεισες τα στατιστικά, μένουν κλειστά.', 'Deletes favourites, recents, Home, Work, other places and settings from this device. If you turned the stats off, they stay off.'],
 
   // ---- settings: about ----
   ['Σχετικά', 'About'],
@@ -143,8 +149,8 @@ const PAIRS = [
     'There is no vehicle position. This is the scheduled time, and the bus may be late or not come at all.'],
   ['Το {name} είναι ανεξάρτητη εφαρμογή, δεν συνδέεται με το ΚΤΕΛ ή το citybus.gr. Τα δεδομένα προέρχονται από το {host} και μπορεί να έχουν λάθη ή καθυστερήσεις. Μην βασίζεσαι σε αυτά για κρίσιμες μετακινήσεις.',
     '{name} is an independent app. It is not affiliated with KTEL or citybus.gr. Data comes from {host} and may contain errors or delays. Do not rely on it for critical journeys.'],
-  ['Η τοποθεσία σου μένει στη συσκευή. Όταν ζητάς διαδρομή ή ψάχνεις τόπο, στέλνονται στις υπηρεσίες χαρτών (OSRM, Photon) μόνο οι συντεταγμένες και το κείμενο που χρειάζονται. Δεν υπάρχουν λογαριασμοί. Μετράμε μόνο ανώνυμα πόσες συσκευές ανοίγουν την εφαρμογή κάθε μέρα (κλείνει από τα Δεδομένα).',
-    'Your location stays on your device. When you ask for directions or search for a place, only the coordinates and text needed are sent to the map services (OSRM, Photon). There are no accounts. We only count, anonymously, how many devices open the app each day (switch it off under Data).'],
+  ['Η τοποθεσία σου μένει στη συσκευή. Όταν ζητάς διαδρομή ή ψάχνεις τόπο, στέλνονται στις υπηρεσίες χαρτών (OSRM, Photon) μόνο οι συντεταγμένες και το κείμενο που χρειάζονται. Δεν υπάρχουν λογαριασμοί. Μόνο αν πεις «Ναι», μετράμε ανώνυμα πόσες συσκευές ανοίγουν την εφαρμογή (αλλάζει από τα Δεδομένα).',
+    'Your location stays on your device. When you ask for directions or search for a place, only the coordinates and text needed are sent to the map services (OSRM, Photon). There are no accounts. Only if you say “Yes”, we count anonymously how many devices open the app (change it under Data).'],
   ['Πηγές και άδειες', 'Sources & licences'],
   ['δεδομένα χάρτη', 'map data'],
   ['πλακίδια χάρτη', 'map tiles'],

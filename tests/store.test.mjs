@@ -21,7 +21,7 @@ test('defaults', () => {
   assert.deepEqual(s.getFavorites(), []);
   assert.deepEqual(s.getRecents('stop'), []);
   assert.deepEqual(s.getRecents('place'), []);
-  assert.deepEqual(s.getSettings(), { theme: 'auto', lang: 'el', usageStats: true });
+  assert.deepEqual(s.getSettings(), { theme: 'auto', lang: 'el' });
   assert.deepEqual(s.getSettings(), { ...DEFAULT_SETTINGS });
   assert.equal(s.isFavorite('1011'), false);
 });
@@ -124,7 +124,7 @@ test('settings: set, validate, reject unknown', () => {
   assert.equal(s.setSetting('theme', 'dark'), true);
   assert.equal(s.setSetting('walkSpeed', 'fast'), false); // dropped in TEL-280
   assert.equal(s.setSetting('bufferMin', 5), false); // dropped in TEL-446
-  assert.deepEqual(s.getSettings(), { theme: 'dark', lang: 'el', usageStats: true });
+  assert.deepEqual(s.getSettings(), { theme: 'dark', lang: 'el' });
   assert.equal(s.setSetting('theme', 'blue'), false);
   assert.equal(s.setSetting('nope', 1), false);
   assert.equal(s.getSettings().theme, 'dark');
@@ -134,7 +134,7 @@ test('settings: set, validate, reject unknown', () => {
   assert.deepEqual(s.getSettings(), { ...DEFAULT_SETTINGS });
 });
 
-test('settings: the usage choice and markers are validated and survive a settings reset, not "delete all"', () => {
+test('settings: the usage choice and markers are validated and survive a settings reset; "delete all" keeps only a «no»', () => {
   const { s } = make();
   assert.equal(s.setSetting('usageStats', 'no'), false);
   assert.equal(s.setSetting('usageDay', '26/10/2026'), false);
@@ -157,8 +157,8 @@ test('settings: the usage choice and markers are validated and survive a setting
   assert.equal(kept.usageMonth, '2026-10');
   assert.equal(kept.usageNew, true);
   s.clearAll();
-  assert.equal(s.getSettings().usageStats, true);
-  assert.equal(s.getSettings().usageInstall, undefined);
+  assert.equal(s.getSettings().usageStats, false, 'deleting the data does not switch counting back on (TEL-498)');
+  for (const k of ['usageDay', 'usageInstall', 'usageWeek', 'usageMonth', 'usageNew']) assert.equal(s.getSettings()[k], undefined);
 });
 
 test('corrupt or foreign data falls back to defaults / is sanitised', () => {
@@ -250,6 +250,16 @@ test('clearAll wipes everything including the legacy key', () => {
   assert.deepEqual(s.getSettings(), { ...DEFAULT_SETTINGS });
   assert.equal(ls.getItem(KEY), null);
   assert.equal(ls.getItem('favs'), null);
+});
+
+test('clearAll keeps a «no» to the anonymous counts, and nothing else (TEL-498)', () => {
+  const ls = fakeStorage();
+  const { s } = make(ls);
+  s.addFavorite('1'); s.setSetting('usageStats', false); s.setSetting('usageDay', '2026-12-22'); s.setSetting('theme', 'dark');
+  s.clearAll();
+  assert.deepEqual(s.getFavorites(), []);
+  assert.deepEqual(s.getSettings(), { ...DEFAULT_SETTINGS, usageStats: false });
+  assert.deepEqual(JSON.parse(ls.getItem(KEY)).settings, { usageStats: false }); // also after a reload
 });
 
 test('module singleton imports and works without localStorage', async () => {

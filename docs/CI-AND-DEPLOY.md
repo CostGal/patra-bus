@@ -171,6 +171,7 @@ it works again, with how long it lasted. A problem that stays is not repeated.
 | `nobeacon` | `api.projectcodehq.com` sends a `NEL` or `Report-To` header (CLAUDE.md rule 4) | Cloudflare dashboard → projectcodehq.com → Network → Network Error Logging: Off |
 | `versions` | `APP_VERSION`/`APP_BUILD` in the live `js/i18n.js` differ from `app`/`build` in the worker's `/version` | a Release where only one of «Pages» and «Worker deploy» finished: run the other one again from the tag |
 | `citybus` | the worker's live answer for stop 1011 is not 200 (citybus.gr down, token, or the worker) | `/stats` (`upstream_fail`), `docs/UPSTREAM-API.md` |
+| `token` | a city on the worker's `/health` has no citybus token or one with under 1 hour left, so the worker's renewal timer (TEL-149) is broken. Skipped for a worker without the timer | Cloudflare → worker → Logs (`token/…: renew failed`), `docs/WORKER.md` §4 |
 | `google` | Google Safe Browsing lists the site or the worker (what makes Chrome and Safari show «Deceptive website») | Google Search Console → Security issues → request a review |
 | `certs` | an HTTPS certificate of any of the three hosts (site, custom domain, workers.dev) expires in under 14 days | all renew by themselves; this means a renewal broke |
 
@@ -243,8 +244,8 @@ the way the glass UI was built on its own branch before it went to `main` (TEL-8
 - Only finished work goes into `dev` (or work hidden behind a switch). Half-done work stays on its own branch. Each PR is first tried on its own preview and needs `test` green; then Kostas merges. So two people can work on `dev` at the same time: one person's unfinished work never breaks the other's tests, and each tests their own changes on their own preview.
 - Small fixes for users still go to `main` as before. Whoever merges one also opens a PR `main` → `dev` (or merges `main` into `dev` in the next card's PR), so `dev` never falls behind.
 - Fixed test address: Cloudflare Workers Builds gives the branch its own preview alias, `https://dev-patra-bus-dev.patra-bus.workers.dev/` (`?demo` works there too). It updates after each merge into `dev`. Like every preview it calls the production worker (section 5).
-- **Other branches in the same app (TEL-502).** On that address the DEV button (home) lists `dev` and every open PR, drafts included. A tap opens that branch at `/__b/<branch>/` on the same address, so the installed app, the favourites and the location permission stay. «dev» in the list, or closing and opening the app, goes back.
-  - `dev-site/switcher.js` serves `/__b/*`: it reads the files from the branch's own Cloudflare preview, and adds the DEV button (`web/js/dev-switch.js`) to its pages, so a branch from `main` has a way back too. All other files are served without the script. Each file of a branch opened this way counts as one Worker request in the account's free daily limit (about 200 per opening).
+- **Other branches in the same app (TEL-502).** On that address the DEV button (home) opens the dev menu; its first row opens the branch menu: `dev` and every open PR, drafts included. A tap opens that branch at `/__b/<branch>/` on the same address, so the installed app, the favourites and the location permission stay. «dev» in the list, or closing and opening the app, goes back.
+  - `dev-site/switcher.js` serves `/__b/*`: it reads the files from the branch's own Cloudflare preview, and adds the DEV button and menu of `dev` (`web/js/dev-switch.js`, `web/js/dev-tools.js`) to its pages, so every branch, also one from `main`, has the demo data and a way back. All other files are served without the script. Each file of a branch opened this way counts as one Worker request in the account's free daily limit (about 200 per opening).
   - It belongs to the project `patra-bus-dev` only; the live site and the API worker do not have it. A branch's worker changes do not show: it calls the production worker.
   - All branches share the saved data of the app on that phone. The list comes from GitHub's public API, so it stops working if the repo becomes private.
 - Worker changes of the big release: test them on staging by hand (section 6: Actions, Worker deploy, Run workflow, branch `dev`, target `staging`). A merge to `main` puts staging back on `main`.
@@ -273,6 +274,8 @@ which cannot tag people.
 - When: Sunday 13:07 and 14:07 UTC (15:07 / 16:07 Athens in winter, 16:07 / 17:07 in summer), before the 17:00
   meeting. The first run that starts posts; the other is skipped. The Monday of the last week posted is kept in the
   Actions cache. The manual button («Run workflow») always posts fresh numbers.
+- GitHub can start a scheduled run many hours late (14/12/2026: Sunday's runs started Monday 06:21 Athens). A
+  scheduled run that starts on Monday reports the week that just ended (Monday to Sunday), not the new week.
 - Message, for Patras and Corfu: active devices this week (Monday to now) against last week, new devices and installs
   this week, active devices this month so far, and the last 8 weeks of active devices on one line. Weeks are added up
   from the 60 days of the answer; a week before them shows «–».

@@ -47,7 +47,7 @@ export const SKIP_SETUP = () => {
   try {
     const k = 'patra-bus:v2';
     const b = JSON.parse(localStorage.getItem(k) || 'null') || { v: 3, favorites: [], recents: { stop: [], place: [] }, settings: {} };
-    b.settings = { ...b.settings, setupDone: true };
+    b.settings = { usageStats: false, ...b.settings, setupDone: true }; // answered: no question card over the map (TEL-501)
     localStorage.setItem(k, JSON.stringify(b));
   } catch { /* no storage */ }
 };

@@ -557,3 +557,15 @@ html.glass .in-point-tag { background-image: var(--g-sheen); background-color: c
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   html.glass .in-point-tag { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--card); }
 }
+
+/* TEL-501, the question on home (css/extras.css .sa): the glass grows from clear with --sa-k (it never fades, U12) */
+html.glass .sa-card {
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--g-sheen-c) calc(var(--sa-k) * 100%), transparent), transparent 90px), color-mix(in srgb, var(--g-bg-lg) calc(var(--sa-k) * 100%), transparent);
+  /* brightness: the map behind the glass is dimmed, the glass is not */
+  -webkit-backdrop-filter: blur(calc(var(--sa-k) * 9px)) saturate(calc(1 + var(--sa-k))) brightness(calc(1 + var(--sa-d) * var(--sa-undim)));
+  backdrop-filter: blur(calc(var(--sa-k) * 9px)) saturate(calc(1 + var(--sa-k))) brightness(calc(1 + var(--sa-d) * var(--sa-undim)));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--g-edge) calc(var(--sa-k) * 100%), transparent), inset 0 0 0 1px color-mix(in srgb, var(--g-rim) calc(var(--sa-k) * 100%), transparent), 0 14px 44px rgba(0, 0, 0, calc(var(--sa-k) * .2));
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  html.glass .sa-card { background: var(--card); border: 1px solid var(--border); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

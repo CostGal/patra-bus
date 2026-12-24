@@ -22,6 +22,11 @@ const AGREE_SHARE = 0.7; // near a junction the routes disagree: no arrow, the p
 // TEL-441: a route's reading of a stop is left out when it is not reliable (the card hides, it does not correct):
 const UTURN_DEG = 120; // the road turns back on the stop
 const RIGHT_M = 4; // the road passes the stop twice, another way: kept only with the stop at least this far on its right
+// TEL-463: a stop still without an arrow takes the opposite of the stop across the road (same or similar name), when:
+const OPP_M = 50; // that stop is this close,
+const OPP_SIDE_M = 2; // on its left (it is on the right of its own road) by at least this,
+const OPP_ALONG_M = 30; // across the road, not further along it,
+// and a route's road passes our stop going that way (± AGREE_DEG). Only arrows from the routes are used: no chain.
 
 const angleBetween = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
 const bearingOf = (dx, dy) => (Math.atan2(dx, dy) / DEG + 360) % 360;
@@ -38,7 +43,7 @@ function pointAlong(shape, cum, m) {
 // Walks the route's stops in order along its road, so a road that passes a stop twice is read the right way.
 // Left out (TEL-441): the first and last stop (terminus), a stop where the road turns back (U-turn), and a stop the
 // road passes again going another way, unless the stop is on the right of the pass read (we drive on the right).
-function routeBearings(route, shape, stopByCode, add) {
+function routeBearings(route, shape, stopByCode, add, road) {
   const first = stopByCode.get(route.stops[0]);
   if (!first || shape.length < 2) return;
   const cum = [0];
@@ -70,6 +75,7 @@ function routeBearings(route, shape, stopByCode, add) {
       if (d <= NEAR_M && (!best || d < best.d - 0.5)) best = { d, i, m };
       else if (best && cum[i] - best.m > 150) done = true;
     }
+    for (const h of near) road(code, h.deg);
     if (!best) return;
     from = best.i;
     if (n === 0 || n === last) return; // terminus
@@ -90,12 +96,46 @@ function routeBearings(route, shape, stopByCode, add) {
   });
 }
 
+// Stop names compared for the stop across the road: no accents, no «ΠΡΟΣ …» ending, only letters and digits.
+const plainName = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+  .replace(/\s*(-\s*)?(ΠΡΟΣ|ΠΡ\.)\s+.*$/, '').replace(/[^A-ZΑ-Ω0-9]+/g, ' ').trim();
+function similarName(a, b) {
+  if (!a || !b) return false;
+  if (a === b || a.startsWith(b) || b.startsWith(a)) return true;
+  const x = new Set(a.split(' '));
+  const y = new Set(b.split(' '));
+  const shared = [...x].filter((w) => w.length > 2 && y.has(w)).length;
+  return shared / Math.min(x.size, y.size) >= 0.6;
+}
+
+// TEL-463: the stop across the road whose arrow ours is the opposite of, or null. `arrows` holds the routes' arrows only.
+function oppositeOf(s, arrows, stopByCode, roadDirs, names) {
+  const name = names(s);
+  let best = null;
+  for (const [code, deg] of arrows) {
+    const o = stopByCode.get(code);
+    if (!o || Math.abs(o.lat - s.lat) > 0.0006 || Math.abs(o.lng - s.lng) > 0.0008) continue; // ~65 m: far, skip early
+    const v = toXY([s.lng, s.lat], o); // our stop, seen from o
+    const d = Math.hypot(v[0], v[1]);
+    if (d > OPP_M) continue;
+    const ux = Math.sin(deg * DEG);
+    const uy = Math.cos(deg * DEG);
+    if (ux * v[1] - uy * v[0] < OPP_SIDE_M || Math.abs(ux * v[0] + uy * v[1]) > OPP_ALONG_M) continue; // left of o, across
+    const want = (deg + 180) % 360;
+    if (!roadDirs.some((r) => angleBetween(r, want) <= AGREE_DEG) || !similarName(name, names(o))) continue;
+    if (!best || d < best.d) best = { d, deg: want };
+  }
+  return best;
+}
+
 // Map(stop code -> degrees from north). A stop is left out when its direction is unclear.
 export function stopBearings(data, shapes) {
   const seen = new Map();
+  const roads = new Map(); // stop code -> the directions of every route's road near it
   const add = (code, b) => (seen.get(code) || seen.set(code, []).get(code)).push(b);
+  const road = (code, b) => (roads.get(code) || roads.set(code, []).get(code)).push(b);
   for (const r of data.routes) {
-    if (r.confidence >= 0.5 && shapes?.[r.code]) routeBearings(r, shapes[r.code], data.stopByCode, add);
+    if (r.confidence >= 0.5 && shapes?.[r.code]) routeBearings(r, shapes[r.code], data.stopByCode, add, road);
   }
   const out = new Map();
   for (const [code, list] of seen) {
@@ -108,6 +148,15 @@ export function stopBearings(data, shapes) {
     const x = group.reduce((v, b) => v + Math.sin(b * DEG), 0);
     const y = group.reduce((v, b) => v + Math.cos(b * DEG), 0);
     out.set(code, Math.round(bearingOf(x, y)) % 360);
+  }
+  const fromRoutes = new Map(out);
+  const cache = new Map();
+  const names = (st) => cache.get(st.code) ?? cache.set(st.code, plainName(st.name)).get(st.code);
+  for (const [code, dirs] of roads) {
+    const s = data.stopByCode.get(code);
+    if (out.has(code) || !s) continue;
+    const o = oppositeOf(s, fromRoutes, data.stopByCode, dirs, names);
+    if (o) out.set(code, Math.round(o.deg) % 360);
   }
   return out;
 }
