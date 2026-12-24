@@ -86,6 +86,8 @@ const SHELL = [
   'js/trip-view.js',
   'js/geocode.js',
   'js/addresses.js',
+  'js/fuzzy.js',
+  'js/streets.js',
   'js/store.js',
   'js/share.js',
   'js/stop-menu.js',

@@ -56,7 +56,7 @@ Third-party services (free, no key). Credits: Settings → Σχετικά lists 
 | Token, proxy, 15 s cache | `worker/src/index.js`, `worker/src/routes.js` |
 | Stops, lines, routes data | `scripts/fetch-static.mjs`, `scripts/build-routes.mjs`, `web/data/`, `web/js/data.js` |
 | Map | `web/js/map.js` |
-| Place search | `web/js/geocode.js`; house numbers: `web/js/addresses.js`, `scripts/build-addresses.mjs` |
+| Place search | `web/js/geocode.js`; house numbers: `web/js/addresses.js`, `scripts/build-addresses.mjs`; street names and typing mistakes: `web/js/streets.js`, `web/js/fuzzy.js`, `scripts/build-streets.mjs` |
 | Trip planner A → B (beta) | `web/js/trip.js`: direct and one-transfer trips as plain data, no network and no screen; imports only `geo.js` (TEL-290, TEL-292). Not yet wired into a screen |
 | Reminders | Worker: `worker/src/webpush.js` (encryption, VAPID), `worker/src/reminder.js` (Durable Object `Reminder`), `pushRoute` in `worker/src/index.js` (TEL-488). None in the app yet (`notify.js` removed in TEL-351; the new app side is TEL-489/490) |
 | Vehicle page (one bus as a timeline) | `web/js/bus-view.js` |

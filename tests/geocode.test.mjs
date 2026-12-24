@@ -115,21 +115,21 @@ test('Greek with an unknown number → the street, approx, two requests', async 
   assert.equal(out.length, 1);
   assert.equal(out[0].name, 'Μαιζώνος');
   assert.equal(out[0].approx, true);
-  assert.deepEqual(qs(), ['Μαιζώνος 150', 'Μαιζώνος']);
-  assert.ok(!/\d/.test(qs()[1]));
+  assert.deepEqual(qs(), ['Μαιζώνος', 'Μαιζώνος 150']);
+  assert.ok(!/\d/.test(qs()[0]));
 });
 
-test('Greek with a known number → the address, one request, not approx', async () => {
+test('Greek with a known number → the address, not approx; the street is asked first', async () => {
   const out = await search('Γούναρη 20');
   assert.equal(out.length, 1);
   assert.equal(out[0].name, 'Γούναρη 20');
   assert.equal(out[0].approx, undefined);
-  assert.equal(urls.length, 1);
+  assert.deepEqual(qs(), ['Γούναρη', 'Γούναρη 20']);
 });
 
-test('Latin with a number → asked in Greek letters, then the street in Greek', async () => {
+test('Latin with a number → asked in Greek letters, the street first', async () => {
   const out = await search('Kanakari 77');
-  assert.deepEqual(qs(), ['κανακαρι 77', 'κανακαρι']);
+  assert.deepEqual(qs(), ['κανακαρι', 'κανακαρι 77']);
   assert.equal(out.length, 1);
   assert.equal(out[0].approx, true);
   // The shown name comes from Photon's answer, never from the converted query.
@@ -224,7 +224,7 @@ test('TEL-302: «Τόποι» never repeat a stop shown under «Στάσεις»
 test('cache: the street request is shared by two unknown numbers', async () => {
   await search('Ερμού 300');
   await search('Ερμού 301');
-  assert.deepEqual(qs(), ['Ερμού 300', 'Ερμού', 'Ερμού 301']);
+  assert.deepEqual(qs(), ['Ερμού', 'Ερμού 300', 'Ερμού 301']);
 });
 
 // TEL-175 (from main): the place type in the subtitle.
