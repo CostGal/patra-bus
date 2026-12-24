@@ -28,7 +28,7 @@ function rig({ perm = null, secure = true, geo = true, storage = null, compassWa
     r.turn = (a) => { so.angle = a; r.sl.get('change')?.forEach((f) => f({})); };
   }
   r.store = storage || new Map();
-  const ls = { getItem: (k) => (r.store.has(k) ? r.store.get(k) : null), setItem: (k, v) => r.store.set(k, String(v)) };
+  const ls = { getItem: (k) => (r.store.has(k) ? r.store.get(k) : null), setItem: (k, v) => r.store.set(k, String(v)), removeItem: (k) => { r.store.delete(k); } };
   r.svc = createLocationService({ nav: { geolocation, permissions }, doc: r.doc, win: r.win, now: () => r.t, secure, storage: ls, compassWaitMs });
   r.events = [];
   r.svc.subscribe((fix, status) => r.events.push({ fix, status }));
@@ -386,6 +386,15 @@ test('autoStart: only when no prompt would appear', async () => {
   assert.equal(first.store.get('patra-bus:loc-granted'), '1');
   const again = rig({ storage: first.store });
   assert.equal(await again.svc.autoStart(), true);
+});
+
+test('forgetGrant drops the remembered grant and the next fix does not write it back (TEL-498)', async () => {
+  const r = rig({ storage: new Map() });
+  r.svc.start(); await flush(); r.fire(A, 10);
+  assert.equal(r.store.get('patra-bus:loc-granted'), '1');
+  r.svc.forgetGrant();
+  r.fire(A, 10);
+  assert.equal(r.store.has('patra-bus:loc-granted'), false);
 });
 
 test('waitForFix resolves with the first fix, or null on timeout', async () => {

@@ -130,7 +130,7 @@ const PAIRS = [
   ['Διαγραφή όλων των δεδομένων', 'Delete all data'],
   ['Σίγουρα; Πάτα ξανά για διαγραφή', 'Sure? Tap again to delete'],
   ['Τα δεδομένα της εφαρμογής διαγράφηκαν από αυτή τη συσκευή', 'App data deleted from this device'],
-  ['Η διαγραφή αφορά αγαπημένα, πρόσφατα και ρυθμίσεις αυτής της συσκευής.', 'Deletes favourites, recents and settings on this device.'],
+  ['Σβήνει αγαπημένα, πρόσφατα, Σπίτι, Δουλειά, άλλους τόπους και ρυθμίσεις από αυτή τη συσκευή. Αν έκλεισες τα στατιστικά, μένουν κλειστά.', 'Deletes favourites, recents, Home, Work, other places and settings from this device. If you turned the stats off, they stay off.'],
 
   // ---- settings: about ----
   ['Σχετικά', 'About'],
