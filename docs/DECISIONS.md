@@ -4,6 +4,12 @@ Product decisions by Kostas that a session cannot read from the code. Newest fir
 decided, and what it means for the work. A decision changes only with a new entry here; the Notion card is the history.
 The list of features (keep / cut / later) is the Notion card TEL-216.
 
+## 2026-12-24: «Φύγε στις» / «Φτάσε ως» in the trip (TEL-174)
+- Option A of the mockups: a small «Τώρα» button next to «Λιγότερο περπάτημα» opens the choice of day and time. It
+  replaces «Φύγε σε λίγο» (15 / 30 minutes), which is not built.
+- The times come from the operator's timetable, Patras only. The timetable has only the first stop of each line, so a
+  time at a later stop is computed and shown with «~» and «περίπου». Holiday services are named on the screen.
+
 ## 2026-12-24: the get-off alert is one notification, sent only when we are sure (TEL-488, TEL-490)
 
 Kostas, after the preview of PR #349. This replaces the two notifications of Q5 below (2026-12-14).

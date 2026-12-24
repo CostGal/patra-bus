@@ -62,6 +62,37 @@ test.describe('trip, with location', () => {
     await expect(less).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
   });
 
+  test('a chosen time (TEL-174): the panel, clocks instead of minutes, no live request; «Τώρα» goes back', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-28T08:00:00+02:00'));
+    await page.goto('/?demo#/trip?stop=1011');
+    const btn = page.locator('.tripv-whenbtn');
+    await expect(btn).toHaveText('Τώρα', { timeout: 15_000 });
+    await btn.click();
+    const mode = (name) => page.locator('.tripv-when').getByRole('radio', { name, exact: true });
+    await mode('Φτάσε ως').click();
+    await expect(page.locator('.tripv-title')).toHaveText('Πότε θες να φτάσεις;');
+    const hour = page.getByRole('spinbutton', { name: 'Ώρα' });
+    await hour.focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(hour).toHaveAttribute('aria-valuenow', '10');
+    await page.locator('.wh-go').click();
+    await expect(btn).toHaveText(/^Φτάσε ως 10:/);
+    await expect(page.locator('.tripv-day')).toHaveText('Δευτέρα 28/12 · Εορταστικά δρομολόγια');
+    await expect(page.locator('.tripv-card.is-open .tripv-count')).toHaveText(/^~?(09|10):\d\d$/);
+    await expect(page.locator('.tripv-go')).toHaveCount(0);
+    expect(page.url()).toMatch(/#\/trip\?stop=1011$/);
+    // a time that has passed cannot be picked
+    await btn.click();
+    await mode('Φύγε στις').click();
+    await hour.focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp');
+    await expect(page.locator('.wh-go')).toHaveText('Αυτή η ώρα έχει περάσει');
+    await mode('Τώρα').click();
+    await expect(btn).toHaveText('Τώρα');
+    await expect(page.locator('.tripv-go')).toBeVisible();
+  });
+
   test('step by step hides «Λιγότερο περπάτημα», and back brings it back (TEL-499)', async ({ page }) => {
     await page.goto('/?demo#/trip?stop=1011');
     const less = page.locator('.tripv-less');

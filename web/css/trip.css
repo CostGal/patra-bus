@@ -31,14 +31,14 @@
 
 /* ---- option cards (TEL-176): one card per option, in rank order; the chosen one is open (tiles, steps). The first is
    «Προτεινόμενο», with its reasons. Kostas 2026-12-15: cards as in Apple Maps (U1), U25 no longer covers the trip. ---- */
-.tripv-less { position: relative; align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 var(--space-3); border: 1px solid var(--border);
+.tripv-pill { position: relative; align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 var(--space-3); border: 1px solid var(--border);
   border-radius: var(--radius-full); background: var(--card); color: var(--foreground); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-semibold);
   cursor: pointer; opacity: var(--l, 1); } /* TEL-174 */
-.tripv-less::after { content: ''; position: absolute; inset: -5px 0; } /* 44 px to tap */
-.tripv-less[hidden] { display: none; }
-.tripv-less[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
-.tripv-less:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-[data-sheet="peek"] .tripv-less { pointer-events: none; }
+.tripv-pill::after { content: ''; position: absolute; inset: -5px 0; } /* 44 px to tap */
+.tripv-pill[hidden] { display: none; }
+.tripv-pill[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.tripv-pill:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+[data-sheet="peek"] .tripv-pill { pointer-events: none; }
 .tripv-cards { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; opacity: var(--l, 1); }
 .tripv-cards[hidden] { display: none; }
 .tripv-card { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); /* U2: 16 px inset */
@@ -86,7 +86,7 @@
 .tripv-detail { display: flex; flex-direction: column; gap: var(--space-3); }
 html.glass .tripv-hint { background: color-mix(in srgb, var(--g-chip) calc(var(--l, 1) * 100%), transparent); border-color: color-mix(in srgb, var(--foreground) 10%, transparent); }
 html.glass .tripv-card { background: color-mix(in srgb, var(--g-chip) calc(var(--l, 1) * 100%), transparent); border-color: color-mix(in srgb, var(--foreground) 10%, transparent); box-shadow: inset 0 1px 0 var(--g-edge); }
-html.glass .tripv-less:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--g-chip) calc(var(--l, 1) * 100%), transparent); border-color: color-mix(in srgb, var(--foreground) 10%, transparent); }
+html.glass .tripv-pill:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--g-chip) calc(var(--l, 1) * 100%), transparent); border-color: color-mix(in srgb, var(--foreground) 10%, transparent); }
 html.glass .tripv-card.is-open { border-color: color-mix(in srgb, var(--primary) 65%, transparent); }
 
 /* the same mark in the legend line, which explains it */
@@ -178,3 +178,31 @@ html.glass-fx .tripv-opt[aria-checked="true"] { background: transparent; border-
 @media (prefers-reduced-motion: reduce) {
   .tripv-title.card-title, .tripv-head.is-up .tripv-title.card-title { transform: none; }
 }
+
+/* ---- a chosen time (TEL-174, js/when.js): two pills over the options, the day line, and the panel that picks ---- */
+.tripv-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+.tripv-tools[hidden] { display: none; }
+.tripv-tools .tripv-pill { white-space: nowrap; }
+.tripv-day { margin: 0; color: var(--foreground); font-size: var(--text-sm); font-weight: var(--weight-semibold); text-align: center; opacity: var(--l, 1); }
+.tripv-day[hidden] { display: none; }
+.tripv-day::first-letter { text-transform: uppercase; }
+.tripv-when { --wh-row: 40px; /* js/when.js ROW */ display: flex; flex-direction: column; gap: var(--space-2); opacity: var(--l, 1); }
+.tripv-when .theme-row { padding: 0; }
+html.glass.glass-fx .tripv-when .theme-bar { margin: 0; }
+.tripv-when .theme-opt { font: inherit; font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 1.2; white-space: nowrap; }
+.wh-days .theme-opt { font-size: var(--text-sm); }
+.wh-days small { display: block; font-size: var(--text-xs); font-weight: var(--weight-medium); }
+.wh-wheel { position: relative; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: calc(var(--wh-row) * 3); padding: 0 var(--space-8, 32px);
+  border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--card); overflow: hidden; }
+.wh-wheel::before { content: ''; position: absolute; left: var(--space-2); right: var(--space-2); top: var(--wh-row); height: var(--wh-row); border-radius: var(--radius-md); background: var(--muted); }
+.wh-col { position: relative; height: 100%; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; scrollbar-width: none; padding-block: var(--wh-row); box-sizing: border-box; touch-action: pan-y; }
+.wh-col::-webkit-scrollbar { display: none; }
+.wh-col:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: var(--radius-md); }
+.wh-row { display: grid; place-items: center; height: var(--wh-row); scroll-snap-align: center; color: var(--muted-foreground); font-size: var(--text-lg); font-weight: var(--weight-medium); cursor: pointer; }
+.wh-row.on { color: var(--foreground); font-size: var(--text-2xl); font-weight: var(--weight-bold); }
+.wh-colon { position: relative; font-size: var(--text-2xl); font-weight: var(--weight-bold); }
+.wh-go { flex: none; width: 100%; }
+.wh-go[aria-disabled="true"] { opacity: .55; cursor: default; }
+html.glass .wh-wheel { background: color-mix(in srgb, var(--g-chip) calc(var(--l, 1) * 100%), transparent); border-color: color-mix(in srgb, var(--foreground) 10%, transparent); }
+html.glass .wh-wheel::before { background: color-mix(in srgb, var(--foreground) 7%, transparent); }
+[data-sheet="peek"] .tripv-when { pointer-events: none; }
