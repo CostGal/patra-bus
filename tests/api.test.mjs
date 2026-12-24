@@ -20,6 +20,8 @@ function rig(over = {}) {
     handler: null, // (call) => Response-like | Promise
     visibility: 'visible',
     listeners: new Set(),
+    online: true,
+    onlineListeners: new Set(),
   };
   const ok = (body) => ({ ok: true, status: 200, json: async () => body });
   w.ok = ok;
@@ -37,6 +39,12 @@ function rig(over = {}) {
     removeEventListener: (t, fn) => { if (t === 'visibilitychange') w.listeners.delete(fn); },
   };
   w.setVisibility = async (v) => { w.visibility = v; for (const fn of [...w.listeners]) fn(); await flush(); };
+  const win = {
+    addEventListener: (t, fn) => { if (t === 'online') w.onlineListeners.add(fn); },
+    removeEventListener: (t, fn) => { if (t === 'online') w.onlineListeners.delete(fn); },
+  };
+  w.goOffline = () => { w.online = false; w.handler = () => { throw new TypeError('offline'); }; };
+  w.goOnline = async (handler = () => ok(w.body())) => { w.online = true; w.handler = handler; for (const fn of [...w.onlineListeners]) fn(); await flush(); };
   w.advance = async (ms) => {
     const end = w.now + ms;
     for (;;) {
@@ -56,6 +64,8 @@ function rig(over = {}) {
     setTimeout: (fn, ms) => { const t = { id: w.nextId++, at: w.now + ms, fn }; w.timers.push(t); return t.id; },
     clearTimeout: (id) => { w.timers = w.timers.filter((t) => t.id !== id); },
     doc,
+    win,
+    offline: () => !w.online,
     demoDelayMs: 0,
     ...over,
   });
@@ -413,6 +423,84 @@ test('poller: errors keep the last good data and keep polling', async () => {
   assert.ok(updates.length >= 6);
 });
 
+// ---------- back online (TEL-68) ----------
+
+test('back online: a stop whose last try never left the phone is fetched at once', async () => {
+  const w = rig();
+  const { last } = watch(w);
+  await flush();
+  w.goOffline();
+  await w.advance(POLL_MS);
+  assert.equal(w.calls.length, 2);
+  assert.equal(last().error.kind, 'network');
+  await w.advance(3000); // inside the 15 s floor of the failed try
+  await w.goOnline();
+  assert.equal(w.calls.length, 3, 'no wait');
+  assert.equal(last().error, null);
+  assert.equal(last().data.fetchedAt, w.now);
+  assert.equal(last().nextAt, w.now + POLL_MS, 'the 20 s rhythm starts again from here');
+  await w.advance(POLL_MS - 1);
+  assert.equal(w.calls.length, 3, 'the old timer is gone');
+  await w.advance(1);
+  assert.equal(w.calls.length, 4);
+});
+
+test('back online: the 15 s floor still holds after a try that reached the server', async () => {
+  const w = rig();
+  watch(w);
+  await flush();
+  await w.advance(4000);
+  w.goOffline();
+  await w.advance(2000); // offline and back between two polls
+  await w.goOnline();
+  assert.equal(w.calls.length, 1, 'too soon');
+  await w.advance(MIN_GAP_MS - 6000 - 1);
+  assert.equal(w.calls.length, 1);
+  await w.advance(1);
+  assert.equal(w.calls.length, 2, 'at the floor, not at the next 20 s poll');
+});
+
+test('back online too early: one more try at the floor, then the normal 20 s', async () => {
+  const w = rig();
+  const { last } = watch(w);
+  await flush();
+  w.goOffline();
+  await w.advance(POLL_MS);
+  const dead = () => { throw new TypeError('not yet'); };
+  await w.goOnline(dead);
+  assert.equal(w.calls.length, 3);
+  assert.equal(last().nextAt, w.now + MIN_GAP_MS);
+  await w.advance(MIN_GAP_MS);
+  assert.equal(w.calls.length, 4);
+  assert.equal(last().nextAt, w.now + POLL_MS);
+});
+
+test('back online: a connection that flaps never beats the floor', async () => {
+  const w = rig();
+  watch(w);
+  await flush();
+  w.goOffline();
+  await w.advance(POLL_MS);
+  await w.goOnline(); // reaches the server
+  const n = w.calls.length;
+  for (let i = 0; i < 5; i++) { w.goOffline(); await w.advance(1000); await w.goOnline(); }
+  assert.equal(w.calls.length, n);
+});
+
+test('back online while the page is hidden: nothing until it is seen, then at once', async () => {
+  const w = rig();
+  watch(w);
+  await flush();
+  w.goOffline();
+  await w.advance(POLL_MS);
+  await w.setVisibility('hidden');
+  await w.advance(2000);
+  await w.goOnline();
+  assert.equal(w.calls.length, 2);
+  await w.setVisibility('visible');
+  assert.equal(w.calls.length, 3);
+});
+
 test('poller shares the global memo: a recent fetch by someone else is reused and the cadence aligns to it', async () => {
   const w = rig();
   await fetchLive('1011'); // e.g. the nearby card
@@ -434,6 +522,7 @@ test('poller: destroy stops everything and detaches the listener', async () => {
   const n = updates.length;
   poller.destroy();
   assert.equal(w.listeners.size, 0);
+  assert.equal(w.onlineListeners.size, 0);
   assert.equal(w.timers.length, 0);
   await w.advance(POLL_MS * 3);
   await w.setVisibility('hidden');

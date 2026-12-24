@@ -156,6 +156,7 @@ export function arrivalTile(v, fetchedAt, { compact = false, now = Date.now(), l
     const rem = remainingSec(v, fetchedAt, t0);
     const text = etaTxt(rem);
     el.classList.toggle('atile-now', rem < NOW_SEC);
+    num.classList.toggle('atile-long', rem >= 3600);
     if (text === lastText) return;
     lastText = text;
     num.textContent = text;
@@ -226,6 +227,8 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
   let filter = null; // lineCode or null
   let showAll = false;
   let stale = false;
+  const isOffline = () => navigator.onLine === false;
+  let offline = isOffline();
   let retryPending = false;
   let tiles = []; // { v, el } for the tiles currently shown
   let timer = null;
@@ -330,7 +333,8 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
   // Loading / error / empty / loaded / stale, spoken once per change of kind, never on a routine 20 s poll (WCAG 4.1.3).
   const status = h('p', { class: 'visually-hidden', role: 'status' });
   const codeLine = h('p', { class: 'stopv-code' }, t('Στάση {code}', { code }));
-  root.append(head, banner, chipBar, acts, body, h('footer', { class: 'stopv-foot' }, foot, refreshBtn), codeLine, status);
+  // under the chips, not over them: at low they are measured from their row up to the name (placeChips)
+  root.append(head, chipBar, acts, banner, body, h('footer', { class: 'stopv-foot' }, foot, refreshBtn), codeLine, status);
   // where the chips go at low (TEL-227): centred on the line under the name, at 85% (LOW_SCALE), as many as fit.
   // Measured with the bar without its transform; css/glass.css moves and scales it by (1 - --l) of that, around the
   // first badge (--pk-ox), so it travels with the sheet.
@@ -448,6 +452,7 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
           icon('alert'), h('p', { class: 'stopv-state-title' }, title),
           h('p', { class: 'stopv-state-sub' }, sub), retryButton()));
       }
+      body.querySelector('.stopv-state').toggleAttribute('data-offline-said', offline && st.error.kind === 'network');
       say(`error:${sub}`, `${title}. ${sub}`);
     } else if (!all.length) {
       body.replaceChildren(h('div', { class: 'stopv-state' },
@@ -480,7 +485,8 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
         wantStats();
       }
       const nLive = all.filter((v) => v.live).length;
-      say(stale ? 'stale' : 'ok', stale ? t('Παλιά δεδομένα: οι χρόνοι μπορεί να μην ισχύουν.')
+      say(offline ? 'offline' : stale ? 'stale' : 'ok', offline ? t('Δεν υπάρχει σύνδεση με το διαδίκτυο.')
+        : stale ? t('Παλιά δεδομένα: οι χρόνοι μπορεί να μην ισχύουν.')
         : all.length === 1 ? t('{n} άφιξη, {live} με ζωντανή θέση', { n: 1, live: nLive })
         : t('{n} αφίξεις, {live} με ζωντανή θέση', { n: all.length, live: nLive }));
     }
@@ -505,8 +511,13 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
   function paintDynamic(now) {
     const data = st.data;
     const age = data ? (now - data.fetchedAt) / 1000 : 0;
-    banner.hidden = !(data && stale);
-    if (!banner.hidden) bannerText.textContent = t('Παλιά δεδομένα: ενημερώθηκαν πριν {age}.', { age: ageWords(age) }) + (st.error ? ` ${errText(st.error)}` : '');
+    // Offline is said once (TEL-69): here, at once, with how old the times are; the note over the map hides (app.css).
+    // Nothing to press: the poller fetches by itself when the connection is back.
+    banner.hidden = !(data && (stale || offline));
+    banner.toggleAttribute('data-offline-said', offline);
+    bannerBtn.hidden = offline;
+    if (!banner.hidden) bannerText.textContent = offline ? t('Χωρίς σύνδεση · ενημερώθηκε πριν {age}', { age: ageWords(age) })
+      : t('Παλιά δεδομένα: ενημερώθηκαν πριν {age}.', { age: ageWords(age) }) + (st.error ? ` ${errText(st.error)}` : '');
     const wait = st.nextAt ? secsUntil(st.nextAt, now) : 0;
     const label = st.loading ? t('Ανανέωση…') : retryPending && wait > 0 ? t('Νέα προσπάθεια σε {when}', { when: secWord(wait) }) : t('Δοκίμασε ξανά');
     for (const b of [bannerBtn, ...body.querySelectorAll('.stopv-retry')]) {
@@ -518,9 +529,10 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
     const bits = [];
     if (DEMO) bits.push(t('δεδομένα προσομοίωσης'));
     if (data) bits.push(t('Ενημερώθηκε πριν {age}', { age: ageWords(age) }));
-    if (st.loading) bits.push(t('ανανέωση…'));
+    if (offline) { /* the banner says the rest */ }
+    else if (st.loading) bits.push(t('ανανέωση…'));
     else if (st.nextAt) bits.push(t('ανανέωση σε {when}', { when: secWord(wait) }));
-    if (st.error && data) bits.push(t('η τελευταία ανανέωση απέτυχε'));
+    if (st.error && data && !offline) bits.push(t('η τελευταία ανανέωση απέτυχε'));
     foot.textContent = bits.join(' · ');
   }
 
@@ -567,6 +579,9 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
   }
   document.addEventListener('visibilitychange', onVisibility);
   onVisibility();
+  const onNet = () => { if (isOffline() !== offline) { offline = !offline; render(); } };
+  window.addEventListener('online', onNet);
+  window.addEventListener('offline', onNet);
   render();
 
 
@@ -576,6 +591,8 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
       clearInterval(timer);
       clearTimeout(sayTimer);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onNet);
+      window.removeEventListener('offline', onNet);
       unsubStore();
       chipRO.disconnect();
       tMO.disconnect();

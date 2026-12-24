@@ -8,6 +8,29 @@ The list of features (keep / cut / later) is the Notion card TEL-216.
 - Reports are kept 12 months (Kostas, 2026-12-22) and the server deletes the older ones by itself (Kostas, 2026-12-24).
   The privacy text promises it, so this goes to users no later than the privacy page.
 
+## 2026-12-22: the 1.0 scope is locked (TEL-216)
+- Kostas chose, topic by topic, what goes into 1.0. This replaces parts A and B of the 2026-12-05 list below.
+- **For whom:** first the daily rider in Patras. Corfu stays as it is.
+- **After the lock** a new idea goes in only if something of the same size comes out. Bugs are always fixed.
+- **Trip A→B:** one suggested trip (live first), on foot up to 1 km, «Λιγότερο περπάτημα», search with a house number,
+  choice of time («Φύγε στις» / «Φτάσε ως»), and step-by-step guidance during the trip.
+- **Notifications:** arrival reminder and «Θα κατέβω σε…» (entry below), and also a button inside the trip.
+- **Stop and bus:** two arrivals in the mid position, a clear mark of which stop you are looking at, a small live badge in
+  the low position, and the bus page designed again from the start.
+- **Map:** the missing houses, and places.
+- **Feedback:** a report button on the stop that says «Το λάβαμε» (no reply to the rider in 1.0), and an anonymous
+  rating that asks by itself, once, after some days of use.
+- **Base:** no lag on Android and cheap phones, lighter in iPhone Low Power Mode, arrivals refresh when the internet
+  returns, privacy page, correct stops and roads, one final check on iPhone and Android.
+- **Name:** a new name and logo come before 1.0.
+- **Last, before the final phone check:** one full pass over the whole UI, every screen from the start (Kostas,
+  2026-12-23). It begins when every other 1.0 item is in.
+- **Statistics:** the anonymous counters start off, and the app asks first, with one quick question that does not annoy.
+  Until that is built, CLAUDE.md rule 4 stays as it is.
+- **Everything is ready by 2027-02-15** (Kostas, 2026-12-23, final): 1.0 and the mockups for the investor presentation,
+  which stay their own group. Each card's date is in Notion. Everything the user sees is in by 2027-01-31.
+- **After 1.0, no date:** stop and street names in Latin letters.
+
 ## 2026-12-14: the arrival reminder and the get-off alert work with the app closed, by Web Push (TEL-449)
 - **Web Push, in 1.0** (Kostas, 2026-12-09). Both should work as close as possible to the real app, also with the app
   closed, so real use can be tested. This replaces the research proposal of «open screen only, no server».

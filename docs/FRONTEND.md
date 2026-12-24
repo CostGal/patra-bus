@@ -8,6 +8,8 @@ How the phone app in `web/` is built and what it keeps on the device. `web/` is 
 - Vanilla JavaScript with ES modules. No build step, no framework, so what is in `web/` is what the browser runs.
 - The map is MapLibre GL JS 4.7.1, copied into `web/vendor/maplibre-gl/` (not loaded from a CDN), with OpenFreeMap styles
   (`liberty` for light, `fiord` for dark, `map.js:9-12`).
+- On Android the map's canvas is drawn at 1.5 pixels per point at most (`mapPixelRatio` in `platform.js`, TEL-411): it is what
+  costs most on cheap phones. iPhone and computers use the screen's own sharpness.
 - The site is served from `/patra-bus/` on GitHub Pages, so every path inside `web/` is relative (`./data/…`, `sw.js`,
   `start_url: "./"`). A path starting with `/` breaks the live site.
 - One CSS file and one `i18n-en-<feature>.js` per feature (`css/report.css`, `i18n-en-report.js`), so two people do not edit the
@@ -128,6 +130,9 @@ the usage keys (`KEEP_ON_RESET`, line 35), but no screen calls it today.
   shares one request between callers, so no screen can ask the Worker more often than that.
 - `createLivePoller` (`api.js:189`) asks every 20 s (`POLL_MS`) and only while the page is visible (`visible()` line 201,
   `onVisibility` line 240); it stops on `visibilitychange` and resumes with a fetch if the last attempt is older than 15 s.
+- Back online (TEL-68): on the browser's `online` event every poller fetches at once. An attempt that failed while the phone
+  had no network never reached the Worker, so it does not count for the 15 s; any other attempt does, and the fetch waits
+  for the 15 s. If that first fetch fails (phones often say «online» too early), one more follows 15 s later.
 - Data older than 60 s is "stale" (`STALE_MS`). `fetchStats` asks the Worker for typical delays, remembered 10 min per route and stop.
 - `API_BASE` (`api.js:24-26`) is `http://localhost:8787` on `localhost`/`127.0.0.1`, otherwise the deployed Worker at its custom domain `https://api.projectcodehq.com` (TEL-435, v0.9.5).
 - `?debug` puts `window.__app` (`map`, `sheet`, `ctx`, `data`) on the page (`app.js:818`).
@@ -158,7 +163,8 @@ The dictionary does not look at the city, so a Corfu word that is in it is accen
   OSRM and Photon are never cached.
 - `CACHE` (`sw.js:4`) is rewritten at deploy by `scripts/stamp-cache.mjs`; nobody bumps it by hand. The committed value stays.
 - There is no offline map download any more; only the runtime map cache above exists.
-- `app.js:836-839` registers it after load. A page offline shows a pill (`app.js:296-309`).
+- `app.js:836-839` registers it after load. A page offline shows a pill over the map (`#offline-pill`), unless
+  the sheet says it itself (`[data-offline-said]`: the stop's banner or error, the bus's banner) and is at mid or up (TEL-69).
 
 ## 10. Boot screen, first run, welcome, problem report
 - **Boot screen** (TEL-255, variant C «Σήμα LIVE»; `index.html` `#boot` and its inline head script, `css/boot.css`,
