@@ -36,7 +36,7 @@ with an optional city prefix: `#/corfu/stop/801`.
 |---|---|---|---|
 | `#/` | `app.js` (`mountHome`) + `home-view.js` | the search in the sheet; Places and recents at mid, favourites with their next arrival at up (section 12) | 730, 508 |
 | `#/stop/{code}` | `arrivals-view.js` | arrival tiles for one stop (LIVE or ΠΡΟΓΡ.) | 684 |
-| `#/bus/{vehicleCode}?route=&stop=` | `bus-view.js` | one bus as a timeline of stops, anchored on the stop it was opened from | 697 |
+| `#/bus/{vehicleCode}?route=&stop=` | `bus-view.js` | one bus in three rows: the bus, my stop (the one it was opened from), the terminus; «Όλες οι στάσεις» opens the rest. The map shows only the road from the bus to my stop (`roadAhead`), the bus and the minutes, and zooms in as the bus comes closer until the user moves it | 697 |
 | `#/favorites` | `app.js` (`mountFavorites`) | saved stops | 717 |
 | `#/pin?lat=&lng=` | `app.js` (`mountPin`) | stops within 1.5 km of a long-pressed point | 721 |
 | `#/place?id=home\|work\|new\|<id>` | `place-view.js` | set or change a saved place in the sheet (TEL-239) | — |

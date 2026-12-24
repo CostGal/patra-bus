@@ -509,7 +509,6 @@ html.glass .stopv-chipbar > .g-lens { opacity: var(--l, 1); }
   html.glass .sheet .stopv-chips { margin-right: 0; }
 }
 /* dots on a line drawing must hide the line behind them */
-html.glass .bv-dot { background: var(--g-card); }
 
 /* ---------- fallbacks: solid, no blur, no light effects ---------- */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {

@@ -77,6 +77,45 @@ export function closestOnPath(coords, p) {
   return best;
 }
 
+// Where each point sits along the path, in order: positions (segment index + fraction) that never go back, so a road
+// driven twice (a loop, there and back) gives each stop its own pass. The set with the smallest total distance.
+export function placeOnPath(coords, pts) {
+  const segs = (coords?.length || 0) - 1;
+  if (segs < 1 || !pts?.length) return [];
+  const len = Array.from({ length: segs }, (_, s) => pathLength([coords[s], coords[s + 1]]));
+  let cost = new Array(segs).fill(0);
+  const near = [], from = [];
+  pts.forEach((p, j) => {
+    const next = [], back = [], hits = [];
+    let best = -1; // the cheapest segment before s for the point before
+    for (let s = 0; s < segs; s++) {
+      const c = closestOnPath([coords[s], coords[s + 1]], p);
+      // both points on this segment: this one may not sit behind the one before it
+      const same = cost[s] + (j ? Math.max(0, near[j - 1][s] - c.t) * len[s] : 0);
+      const earlier = best >= 0 && cost[best] < same;
+      hits.push(c.t); back.push(earlier ? best : s); next.push((earlier ? cost[best] : same) + c.meters);
+      if (best < 0 || cost[s] < cost[best]) best = s;
+    }
+    near[j] = hits; from[j] = back; cost = next;
+  });
+  let s = cost.indexOf(Math.min(...cost));
+  const at = [];
+  for (let j = pts.length - 1; j >= 0; j--) { at[j] = s + near[j][s]; s = from[j][s]; }
+  for (let j = 1; j < at.length; j++) at[j] = Math.max(at[j], at[j - 1]); // two points on one segment
+  return at;
+}
+// The part of the path between two such positions.
+export function cutPath(coords, from, to) {
+  const at = (k) => {
+    const i = Math.min(Math.floor(k), coords.length - 2), a = coords[i], b = coords[i + 1], f = k - i;
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+  };
+  const out = [at(from)];
+  for (let i = Math.floor(from) + 1; i < to; i++) out.push(coords[i]);
+  out.push(at(to));
+  return out;
+}
+
 // ---- nearest stops: uniform grid index, cached per stops array ----
 const CELL_M = 250;
 const MAX_RING = 40; // 10 km; beyond that fall back to a linear scan

@@ -422,6 +422,10 @@ html.glass .sheet:has(.fav-view) .sheet-handle { height: 6px; padding-top: 5px; 
 .mk-board { background: var(--primary); color: var(--primary-foreground); }
 .mk-alight { background: #202124; color: #fff; }
 .mk-board .icon, .mk-alight .icon { --icon: 17px; }
+.veh-pin .veh-badge, .mk-me { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px 0 8px; border: 0; border-radius: var(--radius-full); font-size: 17px; line-height: 1; font-weight: 800; white-space: nowrap; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
+.veh-pin .icon, .mk-me .icon { --icon: 20px; stroke-width: 2.4; }
+.mk-me { background: var(--card); color: var(--foreground); border: 1px solid var(--border); }
+.mk-me .icon { color: var(--live); }
 .mk-dest svg, .mk-pin svg { display: block; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .45)); }
 .mk-label {
   position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); max-width: 160px; padding: 2px var(--space-2); border-radius: var(--radius-md);
