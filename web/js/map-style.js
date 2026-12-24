@@ -1,6 +1,9 @@
 // Our map look (TEL-229): cream by day, Harbor by night, on top of OpenFreeMap's "liberty" style.
 // styleFor() is a pure function from the provider's style to ours. A layer the provider renames is simply not restyled:
 // the map keeps working. Same tiles, same provider, same attributions (CLAUDE.md rule 5). No new service or key.
+// addHouses() adds the houses OpenStreetMap lacks, from our own files.
+
+import { CITIES, dataDir } from './cities.js';
 
 export const BASE_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
@@ -104,6 +107,15 @@ function useOurFont(style) {
   }
 }
 
+const buildingShadow = (c) => ({
+  minzoom: 14.5,
+  paint: {
+    'fill-color': c.shadow, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, 0.55],
+    'fill-translate': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0.6, 0.8]], 18, ['literal', [2, 2.6]]],
+    'fill-translate-anchor': 'viewport',
+  },
+});
+
 // The provider's style in, ours out. Never changes its input.
 export function styleFor(base, theme, lang) {
   if (!Array.isArray(base?.layers)) return base;
@@ -128,14 +140,7 @@ export function styleFor(base, theme, lang) {
       l.paint['text-halo-color'] = c.halo;
     }
     if (l.id === 'building') {
-      layers.push({
-        id: 'building-shadow', type: 'fill', source: SOURCE, 'source-layer': 'building', minzoom: 14.5,
-        paint: {
-          'fill-color': c.shadow, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, 0.55],
-          'fill-translate': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0.6, 0.8]], 18, ['literal', [2, 2.6]]],
-          'fill-translate-anchor': 'viewport',
-        },
-      });
+      layers.push({ id: 'building-shadow', type: 'fill', source: SOURCE, 'source-layer': 'building', ...buildingShadow(c) });
       l.paint['fill-color'] = c.building;
       l.paint['fill-outline-color'] = c.edge;
     }
@@ -158,6 +163,25 @@ export function styleFor(base, theme, lang) {
   }
   style.layers = layers;
   return style;
+}
+
+// The houses OpenStreetMap lacks (TEL-497, scripts/build-houses.mjs), drawn exactly like the provider's buildings and
+// right above them. One source per city; its bounds keep the map from asking for tiles of the other city. A tile with no
+// such houses has no file: MapLibre takes the 404 as an empty tile. Call on every style load.
+export function addHouses(map, theme) {
+  const { layers } = map.getStyle();
+  const i = layers.findIndex((l) => l.id === 'building');
+  if (i < 0) return;
+  const c = paletteFor(theme);
+  const like = layers[i];
+  const above = layers[i + 1]?.id;
+  for (const { id, bbox: b, ...rest } of Object.values(CITIES)) {
+    const source = `houses-${id}`;
+    const dir = new URL(`${dataDir({ id, ...rest })}houses/`, document.baseURI).href;
+    map.addSource(source, { type: 'vector', tiles: [`${dir}{z}/{x}/{y}.pbf`], minzoom: 14, maxzoom: 14, bounds: [b.west, b.south, b.east, b.north] });
+    map.addLayer({ id: `${source}-shadow`, type: 'fill', source, 'source-layer': 'houses', ...buildingShadow(c) }, 'building');
+    map.addLayer({ id: source, type: 'fill', source, 'source-layer': 'houses', minzoom: 14, paint: like.paint }, above);
+  }
 }
 
 function placeIcon(color, disc, glyph) {
