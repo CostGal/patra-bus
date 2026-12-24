@@ -35,7 +35,8 @@ Vanilla JS, no animation library: springs are implemented in a small local helpe
 - Concentric corners (TEL-225): a surface inside another has a smaller radius, one step (8 px) per level: sheet `--radius-sheet` 28 → cards/tiles in it `--radius-card` 20 → blocks inside a card `--radius-inner` 12. Buttons, chips, inputs and badges keep their own shape (pills stay pills).
 - Never stack translucent on translucent. Text on materials: slightly heavier weight, full-contrast colour.
 - Scroll edges: fade content under sticky headers with a mask, no 1 px divider lines.
-- Modal = dim scrim; non-blocking panels (the sheet) = no scrim.
+- Modal = dim scrim; non-blocking panels (the sheet) = no scrim. One exception (TEL-501): the one-time question about the
+  counts dims the map lightly without blocking it; the sheet stays bright and touching the map lifts the dim.
 - `prefers-reduced-transparency: reduce` → solid surfaces, no blur. `prefers-contrast: more` → solid + defined border.
 - Glass UI (TEL-83, on for everyone since 2026-10-29, `web/css/glass.css` + `web/js/glass.js`), aimed at Apple's Liquid Glass:
   **glass** = floating chrome over the map (☰, locate FAB, sheet / side panel, menu popover, setup and

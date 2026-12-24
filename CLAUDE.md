@@ -39,8 +39,10 @@ Code and docs cite these by number ("CLAUDE.md rule 4"), so the numbers stay as 
    `active_week` at most once a week (Monday to Sunday, Athens time), `returned_week` once a week, on the first open of
    a week, only when the device also sent `active_week` the week before, and `active_month` at most once a calendar month
    per device, `new_device` once, the first time the app ever opens on that device, and `install` once, the first time
-   it opens as an installed app. The device remembers only that it already sent each one. Nothing is sent when the user
-   switched it off in Settings or the browser sends Global Privacy Control. Previews and localhost are not counted. The
+   it opens as an installed app. The device remembers only that it already sent each one. Off by default (Kostas,
+   2026-12-22, TEL-501): nothing is sent until the user answers «Ναι» to the one question the app asks, or switches it on
+   in Settings. No answer counts as «Όχι» and the app does not ask again. Nothing is sent either when the browser sends
+   Global Privacy Control. Previews and localhost are not counted. The
    worker counts by itself, from requests it already serves and only when it really calls citybus.gr (a cache miss):
    `feedback`; `upstream` (live calls to citybus.gr), `upstream_fail` (calls that failed or timed out), `live_arr` and
    `sched_arr` (arrivals it returned as live or as scheduled). These carry nothing from the device, so the Settings
