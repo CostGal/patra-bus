@@ -358,8 +358,9 @@ export function createSheet(root, { onSnap, onMove, follow = [] } = {}) {
   // Body gestures (touch only): drag the sheet when it is not full, or when full and scrolled to the top.
   let t0 = null;
   body.addEventListener('touchstart', (e) => {
-    // a touch & hold on a button (not on a list row) is a press, never a drag of the sheet (TEL-227)
-    if (inert() || e.touches.length !== 1 || e.target.closest?.('button, [role="button"]')) { t0 = null; return; }
+    // a touch & hold on a button (not on a list row) is a press, never a drag of the sheet (TEL-227);
+    // [data-own-scroll]: a part that scrolls by itself, as the hour wheel (TEL-174)
+    if (inert() || e.touches.length !== 1 || e.target.closest?.('button, [role="button"], [data-own-scroll]')) { t0 = null; return; }
     t0 = { x: e.touches[0].clientX, y: e.touches[0].clientY, mode: 'undecided' };
   }, { passive: true });
   body.addEventListener('touchmove', (e) => {

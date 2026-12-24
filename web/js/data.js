@@ -80,6 +80,14 @@ export function loadShapes(c = city()) {
   return shapesPromises.get(id);
 }
 
+// The operator's timetable (TEL-174, js/timetable.js); null for a city without one (only Patras has it). A failure may be
+// transient, so the next call asks again.
+let timetablePromise = null;
+export function loadTimetable(c = city()) {
+  if (c.id !== 'patra') return Promise.resolve(null);
+  return (timetablePromise ||= getJSON(dataDir(c) + 'timetable.json').catch(() => { timetablePromise = null; return null; }));
+}
+
 // Ordered Stop objects of a route ([] for an unknown route).
 export function stopsOfRoute(data, routeCode) {
   const r = data.routeByCode.get(String(routeCode));

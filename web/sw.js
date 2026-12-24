@@ -82,6 +82,8 @@ const SHELL = [
   'js/geo.js',
   'js/walk.js',
   'js/trip.js',
+  'js/timetable.js',
+  'js/when.js',
   'js/guide.js',
   'js/trip-map.js',
   'js/trip-view.js',
@@ -143,6 +145,7 @@ const SHELL = [
 const OPTIONAL = [
   'data/routes.json',
   'data/shapes.json',
+  'data/timetable.json',
   'data/corfu/routes.json', // generated per city; a city without them just has no route order / drawn lines
   'data/corfu/shapes.json',
   'fixtures/live-1011.json',

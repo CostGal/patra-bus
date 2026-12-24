@@ -2,7 +2,7 @@
 // Views are lazy-loaded modules with `mountX(container, ctx, params) -> { destroy() }` (docs/FRONTEND.md, section 2).
 import './boot-city.js'; // must stay first: picks the active city before any other module reads it
 import { h, icon, toast, lineBadge, cardHead } from './ui.js';
-import { loadData, searchStops } from './data.js';
+import { loadData, loadTimetable, searchStops } from './data.js';
 import { bootScreen } from './boot.js';
 import { createMapLater } from './map.js';
 import { createSheet } from './sheet.js';
@@ -927,7 +927,7 @@ function makeTripPlan(dest, back) {
   const walkCache = new Map();
   const prefer = new Map(); // the "sticky bus" of each itinerary
   let start = null;
-  return async function plan({ onUpdate, lessWalk = false } = {}) {
+  return async function plan({ onUpdate, lessWalk = false, when = null } = {}) {
     tripCtl?.abort();
     const ctl = (tripCtl = new AbortController());
     const { signal } = ctl;
@@ -947,15 +947,22 @@ function makeTripPlan(dest, back) {
       throw abortError();
     }
     if (!start || haversine(start, fix) >= TRIP_KEEP_M) start = { lat: fix.lat, lng: fix.lng };
-    const [{ planTrips }, walk] = await Promise.all([import('./trip.js'), import('./walk.js')]);
+    const [{ planTrips, retime, FAR_WALK_M }, walk] = await Promise.all([import('./trip.js'), import('./walk.js')]);
     if (signal.aborted) throw abortError();
-    const res = await planTrips(data,
-      { lat: start.lat, lng: start.lng, name: null },
-      { lat: dest.lat, lng: dest.lng, name: dest.name },
-      {
-        deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate },
-        signal, walkCache, prefer, onUpdate, lessWalk,
-      });
+    const from = { lat: start.lat, lng: start.lng, name: null };
+    const to = { lat: dest.lat, lng: dest.lng, name: dest.name };
+    const opts = {
+      deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate },
+      signal, walkCache, prefer, onUpdate, lessWalk,
+    };
+    if (when) { // a chosen time (TEL-174): from the timetable, no live request
+      const [{ planAt }, tt] = await Promise.all([import('./timetable.js'), loadTimetable()]);
+      if (!tt) throw new Error('timetable missing');
+      const res = await planAt({ planTrips, retime, farWalkM: FAR_WALK_M }, data, tt, from, to, when, opts);
+      if (signal.aborted) throw abortError();
+      return res;
+    }
+    const res = await planTrips(data, from, to, opts);
     prefer.clear();
     for (const it of res.itineraries || []) {
       const key = it.legs?.find((l) => l.kind === 'bus')?.key;
@@ -1212,7 +1219,7 @@ async function route() {
       const lineFor = (code) => data.lineByCode.get(String(code));
       await mount(() => import('./trip-view.js'), (m) => m.mountTrip(content, ctx, {
         lessWalk: !!getSettings().lessWalk, onLessWalk: (on) => setSetting('lessWalk', on),
-        dest: dest.name, plan, lineFor, onBack: () => navigate(back), onOtherDest: tripOtherDest,
+        dest: dest.name, plan, lineFor, timetable: loadTimetable(), onBack: () => navigate(back), onOtherDest: tripOtherDest,
       }));
       break;
     }

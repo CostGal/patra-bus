@@ -78,6 +78,8 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   OpenStreetMap bus stops from Photon are dropped (our stops cover them). A Photon place whose name starts with
   the query gets `exact: true` and goes first; then the search list shows «Τόποι» above «Στάσεις», unless a
   stop's name starts with the query or its code is the query (TEL-161).
+- **A chosen time** (TEL-174): `when.js` (the panel, opened by `trip-view.js`) and `timetable.js` (pure: which service runs
+  on a day, and `planAt()`, which feeds `planTrips()` the timetable in place of the live answer). No live request is made.
 - **Step by step**: `guide.js` (opened by `trip-view.js`; compares the position with the stops on the device, polls one stop at a time).
 - **Vehicle**: `bus-view.js`, `data.js` (loads stops, lines, routes; search ranking).
 - **Storage, settings, share**: `store.js` (the main blob), `settings-view.js`, `share.js` (Web Share, else clipboard),
@@ -118,6 +120,12 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   shops in Overture Maps. Built by `npm run build-addresses` (`-- --city=corfu`), committed, loaded only when someone
   searches a street with a number. On 2026-12-22, with a fifth of the shops held out: Patras half within 15 m, 81% within
   100 m, no answer for about 3 in 10; Corfu 19 m, 75%, about 4 in 10. It holds no shop name or phone.
+- `timetable.json` (Patras only, `loadTimetable()`): departures from the first stop of each route, per kind of day. Built by
+  `node scripts/build-timetable.mjs` from `scripts/timetables/patras.json`, which was read by hand from the operator's pages
+  on 2026-12-24. **By hand, too:** the end of the holiday service (assumed 7/1/2027), the public holidays without a notice
+  (assumed Sundays) and `validTo` (15/6/2027; after it the «Τώρα» button disappears). The normal weekday times were
+  hidden in the pages on that day: check them again after the holidays. Trips whose variant has no route in the app are left
+  out (`-v` lists them).
 - `shapes.json` (drawn line geometry) is loaded on demand by `loadShapes()`; a city without it just has no drawn lines.
 - `web/fixtures/live-1011.json` is one real upstream answer, used by `?demo` as a fallback.
 - Codes are strings and keep leading zeros (Corfu route `093` is not `93`). Never turn a code into a number. Stop codes repeat
