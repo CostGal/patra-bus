@@ -282,7 +282,7 @@ export function createMap(container, opts = {}) {
     const lineFilter = ['in', ['geometry-type'], ['literal', ['LineString', 'MultiLineString']]];
     map.addSource(src, { type: 'geojson', data: o.fc });
     // a trip in dark mode: a deeper blue than the pale accent, so the white edge shows (Kostas, TEL-178)
-    const color = o.style.color || (o.style.top && theme === 'dark' ? '#3b82f6' : c.accent);
+    const color = o.style.color || (o.style.top ? (theme === 'dark' ? '#3d7bff' : '#0b5cff') : c.accent); // a true blue (Kostas, TEL-178)
     if (o.style.kind === 'stops') { // the stops a ride passes: small rings on the line
       map.addLayer({
         id: `${src}-line`, type: 'circle', source: src, minzoom: 12,
@@ -589,14 +589,21 @@ export function createMap(container, opts = {}) {
     // Zoom worked out from the points' size on screen now. cameraForBounds adds the map's current padding to the one it
     // is given, so after one padded move it found no fit and fell back to an unpadded fitBounds (TEL-178).
     try {
+      // The same room on every side, counted from the marks' edges: a stop or your dot is ~18 px wide around its point,
+      // a destination pin rises ~40 px above it. So the top gets the pin's height more, and the points' box is
+      // centred in what is left, which puts both ends at the same distance from the edges (Kostas, TEL-178).
+      const ins = { top: m + 40, bottom: m + 18, left: m + 18, right: m + 18 };
       const nw = map.project(b.getNorthWest()), se = map.project(b.getSouthEast());
       const w = Math.max(Math.abs(se.x - nw.x), 1), hgt = Math.max(Math.abs(se.y - nw.y), 1);
-      const availW = container.clientWidth - sp.left - sp.right - 2 * m, availH = container.clientHeight - sp.top - sp.bottom - 2 * m - 24; // +24: pins grow upwards
+      const availW = container.clientWidth - sp.left - sp.right - ins.left - ins.right;
+      const availH = container.clientHeight - sp.top - sp.bottom - ins.top - ins.bottom;
+      if (availW < 40 || availH < 40) return; // the next resize or snap refits
       const zoom = Math.min(maxZoom, map.getZoom() + Math.log2(Math.min(availW / w, availH / hgt)));
       if (!Number.isFinite(zoom)) throw new Error('no fit');
       const c = b.getCenter();
       const big = Math.abs(zoom - map.getZoom()) > 1.5 || metersBetween(api.getCenter(), { lat: c.lat, lng: c.lng }) > 1500;
-      const to = { center: c, zoom, bearing: map.getBearing(), padding: sp, essential: false };
+      const offset = [(ins.left - ins.right) / 2, (ins.top - ins.bottom) / 2]; // from the centre of the clear area
+      const to = { center: c, zoom, bearing: map.getBearing(), padding: sp, offset, essential: false };
       if (big) map.flyTo({ ...to, duration: 1200, curve: 1.2 }); // one smooth arc out and in, not a jump (TEL-178)
       else map.easeTo({ ...to, duration: 700 });
     } catch { map.fitBounds(b, { maxZoom, duration: 0 }); }
