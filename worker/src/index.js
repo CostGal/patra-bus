@@ -4,7 +4,7 @@ import { parseRoute } from './routes.js';
 import { CountersBase, MAX_ADD, recordCount, recordCounts } from './counters.js';
 import { adminRoute } from './admin.js';
 import { corsOriginFor, isAllowedOrigin, isPatternOrigin } from './origin.js';
-import { MAX_REPORT_BYTES, ForwardError, forwardReport, takeDailySlot } from './report.js';
+import { CLEAN_KEY, MAX_REPORT_BYTES, ForwardError, cleanReports, forwardReport, takeDailySlot } from './report.js';
 import { validateReport, isHoneypot } from '../../web/js/report.js';
 import { CITIES, DEFAULT_CITY, apiBase, isCity } from '../../web/js/cities.js';
 import { versionBody } from './version.js';
@@ -542,7 +542,9 @@ export default {
         const cities = {};
         for (const id of Object.keys(CITIES)) cities[id] = { tokenExp: (await env.KV.get(`token/${id}`, 'json'))?.exp ?? null };
         // tokenTimer (TEL-149): this worker renews tokens on a timer, so the health check may alert on a missing one.
-        return json(cors, { ok: true, tokenExp: cities[DEFAULT_CITY]?.tokenExp ?? null, cities, tokenTimer: true, now: Date.now() });
+        // reportClean: the last daily run that deletes reports past 12 months (report.js), null before the first one.
+        const reportClean = await env.KV.get(CLEAN_KEY, 'json');
+        return json(cors, { ok: true, tokenExp: cities[DEFAULT_CITY]?.tokenExp ?? null, cities, tokenTimer: true, reportClean, now: Date.now() });
       }
       if (pathname === '/version') return json(cors, versionBody(env), 200, { 'Cache-Control': 'no-store' });
       const route = parseRoute(pathname);
@@ -580,8 +582,9 @@ export default {
     }
   },
 
-  // TEL-149: cron trigger (wrangler.toml [triggers]).
+  // Cron trigger (wrangler.toml [triggers]), every 10 min: tokens (TEL-149), and once a day the old reports.
   async scheduled(event, env, ctx) {
     ctx.waitUntil(renewTokens(env));
+    ctx.waitUntil(cleanReports(env));
   },
 };

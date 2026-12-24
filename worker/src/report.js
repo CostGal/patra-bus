@@ -1,5 +1,5 @@
 // Problem reports -> one page in a Notion database. Validation is shared with the app (web/js/report.js).
-// Nothing is stored here: the report goes to Notion and that is all. The caller's IP is only used by the in-memory rate
+// Nothing is stored here: the report goes to Notion, and cleanReports() below puts it in Notion's trash after 12 months. The caller's IP is only used by the in-memory rate
 // limiter in index.js and never reaches the payload below.
 //
 // Database schema this expects (property names are exact):
@@ -10,6 +10,7 @@ import { isCity } from '../../web/js/cities.js';
 import { versionBody } from './version.js';
 
 const NOTION_PAGES = 'https://api.notion.com/v1/pages';
+const NOTION_DATABASES = 'https://api.notion.com/v1/databases';
 const NOTION_VERSION = '2022-06-28';
 const FORWARD_MS = 8000;
 
@@ -50,6 +51,9 @@ export function notionPage(v, { dbId, now, preview = false, worker = versionBody
   };
 }
 
+const notionHeaders = (env) => ({ Authorization: `Bearer ${env.NOTION_TOKEN}`, 'Notion-Version': NOTION_VERSION, 'Content-Type': 'application/json' });
+const timeLimit = () => (typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(FORWARD_MS) : undefined);
+
 export class ForwardError extends Error {
   constructor(status) {
     super(`notion ${status}`);
@@ -64,9 +68,9 @@ export async function forwardReport(env, v, now, fetchFn = (...a) => fetch(...a)
   try {
     res = await fetchFn(NOTION_PAGES, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${env.NOTION_TOKEN}`, 'Notion-Version': NOTION_VERSION, 'Content-Type': 'application/json' },
+      headers: notionHeaders(env),
       body: JSON.stringify(notionPage(v, { dbId: env.NOTION_DB_ID, now, preview, worker: versionBody(env) })),
-      signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(FORWARD_MS) : undefined,
+      signal: timeLimit(),
     });
   } catch {
     throw new ForwardError(0);
@@ -84,4 +88,70 @@ export async function takeDailySlot(env, now) {
     await env.KV.put(key, String(n + 1), { expirationTtl: DAY_TTL_S });
   } catch { /* no cap rather than no reports */ }
   return true;
+}
+
+// ---- 12 months, then the trash ----
+// The privacy text promises that a report is deleted after 12 months, and nobody has to remember it: the cron
+// trigger calls cleanReports() and once per UTC day it moves the older ones to Notion's trash. Notion empties the trash
+// by itself; the API cannot delete for good. Until then a page can be restored by hand.
+export const KEEP_MONTHS = 12;
+export const CLEAN_MAX = 20; // pages per day: a mistake stays small, and the run stays under Cloudflare's 50 requests
+export const CLEAN_KEY = 'report-clean'; // KV: {day, ok, deleted, failed}, the last run, numbers only (shown on /health)
+
+// Reports made before this moment are past their 12 months.
+export function reportCutoff(now) {
+  const d = new Date(now);
+  d.setUTCMonth(d.getUTCMonth() - KEEP_MONTHS);
+  return d.getTime();
+}
+
+// Is this page a report, and old enough? Notion already filtered by date; checked again here because this deletes. The
+// properties are the ones notionPage() writes: with a wrong NOTION_DB_ID, pages of another database are left alone.
+// `created_time` is Notion's own and nobody can edit it, unlike Received.
+export function isOldReport(page, cutoff) {
+  const made = Date.parse(page?.created_time);
+  return Number.isFinite(made) && made < cutoff && !!page.properties?.Category && !!page.properties?.Received;
+}
+
+// -> null when there was nothing to do (already ran today, or no Notion secrets: staging), else what the run did.
+// Never throws, and logs only numbers: nothing of a report.
+export async function cleanReports(env, now = Date.now(), fetchFn = (...a) => fetch(...a)) {
+  if (!env.NOTION_TOKEN || !env.NOTION_DB_ID) return null;
+  const day = new Date(now).toISOString().slice(0, 10);
+  try {
+    if ((await env.KV.get(CLEAN_KEY, 'json'))?.day === day) return null;
+  } catch {
+    return null; // KV down: the next timer tick tries again
+  }
+  const call = async (url, method, body) => {
+    const res = await fetchFn(url, { method, headers: notionHeaders(env), body: JSON.stringify(body), signal: timeLimit() });
+    if (!res.ok) throw new ForwardError(res.status);
+    return res.json();
+  };
+  const cutoff = reportCutoff(now);
+  const out = { day, ok: true, deleted: 0, failed: 0 };
+  try {
+    const found = await call(`${NOTION_DATABASES}/${env.NOTION_DB_ID}/query`, 'POST', {
+      filter: { timestamp: 'created_time', created_time: { before: new Date(cutoff).toISOString() } },
+      sorts: [{ timestamp: 'created_time', direction: 'ascending' }],
+      page_size: CLEAN_MAX,
+    });
+    for (const page of found.results.filter((p) => isOldReport(p, cutoff)).slice(0, CLEAN_MAX)) {
+      try {
+        await call(`${NOTION_PAGES}/${page.id}`, 'PATCH', { in_trash: true });
+        out.deleted += 1;
+      } catch {
+        out.failed += 1;
+      }
+    }
+    out.ok = out.failed === 0;
+  } catch (err) {
+    out.ok = false;
+    console.error(`report-clean: ${err instanceof ForwardError ? err.message : 'failed'}`);
+  }
+  if (out.deleted || out.failed) console.log(`report-clean: ${out.deleted} deleted, ${out.failed} failed`);
+  try {
+    await env.KV.put(CLEAN_KEY, JSON.stringify(out));
+  } catch { /* the next tick runs again: the same old pages, nothing more */ }
+  return out;
 }

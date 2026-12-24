@@ -34,7 +34,7 @@ The router is `fetch()` in `worker/src/index.js` (lines 332-393). Path parsing f
 | `GET /api/{city}/stats/:route/:stop` | Delay summary, see section 9 | 10 min | Codes must be 1-8 digits, else 400. |
 | `GET /api/live/:code`, `/api/stops`, `/api/lines`, `/api/stats/:route/:stop` | Same as above, for Patras | same | Aliases. |
 | `GET /version` | `{api, minApp, app, build}` | none | Oldest app version this worker serves, and the release and commit it runs (section 12). |
-| `GET /health` | `{ok, tokenExp, cities: {id: {tokenExp}}, tokenTimer, now}` | none | `tokenExp` is `null` when no token is stored. `tokenTimer: true` = this worker renews tokens on a timer (TEL-149). |
+| `GET /health` | `{ok, tokenExp, cities: {id: {tokenExp}}, tokenTimer, reportClean, now}` | none | `tokenExp` is `null` when no token is stored. `tokenTimer: true` = this worker renews tokens on a timer (TEL-149). `reportClean` = the last run that deleted old reports (section 7), `null` before the first. |
 | `POST /api/report` | `{ok: true}` | none | Problem report, section 7. |
 | `POST /api/count` | `204`, no body | none | Anonymous counter, section 8. |
 | `GET /stats` | Static HTML page, holds no data | none | Private stats page. |
@@ -85,6 +85,7 @@ KV namespace `patra-bus-token`, binding `KV`:
 |---|---|---|
 | `token/{city}` | `{token, exp}` | until the token expires |
 | `report-day/{YYYY-MM-DD}` | number of reports forwarded that UTC day | 2 days |
+| `report-clean` | the last daily run that trashes old reports: `{day, ok, deleted, failed}` (section 7) | replaced once a day |
 | `memo/{cache key}` | fallback copy of a cached answer | 60 s |
 | `slack/thread/{channel}/{ts}` | `1`: a Slack thread where Kostas was tagged (section 13) | 7 days |
 | `slack/fire-cooldown` | `1`: the Slack check was woken in the last minute | 60 s |
@@ -127,6 +128,16 @@ Code: `reportRoute()` in `index.js` (line 268), `worker/src/report.js`. Checks r
 11. One page is created in the Notion database (8 s timeout). A failure gives `502 forward_failed`, and the log has the status only.
 
 The page has the title `{Category}: {first line}`, with `[preview] ` in front when the origin matched the `*` pattern. It also has Category, Status `New`, Received, City and Email, the message text, and the diagnostics as a JSON block: the app's version (`v`) and commit (`build`), and under `worker` the release and commit of the worker that took the report (from its own `APP_RELEASE`/`APP_BUILD`, `null` when the deploy did not set them; TEL-214). The worker stores nothing itself, and the IP is never forwarded. Without the Notion secrets the endpoint answers `503` and the app says the form is unavailable.
+
+### Deleted after 12 months (TEL-504)
+
+`cleanReports()` in `worker/src/report.js`, called by the cron trigger. The first run of each UTC day asks Notion for the pages of the database created more than 12 calendar months ago and moves them to Notion's trash, oldest first, at most 20 per day.
+
+- A page is trashed only when its own `created_time` is past the 12 months and it has the `Category` and `Received` properties, so a wrong `NOTION_DB_ID` does not empty another database.
+- The API cannot delete for good. Notion keeps a page 30 days in the trash and 30 more as «deleted», then it is gone. In the trash it can be restored by hand.
+- The integration behind `NOTION_TOKEN` needs the capabilities «Read content» and «Update content», not only «Insert content». Without them every run fails.
+- The last run is in KV (`report-clean`) and in `/health` as `reportClean: {day, ok, deleted, failed}`. `ok: false` = look at the worker's log (a status number, nothing of a report). Nothing alerts on it yet.
+- Without the Notion secrets (staging) it does nothing. The Slack message of a report (Notion's automation) is not touched by this.
 
 ### Rate Limiting binding (TEL-402)
 
