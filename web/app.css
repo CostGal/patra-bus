@@ -151,6 +151,8 @@ a { color: var(--primary); }
 }
 .offline-pill .icon { --icon: 16px; margin-top: 1px; color: var(--warning); }
 [data-sheet="full"] .offline-pill { opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s .2s; }
+/* one offline message at a time (TEL-69): the sheet says it itself ([data-offline-said], from mid), so not over the map too */
+body:not([data-sheet="peek"]) .app:has([data-offline-said]:not([hidden])) .offline-pill { opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s .2s; }
 .no-map .offline-pill { max-width: calc(100% - 24px - var(--safe-left)); }
 
 /* ---------- FABs: locate (+ contextual north reset) ---------- */

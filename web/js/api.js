@@ -47,16 +47,18 @@ const defaults = () => ({
   setTimeout: (...a) => globalThis.setTimeout(...a),
   clearTimeout: (...a) => globalThis.clearTimeout(...a),
   doc: typeof document !== 'undefined' ? document : null,
+  win: typeof window !== 'undefined' ? window : null, // for its 'online' event
+  offline: () => typeof navigator !== 'undefined' && navigator.onLine === false,
   timeoutMs: TIMEOUT_MS,
   demo: DEMO,
   demoMode: DEMO_MODE,
   demoDelayMs: 250,
 });
 let env = defaults();
-const memo = new Map(); // 'city/code' -> { at, pending, promise } (stop codes collide across cities)
+const memo = new Map(); // 'city/code' -> { at, pending, promise, unsent } (stop codes collide across cities)
 const statsMemo = new Map(); // 'city/route/stop' -> { at, p }
 
-// Tests only. _setTransport({ fetch, now, setTimeout, clearTimeout, doc, timeoutMs, demo, demoMode, demoDelayMs });
+// Tests only. _setTransport({ fetch, now, setTimeout, clearTimeout, doc, win, offline, timeoutMs, demo, demoMode, demoDelayMs });
 // no argument resets to the real thing. Always clears the memo.
 export function _setTransport(over) {
   env = { ...defaults(), ...(over || {}) };
@@ -174,6 +176,14 @@ function noteLive(code, started, r, err) {
 // Epoch ms of the last upstream attempt for this stop (any caller), 0 if none.
 export const lastAttemptAt = (code) => memo.get(memoKey(String(code)))?.at ?? 0;
 
+// Back online: an attempt that never left the phone does not count for the 15 s floor, so it can go again now (TEL-68).
+function forgetUnsent(code) {
+  const key = memoKey(code), e = memo.get(key);
+  if (!e?.unsent) return false;
+  memo.delete(key);
+  return true;
+}
+
 // A call within MIN_GAP_MS of the previous attempt for the same stop returns that attempt's result
 // (or error), and concurrent calls share one request. `signal` only detaches this caller.
 export function fetchLive(code, { signal } = {}) {
@@ -185,8 +195,13 @@ export function fetchLive(code, { signal } = {}) {
   if (!e || (!e.pending && now - e.at >= MIN_GAP_MS)) {
     e = { at: now, pending: true, promise: null };
     const mine = e;
+    const offline = env.offline(); // no network when it started: a failure never left the phone (TEL-68)
     e.promise = attempt(code)
-      .then((r) => { noteLive(code, now, r, null); return r; }, (err) => { noteLive(code, now, null, err); throw err; })
+      .then((r) => { noteLive(code, now, r, null); return r; }, (err) => {
+        mine.unsent = offline && err?.kind === 'network';
+        noteLive(code, now, null, err);
+        throw err;
+      })
       .finally(() => { mine.pending = false; });
     memo.set(key, e);
     if (memo.size > 200) for (const [k, v] of memo) if (!v.pending && now - v.at > 4 * MIN_GAP_MS) memo.delete(k);
@@ -197,13 +212,14 @@ export function fetchLive(code, { signal } = {}) {
 // Seconds left, same for live and scheduled: the ETA is relative to fetchedAt.
 export const remainingSec = (v, fetchedAt, now = Date.now()) => Math.max(0, v.etaSec - (now - fetchedAt) / 1000);
 
-// Polls every POLL_MS while the page is visible. onUpdate({ data, error, loading, nextAt }):
+// Polls every POLL_MS while the page is visible, and right away (15 s floor kept) when the phone is back online.
+// onUpdate({ data, error, loading, nextAt }):
 // data = last good result (kept across errors), error = last attempt's error or null,
 // nextAt = epoch ms of the next scheduled attempt (0 if none: loading, or paused while hidden).
 // The first update arrives asynchronously, so `const p = createLivePoller(...)` is safe to use inside it.
 export function createLivePoller(code, onUpdate) {
   code = String(code);
-  const doc = env.doc;
+  const doc = env.doc, win = env.win;
   let dead = false;
   let timer = null;
   let inflight = null;
@@ -212,6 +228,7 @@ export function createLivePoller(code, onUpdate) {
   let data = null;
   let error = null;
   let loading = true;
+  let hurry = false; // back online, no good answer yet: one more try at the floor, not a whole period later
 
   const visible = () => !doc || doc.visibilityState === 'visible';
   const lastTry = () => Math.max(lastAttempt, lastAttemptAt(code));
@@ -230,8 +247,7 @@ export function createLivePoller(code, onUpdate) {
   };
 
   async function run() {
-    timer = null;
-    nextAt = 0;
+    clear(); // also when a refresh came before the scheduled poll
     if (dead || inflight || !visible()) return;
     const ctl = new AbortController();
     inflight = ctl;
@@ -240,6 +256,7 @@ export function createLivePoller(code, onUpdate) {
     try {
       data = await fetchLive(code, { signal: ctl.signal });
       error = null;
+      hurry = false;
     } catch (e) {
       if (e && e.name === 'AbortError') { inflight = null; return; }
       error = e instanceof ApiError ? e : new ApiError('network', e && e.message);
@@ -248,7 +265,8 @@ export function createLivePoller(code, onUpdate) {
     loading = false;
     if (dead) return;
     lastAttempt = lastTry() || env.now();
-    schedule(lastAttempt + POLL_MS);
+    schedule(lastAttempt + (hurry ? MIN_GAP_MS : POLL_MS));
+    hurry = false;
     emit();
   }
 
@@ -261,6 +279,24 @@ export function createLivePoller(code, onUpdate) {
   }
   if (doc) doc.addEventListener('visibilitychange', onVisibility);
 
+  // Manual refresh. Within the 15 s floor it is deferred to the floor, never fired early.
+  function refresh() {
+    if (dead || inflight || !visible()) return;
+    const left = lastTry() + MIN_GAP_MS - env.now();
+    if (left <= 0) run();
+    else { schedule(env.now() + left); emit(); }
+  }
+
+  // The first request after 'online' often fails (the phone says it is online a moment too early): `hurry` covers it,
+  // and a request that was already on its way when the connection came back.
+  function onOnline() {
+    if (dead) return;
+    if (forgetUnsent(code)) lastAttempt = 0;
+    hurry = true;
+    refresh();
+  }
+  win?.addEventListener('online', onOnline);
+
   Promise.resolve().then(() => {
     if (dead) return;
     if (visible()) run();
@@ -268,18 +304,13 @@ export function createLivePoller(code, onUpdate) {
   });
 
   return {
-    // Manual refresh. Within the 15 s floor it is deferred to the floor, never fired early.
-    refresh() {
-      if (dead || inflight || !visible()) return;
-      const left = lastTry() + MIN_GAP_MS - env.now();
-      if (left <= 0) run();
-      else { schedule(env.now() + left); emit(); }
-    },
+    refresh,
     destroy() {
       dead = true;
       clear();
       if (inflight) inflight.abort();
       if (doc) doc.removeEventListener('visibilitychange', onVisibility);
+      win?.removeEventListener('online', onOnline);
     },
   };
 }
