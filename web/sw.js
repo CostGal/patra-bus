@@ -94,6 +94,7 @@ const SHELL = [
   'js/bus-view.js',
   'js/settings-view.js',
   'js/install-view.js',
+  'js/stats-ask.js',
   'js/accents.js',
   'js/i18n.js',
   'js/i18n-en.js',

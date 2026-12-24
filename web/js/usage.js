@@ -2,7 +2,7 @@
 // "new_device" once, the first time the app ever opens on the device; "open" at most once per device per Athens day;
 // "active_week" at most once per Athens week (Monday to Sunday) and "active_month" once per calendar month (TEL-397);
 // "returned_week" once a week, with "active_week", only when the device also sent "active_week" the week before (TEL-467);
-// "install" once, on the first launch as an installed app (iPhone included: there is no appinstalled event there). Nothing is sent when the user switched it off in Settings, when the
+// "install" once, on the first launch as an installed app (iPhone included: there is no appinstalled event there). Nothing is sent until the user said «Ναι» (js/stats-ask.js or Settings, TEL-501), when the
 // browser sends Global Privacy Control, in ?demo, or anywhere but the production site (previews, localhost).
 // The day, week and month already sent and the flags stay on the device (store.js), never on the server.
 import { API_BASE, DEMO } from './api.js';
@@ -30,7 +30,7 @@ export function lastWeekOf(week) {
 }
 
 export const usageAllowed = ({ settings, origin, demo, gpc }) =>
-  settings?.usageStats !== false && origin === PROD_ORIGIN && !demo && gpc !== true;
+  settings?.usageStats === true && origin === PROD_ORIGIN && !demo && gpc !== true;
 
 // POST without waiting on the page: true only when the worker answered 2xx (a failure is retried on the next launch).
 async function postCount(body) {
