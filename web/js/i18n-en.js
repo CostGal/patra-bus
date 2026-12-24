@@ -6,6 +6,7 @@ import { PAIRS as SETUP_PAIRS } from './i18n-en-setup.js';
 import { PAIRS as HOME_PAIRS } from './i18n-en-home.js';
 import { PAIRS as TRIP_PAIRS } from './i18n-en-trip.js';
 import { PAIRS as INSTALL_PAIRS } from './i18n-en-install.js';
+import { PAIRS as PRIVACY_PAIRS } from './i18n-en-privacy.js';
 
 const PAIRS = [
   // ---- shared: arrivals, status, common controls ----
@@ -300,4 +301,4 @@ const PAIRS = [
 ];
 
 // Feature-owned pair lists live in their own files (one owner each, no merge conflicts): same format as PAIRS.
-export const EN = new Map([...PAIRS, ...REPORT_PAIRS, ...WELCOME_PAIRS, ...SETUP_PAIRS, ...HOME_PAIRS, ...TRIP_PAIRS, ...INSTALL_PAIRS]);
+export const EN = new Map([...PAIRS, ...REPORT_PAIRS, ...WELCOME_PAIRS, ...SETUP_PAIRS, ...HOME_PAIRS, ...TRIP_PAIRS, ...INSTALL_PAIRS, ...PRIVACY_PAIRS]);

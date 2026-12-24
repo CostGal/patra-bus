@@ -257,7 +257,8 @@ function buildMenu() {
     canInstall() ? item('#/install', 'install', t('Εγκατάσταση εφαρμογής')) : null,
     // a plain button: the menu closes after it (popover click handler), the share sheet opens from the same tap
     h('button', { type: 'button', class: 'pop-item', onclick: shareApp }, icon('share'), t('Μοιράσου την εφαρμογή')),
-    item('#/settings', 'settings', t('Ρυθμίσεις και σχετικά')));
+    item('#/settings', 'settings', t('Ρυθμίσεις και σχετικά')),
+    item('#/privacy', 'shield', t('Απόρρητο')));
   menuPop.replaceChildren(main, kinds);
   // the menu under the card is inert, so a tap on it lands on the panel itself
   menuPop.onclick = (e) => { if (e.target === menuPop && main.inert) showKinds(false); };
@@ -939,7 +940,8 @@ let currentHead = '';
 // Where the user was before opening the report sheet: the screen name and a public stop/line code, never the query (no coordinates).
 let reportCtx = { view: '', ref: '' };
 let booted = false;
-const SNAP = { '': 'half', stop: 'half', bus: 'half', favorites: 'half', pin: 'half', trip: 'half', settings: 'full', report: 'full', install: 'full', place: 'full' };
+const SNAP = { '': 'half', stop: 'half', bus: 'half', favorites: 'half', pin: 'half', trip: 'half', settings: 'full', report: 'full', install: 'full', privacy: 'full', place: 'full' };
+const UP_ONLY = ['settings', 'report', 'install', 'privacy']; // full-height pages
 
 // Switching city (TEL-347) = load that city's data, then remember it, move the map and redraw the screen: no page reload.
 // Stored items, reminders and the api memo are keyed by city, so they follow cityId(). The active city changes only after
@@ -1048,9 +1050,9 @@ async function route() {
 
   focusPt = null;
   routeSnap = true;
-  sheet.setUpOnly(currentHead === 'settings' || currentHead === 'report' || currentHead === 'install'); // no low or mid: down from up goes home (TEL-352)
+  sheet.setUpOnly(UP_ONLY.includes(currentHead)); // no low or mid: down from up goes home (TEL-352)
   sheet.setLowLeave(currentHead === 'favorites'); // a swipe from mid to low melts into home's search (TEL-372)
-  if ((currentHead === 'settings' || currentHead === 'report' || currentHead === 'install') && !homeParts) import('./home-view.js').then((m) => { homeParts = m; }).catch(() => {});
+  if (UP_ONLY.includes(currentHead) && !homeParts) import('./home-view.js').then((m) => { homeParts = m; }).catch(() => {});
   sheet.snap(nextSnap || SNAP[currentHead], { animate: booted, velocity: carry });
   routeSnap = false;
   nextSnap = null;
@@ -1100,6 +1102,10 @@ async function route() {
     case 'install': // TEL-409: how to add the app to the home screen
       document.title = `${t('Εγκατάσταση εφαρμογής')} · ${title()}`;
       await mount(() => import('./install-view.js'), (m) => m.mountInstall(content, ctx));
+      break;
+    case 'privacy': // TEL-468: what happens to the user's data
+      document.title = `${t('Απόρρητο')} · ${title()}`;
+      await mount(() => import('./privacy-view.js'), (m) => m.mountPrivacy(content, ctx));
       break;
     case 'place': // TEL-239: set Σπίτι, Δουλειά or a new place in the sheet
       document.title = `${t('Μέρη')} · ${title()}`;
