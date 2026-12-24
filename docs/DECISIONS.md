@@ -15,7 +15,8 @@ Kostas, after the preview of PR #349. This replaces the two notifications of Q5 
 - **When we stop being sure, the user is told** not to wait for an alert, and nothing else is sent.
 - **Known gap:** a phone with no internet and its screen off cannot be reached by Web Push, not even to say «don't
   wait». The app says so when the alert is set.
-- **UI:** Kostas designs it first; the button does not go on the bus card.
+- **UI** (TEL-490): a bell inside the trip A→B, on the step that says where to get off. Not on the bus card, not on the
+  stop card. Kostas chose it from three drawings.
 
 ## 2026-12-22: the 1.0 scope is locked (TEL-216)
 - Kostas chose, topic by topic, what goes into 1.0. This replaces parts A and B of the 2026-12-05 list below.
