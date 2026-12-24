@@ -263,7 +263,9 @@ test('Reminder: a live error is a later check; without the VAPID secrets nothing
 test('Reminder: at most 5 alerts per subscription', async () => {
   const w = await world();
   try {
-    for (let i = 0; i < MAX_ALERTS_PER_ENDPOINT; i++) await w.obj.add(reminder(), T0);
+    // fetch() reads the real clock (Date.now()), so add the first 5 at that time too: added at T0, they would be
+    // past 90′ and expired by the 6th call on any later day.
+    for (let i = 0; i < MAX_ALERTS_PER_ENDPOINT; i++) await w.obj.add(reminder(), Date.now());
     const res = await w.obj.fetch(new Request('https://reminder/add', { method: 'POST', body: JSON.stringify(reminder()) }));
     assert.equal(res.status, 429);
     assert.deepEqual(await res.json(), { error: 'too_many' });
