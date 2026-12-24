@@ -156,6 +156,7 @@ export function arrivalTile(v, fetchedAt, { compact = false, now = Date.now(), l
     const rem = remainingSec(v, fetchedAt, t0);
     const text = etaTxt(rem);
     el.classList.toggle('atile-now', rem < NOW_SEC);
+    num.classList.toggle('atile-long', rem >= 3600);
     if (text === lastText) return;
     lastText = text;
     num.textContent = text;
