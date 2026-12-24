@@ -8,6 +8,8 @@ How the phone app in `web/` is built and what it keeps on the device. `web/` is 
 - Vanilla JavaScript with ES modules. No build step, no framework, so what is in `web/` is what the browser runs.
 - The map is MapLibre GL JS 4.7.1, copied into `web/vendor/maplibre-gl/` (not loaded from a CDN), with OpenFreeMap styles
   (`liberty` for light, `fiord` for dark, `map.js:9-12`).
+- On Android the map's canvas is drawn at 1.5 pixels per point at most (`mapPixelRatio` in `platform.js`, TEL-411): it is what
+  costs most on cheap phones. iPhone and computers use the screen's own sharpness.
 - The site is served from `/patra-bus/` on GitHub Pages, so every path inside `web/` is relative (`./data/…`, `sw.js`,
   `start_url: "./"`). A path starting with `/` breaks the live site.
 - One CSS file and one `i18n-en-<feature>.js` per feature (`css/report.css`, `i18n-en-report.js`), so two people do not edit the
