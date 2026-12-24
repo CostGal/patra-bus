@@ -40,6 +40,7 @@ const SCREENS = [
   { id: 'pin', url: '/?demo#/pin?lat=38.24660&lng=21.73460' }, // a point picked on the map (TEL-339)
   { id: 'stop-notfound', url: '/?demo#/stop/00000' }, // a stop code that is not in the data (TEL-339)
   { id: 'setup', url: '/?demo&setup#/', steps: 2 },
+  { id: 'stats-ask', url: '/?demo&stats-ask#/' }, // the question before the anonymous counts (TEL-501)
   { id: 'boot', url: '/?demo&boot=hold#/' }, // boot screen (TEL-255), held on its last frame
 ];
 
@@ -66,7 +67,7 @@ async function startServer() {
 }
 
 // The app picks its language from settings (default 'auto' follows the phone), so the blob is written before the app starts.
-const seed = (lang) => `try { if (!localStorage.getItem('patra-bus:v2')) localStorage.setItem('patra-bus:v2', JSON.stringify({ v: 3, favorites: [], recents: { stop: [], place: [] }, settings: { lang: '${lang}', setupDone: true } })); } catch {} try { sessionStorage.setItem('patra-bus:boot', '1'); } catch {}`; // no boot screen unless ?boot
+const seed = (lang) => `try { if (!localStorage.getItem('patra-bus:v2')) localStorage.setItem('patra-bus:v2', JSON.stringify({ v: 3, favorites: [], recents: { stop: [], place: [] }, settings: { lang: '${lang}', setupDone: true, usageStats: false } })); } catch {} try { sessionStorage.setItem('patra-bus:boot', '1'); } catch {}`; // no boot screen unless ?boot
 
 const launched = new Map();
 async function browserFor(device, notes) {
