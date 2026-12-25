@@ -80,6 +80,9 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   stop's name starts with the query or its code is the query (TEL-161).
 - **A chosen time** (TEL-174): `when.js` (the panel, opened by `trip-view.js`) and `timetable.js` (pure: which service runs
   on a day, and `planAt()`, which feeds `planTrips()` the timetable in place of the live answer). No live request is made.
+- **A stop with no arrivals** (TEL-513): `next-bus.js` (loaded by `arrivals-view.js` only then) shows the next buses of the timetable
+  (`nextAtStop()` in `timetable.js`), up to 3 lines of the first day that has any. Never LIVE; «περίπου» away from the terminus.
+  «Για σήμερα τέλος» only when citybus.gr has just answered with nothing and we have the times of every line of the stop. Patras only.
 - **Step by step**: `guide.js` (opened by `trip-view.js`; compares the position with the stops on the device, polls one stop at a time).
 - **Vehicle**: `bus-view.js`, `data.js` (loads stops, lines, routes; search ranking).
 - **Storage, settings, share**: `store.js` (the main blob), `settings-view.js`, `share.js` (Web Share, else clipboard),
