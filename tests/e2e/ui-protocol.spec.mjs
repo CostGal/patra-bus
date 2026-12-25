@@ -177,6 +177,13 @@ async function open(page, view) {
   await page.waitForFunction(() => window.__app?.sheet && document.querySelector('#sheet .sheet-content')?.firstElementChild);
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(400); // the demo's arrivals and the view's own first layout
+  if (view === 'trip') await expect(page.locator('.tripv-go')).toBeVisible(); // its first card comes after the plan
+  // new content grows the sheet for about half a second: measure when its top has been still for 300 ms
+  await page.waitForFunction(() => {
+    const top = document.getElementById('sheet').getBoundingClientRect().top, now = performance.now(), was = window.__sheetTop;
+    if (!was || Math.abs(was.top - top) > 0.1) window.__sheetTop = { top, at: now };
+    return now - window.__sheetTop.at > 300;
+  });
 }
 
 for (const view of Object.keys(VIEWS)) {
