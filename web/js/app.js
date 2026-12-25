@@ -927,7 +927,7 @@ function makeTripPlan(dest, back) {
   const walkCache = new Map();
   const prefer = new Map(); // the "sticky bus" of each itinerary
   let start = null;
-  return async function plan({ onUpdate, lessWalk = false, when = null } = {}) {
+  return async function plan({ onUpdate, lessWalk = false, when = null, back: toYou = false } = {}) {
     tripCtl?.abort();
     const ctl = (tripCtl = new AbortController());
     const { signal } = ctl;
@@ -949,8 +949,9 @@ function makeTripPlan(dest, back) {
     if (!start || haversine(start, fix) >= TRIP_KEEP_M) start = { lat: fix.lat, lng: fix.lng };
     const [{ planTrips, retime, FAR_WALK_M }, walk] = await Promise.all([import('./trip.js'), import('./walk.js')]);
     if (signal.aborted) throw abortError();
-    const from = { lat: start.lat, lng: start.lng, name: null };
-    const to = { lat: dest.lat, lng: dest.lng, name: dest.name };
+    const you = { lat: start.lat, lng: start.lng, name: null };
+    const place = { lat: dest.lat, lng: dest.lng, name: dest.name };
+    const [from, to] = toYou ? [place, you] : [you, place]; // toYou: ⇅ in the trip (TEL-506)
     const opts = {
       deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate },
       signal, walkCache, prefer, onUpdate, lessWalk,

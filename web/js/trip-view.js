@@ -79,7 +79,7 @@ export function tripModel(it, now = Date.now(), dest = '', when = null) {
   const arrive = timeOf(it.arriveAt, it.arriveSource);
   const chip = { kind: it.kind, lines: buses.map((b) => String(b.lineCode)), total, arrive, eta: etaOf(it, now) };
   const first = buses[0] || null;
-  const peek = { lines: chip.lines, flag: first ? flagOf(first) : null, text: t('προς {dest}', { dest }) };
+  const peek = { lines: chip.lines, flag: first ? flagOf(first) : null, text: dest === null ? t('προς τη θέση σου') : t('προς {dest}', { dest }) };
 
   // summary: «25′ συνολικά · 6′ περπάτημα · άφιξη 14:32 · 1 αλλαγή» (spoken); on screen the same parts as small tiles
   // (stats: a number over a short word); a part with no value is left out
@@ -118,7 +118,7 @@ export function tripModel(it, now = Date.now(), dest = '', when = null) {
       } else if (leg.to?.stopCode) {
         steps.push({ kind: 'walk', icon: 'walk', text: t('Περπάτα {dur} ως τη στάση «{stop}»', { dur: d, stop: leg.to.name }), sub: fmtDist(leg.meters), time });
       } else if (!(last && it.kind !== 'walk' && (leg.meters ?? 0) < MIN_LAST_WALK_M)) {
-        steps.push({ kind: 'walk', icon: 'walk', text: t('Περπάτα {dur} ως «{dest}»', { dur: d, dest }), sub: fmtDist(leg.meters), time });
+        steps.push({ kind: 'walk', icon: 'walk', text: dest === null ? t('Περπάτα {dur} ως τη θέση σου', { dur: d }) : t('Περπάτα {dur} ως «{dest}»', { dur: d, dest }), sub: fmtDist(leg.meters), time });
       }
       return;
     }
@@ -173,7 +173,7 @@ const skeleton = () => h('li', { class: 'atile atile-skel', 'aria-hidden': 'true
 const SAY_SRC = () => ({ live: t('Ζωντανή ώρα'), scheduled: t('Ώρα από το πρόγραμμα'), estimated: t('Εκτίμηση') });
 const estFlag = () => h('span', { class: 'tripv-est' }, t('ΕΚΤΙΜ.'));
 
-// opts: { dest, timetable: Promise<the file of js/timetable.js | null>, lessWalk, onLessWalk(on), plan({ onUpdate, lessWalk, when }) → Promise<planTrips result>, lineFor(code) → line | null, onBack(), onOtherDest() }
+// opts: { dest, timetable: Promise<the file of js/timetable.js | null>, lessWalk, onLessWalk(on), plan({ onUpdate, lessWalk, when, back }) → Promise<planTrips result>, lineFor(code) → line | null, onBack(), onOtherDest() }
 // No trip found: the title and the line under it say why (TEL-317), from planTrips' reason (js/trip.js). Greek keys.
 const NO_TRIP = {
   'outside-from': [N_('Είσαι έξω από την πόλη'), N_('Τα αστικά λεωφορεία δεν περνούν από εκεί που είσαι.')],
@@ -184,7 +184,14 @@ const NO_TRIP = {
 NO_TRIP['no-bus'] = [N_('Δεν έχει λεωφορείο εκείνη την ώρα'), N_('Δοκίμασε άλλη ώρα ή άλλη μέρα.')];
 NO_TRIP['no-service'] = [N_('Δεν έχει λεωφορείο'), N_('Κυκλοφορεί μόνο το Ερμού προς Νοσοκομείο Ρίου (06:30 · 14:10 · 22:10) και η επιστροφή (07:15 · 15:15 · 23:15).')];
 const NO_ROUTE = [N_('Δεν βρέθηκε διαδρομή με λεωφορείο'), N_('Δεν υπάρχει γραμμή, ούτε με μία αλλαγή, που να σε πάει εκεί.')];
-export const noTripText = (reason) => NO_TRIP[reason] || NO_ROUTE;
+// the same when the trip runs from the place to you (TEL-506): the two ends change places
+const NO_TRIP_BACK = {
+  'outside-from': [N_('Η αφετηρία είναι έξω από την πόλη'), N_('Τα αστικά λεωφορεία δεν περνούν από εκεί.')],
+  'outside-to': [NO_TRIP['outside-from'][0], NO_TRIP['outside-to'][1]],
+  'no-board-stops': [N_('Δεν υπάρχει στάση κοντά στην αφετηρία'), NO_TRIP['no-alight-stops'][1]],
+  'no-alight-stops': NO_TRIP['no-board-stops'],
+};
+export const noTripText = (reason, back = false) => (back && NO_TRIP_BACK[reason]) || NO_TRIP[reason] || NO_ROUTE;
 
 export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => null, onBack, onOtherDest, timetable = null, lessWalk = false, onLessWalk } = {}) {
   const root = h('div', { class: 'tripv sheet-inset' });
@@ -230,11 +237,22 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   // «Τώρα» (TEL-174, Kostas 2026-12-24, option A): opens the panel that picks a time; blue while a time is chosen
   const whenLbl = h('span', {}, whenText(null));
   const whenBtn = h('button', { type: 'button', class: 'tripv-pill tripv-whenbtn tabular', 'aria-pressed': 'false', hidden: true, onclick: () => openPicker() }, icon('clock'), whenLbl);
-  const tools = h('div', { class: 'tripv-tools' }, whenBtn, less);
+  // ⇅ (TEL-506): the same trip the other way, from the place to where you are. Only on this screen: it is not kept, and not
+  // in the URL. The line under the pills says which way, only while it is turned round.
+  let back = false;
+  const swap = h('button', { type: 'button', class: 'tripv-pill tripv-swap', 'aria-pressed': 'false', 'aria-label': t('Αλλαγή κατεύθυνσης'), title: t('Αλλαγή κατεύθυνσης'), hidden: true, onclick: () => {
+    back = !back;
+    swap.setAttribute('aria-pressed', String(back));
+    result = null; its = []; chosenId = null; fitted = false;
+    lastSayKey = '';
+    runPlan(true);
+  } }, icon('swap'));
+  const backLine = h('p', { class: 'tripv-back', hidden: true }, t('Από: {dest} · Προς: τη θέση σου', { dest }));
+  const tools = h('div', { class: 'tripv-tools' }, whenBtn, less, swap);
   const dayLine = h('p', { class: 'tripv-day tabular', hidden: true });
   const body = h('div', { class: 'tripv-main' });
   const status = h('p', { class: 'visually-hidden', role: 'status' });
-  root.append(head, tools, dayLine, cards, body, status);
+  root.append(head, tools, backLine, dayLine, cards, body, status);
 
   let said = '', sayTimer = 0, lastSayKey = '', lastTitle = '';
   const say = (text) => {
@@ -388,7 +406,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     });
     seq++; // an answer on its way must not draw under the panel
     clearTimeout(planTimer);
-    tools.hidden = dayLine.hidden = cards.hidden = body.hidden = true;
+    tools.hidden = backLine.hidden = dayLine.hidden = cards.hidden = body.hidden = true;
     cards.replaceChildren(); body.replaceChildren(); // mid ends at the panel's button, not at a hidden row (js/sheet.js)
     title.textContent = picker.title();
     body.before(picker.el);
@@ -440,9 +458,12 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   function draw() {
     if (dead || picker) return;
     // not while it loads (no jump when it goes), and not for a trip that is only a walk
-    less.hidden = !its.length || (its.every((x) => x.kind === 'walk') && !lessWalk);
-    whenBtn.hidden = !tt || (!when && !result && !failed);
-    tools.hidden = less.hidden && whenBtn.hidden;
+    const turning = !result && !failed && !swap.hidden; // ⇅ was just pressed: the pills stay where they are
+    if (!turning) less.hidden = !its.length || (its.every((x) => x.kind === 'walk') && !lessWalk);
+    if (!turning) whenBtn.hidden = !tt || (!when && !result && !failed);
+    if (result || failed) swap.hidden = false;
+    tools.hidden = less.hidden && whenBtn.hidden && swap.hidden;
+    backLine.hidden = !back;
     dayLine.hidden = !when || !result?.service;
     if (!dayLine.hidden) dayLine.textContent = dayText(result.service);
     const now = Date.now();
@@ -471,12 +492,12 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       title.textContent = t('Διαδρομή');
       peek.replaceChildren();
       cards.hidden = true;
-      const [why, hint] = noTripText(result.reason);
+      const [why, hint] = noTripText(result.reason, back);
       body.replaceChildren(stateBlock('route', t(why), t(hint), ...(when && /^no-(bus|service)$/.test(result.reason) ? [t('Άλλαξε ώρα'), openPicker] : [t('Άλλος προορισμός'), () => onOtherDest?.()])));
       say(t(why));
       return;
     }
-    const models = optionsModel(its, now, dest, when);
+    const models = optionsModel(its, now, back ? null : dest, when);
     const m = models.find((x) => x.id === chosenId) || models[0];
 
     title.textContent = m.title.text;
@@ -509,7 +530,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       if (pill && x.chip.eta && !when) chipPills.push({ pill, btn, it, n: i + 1, total: x.chip.total });
       lis.push(h('li', { class: `tripv-card${on ? ' is-open' : ''}${x.rec ? ' is-rec' : ''}` }, btn));
       if (!on) return;
-      if (!when) lis.push(h('li', { class: 'tripv-go-li' }, h('button', { type: 'button', class: 'g-pill primary tripv-go', 'data-key': 'go', onclick: () => startGuide(it) }, icon('route'), h('span', {}, t('Ξεκίνα')))));
+      if (!when && !back) lis.push(h('li', { class: 'tripv-go-li' }, h('button', { type: 'button', class: 'g-pill primary tripv-go', 'data-key': 'go', onclick: () => startGuide(it) }, icon('route'), h('span', {}, t('Ξεκίνα')))));
       // the other options, in one line: «ή 🚶 24′ · ή 601 22:16 ↑»; mid ends with it
       const seen = new Set(); // two options that read the same («ή 601 23:37») show once
       const others = models.map((y, j) => [y, its[j]]).filter(([y, yit]) => {
@@ -578,7 +599,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     const mySeq = ++seq;
     if (force && !result) { failed = false; draw(); }
     try {
-      const res = await plan({ onUpdate: (r) => apply(r, mySeq), lessWalk, when });
+      const res = await plan({ onUpdate: (r) => apply(r, mySeq), lessWalk, when, back });
       apply(res, mySeq);
     } catch (err) {
       if (dead || mySeq !== seq) return;

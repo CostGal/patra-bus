@@ -31,12 +31,12 @@
 
 /* ---- option cards (TEL-176): one card per option, in rank order; the chosen one is open (tiles, steps). The first is
    «Προτεινόμενο», with its reasons. Kostas 2026-12-15: cards as in Apple Maps (U1), U25 no longer covers the trip. ---- */
-.tripv-pill { position: relative; align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 var(--space-3); border: 1px solid var(--border);
+.tripv-pill { position: relative; align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 var(--space-3); border: 0; --pill-line: var(--border); box-shadow: inset 0 0 0 1px var(--pill-line);
   border-radius: var(--radius-full); background: var(--card); color: var(--foreground); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-semibold);
   cursor: pointer; opacity: var(--l, 1); } /* TEL-174 */
-.tripv-pill::after { content: ''; position: absolute; inset: -5px 0; } /* 44 px to tap */
+.tripv-pill::after { content: ''; position: absolute; inset: -5px 0; } /* 44 px to tap: the outline is a shadow, a border would take 2 px from it (U20) */
 .tripv-pill[hidden] { display: none; }
-.tripv-pill[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.tripv-pill[aria-pressed="true"] { background: var(--primary); --pill-line: var(--primary); color: var(--primary-foreground); }
 .tripv-pill:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 [data-sheet="peek"] .tripv-pill { pointer-events: none; }
 .tripv-cards { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; opacity: var(--l, 1); }
@@ -86,7 +86,7 @@
 .tripv-detail { display: flex; flex-direction: column; gap: var(--space-3); }
 html.glass .tripv-hint { background: color-mix(in srgb, var(--g-chip) calc(var(--l, 1) * 100%), transparent); border-color: color-mix(in srgb, var(--foreground) 10%, transparent); }
 html.glass .tripv-card { background: color-mix(in srgb, var(--g-chip) calc(var(--l, 1) * 100%), transparent); border-color: color-mix(in srgb, var(--foreground) 10%, transparent); box-shadow: inset 0 1px 0 var(--g-edge); }
-html.glass .tripv-pill:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--g-chip) calc(var(--l, 1) * 100%), transparent); border-color: color-mix(in srgb, var(--foreground) 10%, transparent); }
+html.glass .tripv-pill:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--g-chip) calc(var(--l, 1) * 100%), transparent); --pill-line: color-mix(in srgb, var(--foreground) 10%, transparent); }
 html.glass .tripv-card.is-open { border-color: color-mix(in srgb, var(--primary) 65%, transparent); }
 
 /* the same mark in the legend line, which explains it */
@@ -183,8 +183,11 @@ html.glass-fx .tripv-opt[aria-checked="true"] { background: transparent; border-
 .tripv-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
 .tripv-tools[hidden] { display: none; }
 .tripv-tools .tripv-pill { white-space: nowrap; }
-.tripv-day { margin: 0; color: var(--foreground); font-size: var(--text-sm); font-weight: var(--weight-semibold); text-align: center; opacity: var(--l, 1); }
-.tripv-day[hidden] { display: none; }
+.tripv-day, .tripv-back { margin: 0; color: var(--foreground); font-size: var(--text-sm); font-weight: var(--weight-semibold); text-align: center; opacity: var(--l, 1); }
+.tripv-swap { width: 44px; justify-content: center; padding: 0; }
+@media (max-width: 374px) { .tripv-tools { gap: 6px; } .tripv-tools .tripv-pill:not(.tripv-swap) { padding: 0 var(--space-2); } } /* the three pills stay on one row at 360 px */
+.tripv-back { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tripv-day[hidden], .tripv-back[hidden] { display: none; }
 .tripv-day::first-letter { text-transform: uppercase; }
 .tripv-when { --wh-row: 40px; /* js/when.js ROW */ display: flex; flex-direction: column; gap: var(--space-2); opacity: var(--l, 1); }
 .tripv-when .theme-row { padding: 0; }
