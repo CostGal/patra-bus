@@ -124,6 +124,8 @@ export const PAIRS = [
   ['Επόμενο στις {clock}', 'Next at {clock}'],
   ['Δες αυτή τη διαδρομή', 'See this trip'],
   ['Δες τη', 'See it'],
+  ['Δεν προλαβαίνεις εκείνη την ώρα', 'You cannot make it by then'],
+  ['Διάλεξε πιο αργή ώρα.', 'Choose a later time.'],
   ['Άλλαξε ώρα', 'Change the time'],
   ['Ώρες από το πρόγραμμα του ΚΤΕΛ · ~ = περίπου, υπολογισμένη για αυτή τη στάση', 'Times from the KTEL timetable · ~ = about, worked out for this stop'],
 ];

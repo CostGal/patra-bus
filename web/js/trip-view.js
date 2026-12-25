@@ -217,6 +217,7 @@ const NO_TRIP = {
 };
 NO_TRIP['no-bus'] = [N_('Δεν έχει λεωφορείο εκείνη την ώρα'), N_('Δοκίμασε άλλη ώρα ή άλλη μέρα.')];
 NO_TRIP['no-service'] = [N_('Δεν έχει λεωφορείο'), N_('Κυκλοφορεί μόνο το Ερμού προς Νοσοκομείο Ρίου (06:30 · 14:10 · 22:10) και η επιστροφή (07:15 · 15:15 · 23:15).')];
+NO_TRIP['too-late'] = [N_('Δεν προλαβαίνεις εκείνη την ώρα'), N_('Διάλεξε πιο αργή ώρα.')];
 const NO_ROUTE = [N_('Δεν βρέθηκε διαδρομή με λεωφορείο'), N_('Δεν υπάρχει γραμμή, ούτε με μία αλλαγή, που να σε πάει εκεί.')];
 // the same when the trip runs from the place to you (TEL-506): the two ends change places
 const NO_TRIP_BACK = {
@@ -432,6 +433,9 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   }
 
   // ---- a chosen time (TEL-174) ----
+  // mid is at most 60% of the screen (js/sheet.js) and the panel needs 395 px: on a shorter phone it opens at up, or its
+  // button would be off the screen
+  const shortScreen = () => innerHeight < 660;
   function openPicker() {
     if (picker || guide || dead || !tt) return;
     picker = whenPanel(tt, when, {
@@ -445,7 +449,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     title.textContent = picker.title();
     body.before(picker.el);
     picker.place();
-    ctx.sheet?.snap('half');
+    ctx.sheet?.snap(shortScreen() ? 'full' : 'half');
     picker.el.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
   }
   function planFor(w) { // another time: a new plan from nothing
@@ -453,6 +457,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     closePicker(true);
   }
   function closePicker(changed = false) {
+    if (picker && shortScreen()) ctx.sheet?.snap('half');
     picker?.el.remove();
     picker = null;
     body.hidden = false;
@@ -554,7 +559,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       peek.replaceChildren();
       cards.hidden = true;
       const [why, hint] = noTripText(result.reason, back);
-      body.replaceChildren(stateBlock('route', t(why), t(hint), ...(when && /^no-(bus|service)$/.test(result.reason) ? [t('Άλλαξε ώρα'), openPicker] : [t('Άλλος προορισμός'), () => onOtherDest?.()])));
+      body.replaceChildren(stateBlock('route', t(why), t(hint), ...(when && /^(no-bus|no-service|too-late)$/.test(result.reason) ? [t('Άλλαξε ώρα'), openPicker] : [t('Άλλος προορισμός'), () => onOtherDest?.()])));
       say(t(why));
       return;
     }

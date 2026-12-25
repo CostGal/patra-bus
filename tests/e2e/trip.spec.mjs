@@ -153,6 +153,19 @@ test.describe('trip, with location', () => {
     await expect(next.getByRole('button')).toBeInViewport({ ratio: 1 }); // whole at mid
   });
 
+  test('a small phone (320×568): the time panel shows its whole button, and nothing sticks out of the card', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.clock.setFixedTime(new Date('2026-12-28T10:00:00+02:00'));
+    await page.goto('/?demo#/trip?stop=149');
+    await page.locator('.tripv-whenbtn').click({ timeout: 15_000 });
+    await expect(page.locator('.wh-go')).toBeInViewport({ ratio: 1 });
+    await page.locator('.wh-go').click();
+    const card = page.locator('.tripv-card.is-open');
+    await expect(card.locator('.tripv-flag')).toBeVisible({ timeout: 15_000 });
+    const [c, f] = [await card.boundingBox(), await card.locator('.tripv-flag').boundingBox()];
+    expect(f.x + f.width).toBeLessThanOrEqual(c.x + c.width - 16); // the card's own inset
+  });
+
   test('step by step hides «Λιγότερο περπάτημα», and back brings it back (TEL-499)', async ({ page }) => {
     await page.goto('/?demo#/trip?stop=1011');
     const less = page.locator('.tripv-less');
