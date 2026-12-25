@@ -82,6 +82,21 @@ test.describe('trip, with location', () => {
     await expect(page.locator('.tripv-go')).toBeVisible({ timeout: 15_000 });
   });
 
+  test('⇅ on a small phone: a long name gives way, the end and the three pills stay in sight (TEL-506)', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(`/?demo#/trip?lat=38.28800&lng=21.78800&name=${encodeURIComponent('Πανεπιστημιακό Γενικό Νοσοκομείο Πατρών Παναγία η Βοήθεια')}`);
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    await page.locator('.tripv-swap').click();
+    const to = page.locator('.tripv-back-to');
+    await expect(to).toHaveText('· Προς: τη θέση σου');
+    const box = await to.boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    const tops = await page.locator('.tripv-pill:visible').evaluateAll((els) => els.map((e) => e.offsetTop)); // not the drawn box: the pressed one is still springing back
+    expect(tops).toHaveLength(3);
+    expect(new Set(tops).size).toBe(1);
+  });
+
   test('a chosen time (TEL-174): the panel, clocks instead of minutes, no live request; «Τώρα» goes back', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-12-28T08:00:00+02:00'));
     await page.goto('/?demo#/trip?stop=1011');

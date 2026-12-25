@@ -193,7 +193,10 @@ html.glass-fx .tripv-opt[aria-checked="true"] { background: transparent; border-
 .tripv-day, .tripv-back { margin: 0; color: var(--foreground); font-size: var(--text-sm); font-weight: var(--weight-semibold); text-align: center; opacity: var(--l, 1); }
 .tripv-swap { width: 44px; justify-content: center; padding: 0; }
 @media (max-width: 374px) { .tripv-tools { gap: 6px; } .tripv-tools .tripv-pill:not(.tripv-swap) { padding: 0 var(--space-2); } } /* the three pills stay on one row at 360 px */
-.tripv-back { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 339px) { .tripv-tools .tripv-pill:not(.tripv-swap) .icon { display: none; } } /* and at 320 px */
+.tripv-back { display: flex; justify-content: center; white-space: pre; }
+.tripv-back-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tripv-back-to { flex: none; }
 .tripv-day[hidden], .tripv-back[hidden] { display: none; }
 .tripv-day::first-letter { text-transform: uppercase; }
 .tripv-when { --wh-row: 40px; /* js/when.js ROW */ display: flex; flex-direction: column; gap: var(--space-2); opacity: var(--l, 1); }

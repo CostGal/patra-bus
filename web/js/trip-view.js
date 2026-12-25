@@ -281,7 +281,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     lastSayKey = '';
     runPlan(true);
   } }, icon('swap'));
-  const backLine = h('p', { class: 'tripv-back', hidden: true }, t('Από: {dest} · Προς: τη θέση σου', { dest }));
+  const backLine = h('p', { class: 'tripv-back', hidden: true }, h('span', { class: 'tripv-back-from' }, t('Από: {dest}', { dest })), h('span', { class: 'tripv-back-to' }, ` · ${t('Προς: τη θέση σου')}`)); // a long name gives way, never the end
   const tools = h('div', { class: 'tripv-tools' }, whenBtn, less, swap);
   const dayLine = h('p', { class: 'tripv-day tabular', hidden: true });
   const body = h('div', { class: 'tripv-main' });
