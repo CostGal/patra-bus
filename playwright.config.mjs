@@ -12,7 +12,7 @@ export default defineConfig({
   forbidOnly: CI,
   retries: CI ? 1 : 0,
   timeout: 20_000,
-  globalTimeout: 120_000, // the whole suite stays under 2 minutes
+  globalTimeout: 180_000, // main and dev together (113 tests) take a little over 2 minutes on CI
   expect: { timeout: 7_000 },
   reporter: CI ? [['github'], ['list']] : 'list',
   use: {
