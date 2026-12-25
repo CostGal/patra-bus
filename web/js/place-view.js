@@ -83,8 +83,8 @@ export function mountPlace(container, ctx, { id = 'new' } = {}) {
   }
   function pick(p, row) {
     chosen = { name: p.name, lat: p.lat, lng: p.lng };
-    list.querySelectorAll('.sr[aria-selected="true"]').forEach((r) => r.setAttribute('aria-selected', 'false'));
-    row.setAttribute('aria-selected', 'true');
+    list.querySelectorAll('.sr[aria-pressed="true"]').forEach((r) => r.setAttribute('aria-pressed', 'false'));
+    row.setAttribute('aria-pressed', 'true');
     if (nameEl && !nameEl.value.trim() && p.name) nameEl.value = p.name;
     try { ctx.map?.setMarkers('pin', [{ lat: p.lat, lng: p.lng, kind: 'pin' }]); ctx.map?.flyTo({ lat: p.lat, lng: p.lng }, 16); } catch { /* no map */ }
     paintOk();
@@ -100,7 +100,7 @@ export function mountPlace(container, ctx, { id = 'new' } = {}) {
   }
 
   const row = (ico, name, sub, p) => {
-    const r = h('button', { type: 'button', class: 'sr plc-sr', 'aria-selected': 'false' },
+    const r = h('button', { type: 'button', class: 'sr plc-sr', 'aria-pressed': 'false' },
       h('span', { class: 'sr-ico' }, icon(ico)),
       h('span', { class: 'sr-main' }, h('span', { class: 'sr-name' }, name), sub ? h('span', { class: 'sr-sub' }, sub) : null));
     r.addEventListener('click', () => pick(p, r));

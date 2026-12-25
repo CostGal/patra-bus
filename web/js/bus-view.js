@@ -179,6 +179,13 @@ export function mountBus(container, ctx, { vehicleCode, route: routeParam, stop:
   // the notes on how the times are made, behind ⓘ
   const moreBtn = round('info', t('Πληροφορίες'), () => {
     moreOpen = !moreOpen; moreBtn.setAttribute('aria-expanded', String(moreOpen)); more.hidden = !moreOpen;
+    if (!moreOpen) return;
+    // at mid the notes open under the edge of the screen: send the sheet up, so the tap shows something
+    const show = () => { if (!more.hidden) more.scrollIntoView({ block: 'nearest' }); };
+    if (innerWidth < 900 && ctx.sheet && ctx.sheet.state !== 'full') {
+      document.getElementById('sheet')?.addEventListener('sheet:settle', show, { once: true });
+      ctx.sheet.snap('full');
+    } else show();
   }, { 'aria-expanded': 'false' });
   const head = h('header', { class: 'bv-head' },
     h('div', { class: 'bv-top card-head' },
