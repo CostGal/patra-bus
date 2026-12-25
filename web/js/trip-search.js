@@ -47,7 +47,8 @@ function firstFrom(list, t) {
 }
 
 // buses: Map route code → sorted times (ms) of departure from the route's first stop.
-// opts: { mode: 'leave' | 'arrive', at: ms, horizonMs, walk: (a, b) → { seconds, meters }, bufferSec, lessWalk, max }
+// opts: { mode: 'leave' | 'arrive', at: ms, horizonMs, walk: (a, b) → { seconds, meters }, bufferSec, lessWalk, max,
+//   notBefore: ms, no trip starts earlier }
 //   leave: start at `at` or later, the earliest arrival first. arrive: be there by `at`, the latest start first.
 // → up to `max` different trips, best first: candidates of js/trip.js (candidateTrips / transferCandidates) with
 //   leaveAt, arriveAt (ms) and walkM. Different = other lines, or the same lines with other buses.
@@ -56,9 +57,9 @@ export function searchTrips(data, buses, from, to, opts) {
   return near.length ? near : search(data, buses, from, to, opts, LIMITS.farRadius);
 }
 
-function search(data, buses, from, to, { mode = 'leave', at, horizonMs, walk, bufferSec = LIMITS.bufferSec, lessWalk = false, max = LIMITS.maxResults }, radius) {
+function search(data, buses, from, to, { mode = 'leave', at, horizonMs, walk, bufferSec = LIMITS.bufferSec, lessWalk = false, max = LIMITS.maxResults, notBefore = -Infinity }, radius) {
   const arrive = mode === 'arrive';
-  const lo = arrive ? at - horizonMs : at, hi = arrive ? at : at + horizonMs; // every bus of a trip is inside
+  const lo = Math.max(notBefore, arrive ? at - horizonMs : at), hi = arrive ? at : at + horizonMs; // every bus of a trip is inside
   const wx = lessWalk ? LESS_WALK_X : WALK_X;
   const onFoot = walk(from, to).seconds;
   const ends = (p, toStop) => new Map(nearestStops(data.stops, p, { limit: ANY, maxMeters: radius })

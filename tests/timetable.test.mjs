@@ -151,6 +151,27 @@ test('a near walk comes first; each option has its own id', async () => {
   }
 });
 
+test('now: no option starts in the past, another trip is looked for, too-late when none is left', async () => {
+  const t0 = at('2026-12-28', '10:05'), when = { mode: 'arrive', at: t0 };
+  const free = (await plan(when)).itineraries;
+  const now = free[0].leaveAt - 60e3; // only the latest start is still possible
+  const res = await plan(when, S1011, { now });
+  assert.equal(res.itineraries[0].id, free[0].id);
+  assert.ok(free.some((i) => i.leaveAt < now) && res.itineraries.every((i) => i.leaveAt >= now));
+  assert.equal((await plan(when, S1011, { now: at('2026-12-28', '10:00') })).reason, 'too-late');
+  const near = { lat: ERMOU.lat + 0.004, lng: ERMOU.lng };
+  assert.equal((await plan(when, near, { now: at('2026-12-28', '09:59') })).reason, 'too-late');
+  // leave: a time that has passed counts from now
+  const later = at('2026-12-28', '10:20');
+  const go = await plan({ mode: 'leave', at: t0 }, S1011, { now: later });
+  assert.ok(go.itineraries.length > 0 && go.itineraries.every((i) => i.leaveAt >= later));
+  assert.equal((await plan({ mode: 'leave', at: t0 }, near, { now: later })).itineraries[0].leaveAt, later);
+  // nothing to be late for: the usual reasons; a now that does not bind changes nothing
+  const far = data.stopByCode.get(data.routeByCode.get('5014').stops.at(-1));
+  assert.equal((await plan({ mode: 'leave', at: at('2026-12-25', '14:00') }, far, { now: at('2026-12-25', '13:00') })).reason, 'no-service');
+  assert.deepEqual(await plan(when, S1011, { now: at('2026-12-28', '06:00') }), await plan(when));
+});
+
 test('outside the city, and a place without stops', async () => {
   const t0 = at('2026-12-28', '14:00');
   assert.equal((await plan({ mode: 'leave', at: t0 }, { lat: 37.98, lng: 23.73 })).reason, 'outside-to');

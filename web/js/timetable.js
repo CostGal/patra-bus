@@ -123,12 +123,12 @@ function rankArrive(its, { farWalkM, lessWalk }) {
 }
 
 // Trips for a chosen time. when = { mode: 'leave' | 'arrive', at: ms }; opts are planTrips' own (deps, signal, bufferSec,
-// lessWalk). Nothing is asked live; onUpdate and prefer are not used: one answer, when it is ready.
+// lessWalk) and now (ms): with it no trip starts in the past. Nothing is asked live; onUpdate and prefer are not used: one answer, when it is ready.
 // → { itineraries, reason, now, liveTotal, liveFailed, pending } as planTrips, and `service` (serviceOf the day). A result
-// without any bus has reason 'no-service' (the day has none) or 'no-bus' (none around that time); a near walk still
-// comes through.
+// without any bus has reason 'no-service' (the day has none) or 'no-bus' (none around that time), or 'too-late'
+// when the only ones had to start before `now`; a near walk still comes through.
 export async function planAt({ farWalkM = FAR_WALK_M }, data, tt, from, to, when, opts) {
-  const { deps, signal, lessWalk = false, bufferSec = LIMITS.bufferSec } = opts;
+  const { deps, signal, lessWalk = false, bufferSec = LIMITS.bufferSec, now: notBefore = -Infinity } = opts;
   const { ymd } = wallOf(when.at);
   const service = { ...serviceOf(tt, ymd), ymd };
   const res = { itineraries: [], reason: null, now: when.at, liveTotal: 0, liveFailed: 0, pending: 0, service };
@@ -148,7 +148,7 @@ export async function planAt({ farWalkM = FAR_WALK_M }, data, tt, from, to, when
     const k = spotKey(a, b);
     return street.get(k) || guess.get(k) || guess.set(k, deps.walkEstimate(a, b)).get(k);
   };
-  const find = () => searchTrips(d, buses, from, to, { mode: when.mode, at: arrive ? limit : when.at, horizonMs: HORIZON_MS, walk, bufferSec, lessWalk });
+  const find = (since = notBefore) => searchTrips(d, buses, from, to, { mode: when.mode, at: arrive ? limit : when.at, horizonMs: HORIZON_MS, walk, bufferSec, lessWalk, notBefore: since });
   const endsOf = (c) => (c.kind === 'transfer' ? [c.a.board, c.b.alight] : [c.board, c.alight]);
 
   let trips = find();
@@ -188,7 +188,8 @@ export async function planAt({ farWalkM = FAR_WALK_M }, data, tt, from, to, when
   // beats it.
   const w = onFoot ? walk(from, to) : null;
   const far = !!w && w.meters > farWalkM;
-  const walkIt = w && walkItinerary(w, from, to, arrive ? limit - w.seconds * 1000 : when.at);
+  const walkAt = w && (arrive ? limit - w.seconds * 1000 : Math.max(when.at, notBefore));
+  const walkIt = w && walkAt >= notBefore ? walkItinerary(w, from, to, walkAt) : null;
   const beats = (i) => (arrive ? i.leaveAt > walkIt.leaveAt + MIN : i.arriveAt < walkIt.arriveAt - MIN);
   if (walkIt && !far && !lessWalk) its = its.filter(beats);
   const order = (list) => (arrive ? rankArrive(list, { farWalkM, lessWalk }) : rankItineraries(list, { lessWalk }));
@@ -196,7 +197,9 @@ export async function planAt({ farWalkM = FAR_WALK_M }, data, tt, from, to, when
   else if (walkIt && its.length && !its.some(beats)) its = [...order(its).slice(0, LIMITS.maxResults - 1), walkIt];
   else its = order(its);
   its = its.slice(0, LIMITS.maxResults);
+  // would there have been one, had you asked earlier? (a far walk alone is never an answer)
+  const tooLate = !its.length && notBefore > -Infinity && ((w && !far) || find(-Infinity).length > 0);
   const why = its.length || trips.length ? null : whyNoCandidates(data, from, to);
-  const reason = its.length ? null : why && why !== 'no-route' ? why : service.use === 'none' ? 'no-service' : 'no-bus';
+  const reason = its.length ? null : tooLate ? 'too-late' : why && why !== 'no-route' ? why : service.use === 'none' ? 'no-service' : 'no-bus';
   return { ...res, itineraries: its, reason };
 }
