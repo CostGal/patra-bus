@@ -56,6 +56,7 @@ Open `http://localhost:8080/` after `npm run dev:web`. No worker is needed.
 - `/?demo#/stop/1011`: simulated arrivals for every stop.
 - `?demo=nosvc`: no service. `?demo=error`: upstream error. `?demo=stale`: answers 90 s old, so LIVE tiles age.
 - `?demo=nobus#/trip?stop=1011`: a trip with no bus soon (the next one in about 6 hours). `nobus-walk`: the same, with a walk. `nobus-last`: no other bus today.
+- `?demo=late#/trip?stop=1011`: press «Ξεκίνα» and the first bus falls behind, up to 12 minutes in one minute: «late», a lost change, other routes (TEL-514).
 - `?setup` previews the first-run setup, `?welcome` the testers' welcome. Neither changes the stored flags.
 - `?boot` shows the boot screen on any hash; `?boot=hold` keeps its last frame until a tap (`?boot&setup`, `?boot&welcome` show the order).
 - `?debug` exposes `window.__app`.
@@ -83,3 +84,8 @@ paper timetable would get; `empty card`: an option without a time; `max live`: s
 picks sets, `--fail 5` prints misses, `--seed x` makes other trips: a change must hold on trips it was not tuned on. `--rough 1` makes the real rides differ
 from `routes.json` and the stops list only 40′ ahead: the harder test, closer to the street.
 The buses are simulated, so it says which planner is better, not how punctual the real buses are.
+
+`node scripts/rescue-bench.mjs --n 600 --seed a,b` (about 10 s) does the same for step by step (TEL-514): it rides trips with a change on
+those buses and measures how often the app says «you miss it» for a change that works, how many lost changes it tells
+before you get off, and how close its first suggestion is to the best way on. `--set day|sunday|notable|corfu`, `--rough 1`
+as above, `--noise 40` makes the live times jump by up to 40″, `--show 5` prints the misses.

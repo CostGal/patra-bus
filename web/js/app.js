@@ -979,6 +979,31 @@ function makeTripPlan(dest, back) {
   };
 }
 
+// Step by step, when the trip goes wrong (TEL-514): other routes to the same place. fromHere: from a point, off the bus.
+// onBoard: from the bus the rider is on (js/trip-rescue.js). js/guide.js asks once per trouble, not on every position; the
+// point goes nowhere but into the walking legs of OSRM, as in makeTripPlan.
+function makeTripRescue(dest) {
+  const walkCache = new Map();
+  const place = { lat: dest.lat, lng: dest.lng, name: dest.name };
+  const optsOf = async (lessWalk) => {
+    const [walk, tt, tools, { searchTrips }] = await Promise.all([import('./walk.js'), loadTimetable(), import('./timetable.js'), import('./trip-search.js')]);
+    return {
+      deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate, sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }) },
+      walkCache, lessWalk, timetable: tt, paper: { ...tools, searchTrips },
+    };
+  };
+  return {
+    async fromHere(point, { lessWalk = false } = {}) {
+      const [{ planTrips }, opts] = await Promise.all([import('./trip.js'), optsOf(lessWalk)]);
+      return planTrips(data, { ...point, name: null }, place, { ...opts, refresh: true, bufferSec: 60 }); // on the way already: a minute is enough
+    },
+    async onBoard(bus, { lessWalk = false } = {}) {
+      const [{ planOnBoard }, opts] = await Promise.all([import('./trip-rescue.js'), optsOf(lessWalk)]);
+      return { itineraries: await planOnBoard(data, bus, place, opts) };
+    },
+  };
+}
+
 // «Άλλος προορισμός»: home with the search open. The hidden field takes the focus now, inside the tap, so the phone
 // keyboard opens (as the search's touchend handler does); route() hands it to the real field.
 function tripOtherDest() {
@@ -1227,7 +1252,7 @@ async function route() {
       const lineFor = (code) => data.lineByCode.get(String(code));
       await mount(() => import('./trip-view.js'), (m) => m.mountTrip(content, ctx, {
         lessWalk: !!getSettings().lessWalk, onLessWalk: (on) => setSetting('lessWalk', on),
-        dest: dest.name, plan, lineFor, timetable: loadTimetable(), onBack: () => navigate(leave || back), onOtherDest: tripOtherDest,
+        dest: dest.name, plan, rescue: makeTripRescue(dest), lineFor, timetable: loadTimetable(), onBack: () => navigate(leave || back), onOtherDest: tripOtherDest,
       }));
       break;
     }

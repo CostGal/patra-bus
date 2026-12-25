@@ -85,7 +85,13 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   `trip.js`. The buses of the day are searched first, up to 5 stops are asked where the best trips are boarded, and
   `withPaper()` corrects or removes buses by the answers. On the first plan the timetable's trips are shown before the
   stops answer, and a round of questions waits 4 s at most. No bus within 90′: reason `no-bus-now` and `nextBus`.
-- **Step by step**: `guide.js` (opened by `trip-view.js`; compares the position with the stops on the device, polls one stop at a time).
+- **Step by step**: `guide.js` (opened by `trip-view.js`; compares the position with the stops on the device, polls the stop
+  where you wait, then the one where you get off and, with a change ahead, the next bus's: two at most).
+  When the trip goes wrong (TEL-514) `trip-rescue.js` (pure) judges it from those answers: `follow()` / `stateOf()` one bus,
+  `changeNow()` / `judge()` the change, `planOnBoard()` other routes from inside the bus, `offers()` the one or two rows shown.
+  It says a bus has passed only after two answers without it, and marks what it is not sure of («Μάλλον», «ΠΡΟΓΡ.»).
+  `makeTripRescue()` in `app.js` hands it the network: asked once per trouble or on a tap, never on every position.
+  The trip never changes without a tap.
 - **Vehicle**: `bus-view.js`, `data.js` (loads stops, lines, routes; search ranking).
 - **Storage, settings, share**: `store.js` (the main blob), `settings-view.js`, `share.js` (Web Share, else clipboard),
   `usage.js` (anonymous counts), `stats-ask.js` (asks once before them, TEL-501), `app-update.js` («update the app» when older than the worker's `minApp`, TEL-286).
