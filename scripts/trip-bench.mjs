@@ -1,5 +1,5 @@
 // Benchmark of the A→B planner (TEL-451): how often does it show the good trip?
-//   node scripts/trip-bench.mjs [--n 60] [--only city-day,corfu] [--fail 5] [--json out.json] [--seed x]
+//   node scripts/trip-bench.mjs [--n 60] [--only city-day,corfu] [--fail 5] [--json out.json] [--seed x] [--rough 1]
 // It makes up trips (always the same ones; --seed gives others), plays a day of buses with delays and buses that never come, asks the planner as the app
 // does, then rides what it proposed and compares with an exhaustive search over the same buses. No network.
 // The search here is on purpose separate from web/js: do not import the planner's own search into it.
@@ -52,7 +52,7 @@ function busesOf(d, tt, at, real) {
     for (const m of mins) {
       const g = rng(hash(`${ymd}${r.code}${m}`));
       if (g() < 0.04 && real) continue;
-      list.push({ id: `${r.code}_${m}`, dep: msOf(ymd, m), delay: real ? Math.round((g() * 7 - 1) * MIN) : 0 });
+      list.push({ id: `${r.code}_${m}`, dep: msOf(ymd, m), delay: real ? Math.round((g() * 7 - 1) * MIN) : 0, speed: real ? 0.9 + 0.25 * g() : 1 });
     }
     out.set(r.code, list.sort((a, b) => a.dep + a.delay - b.dep - b.delay));
   }
@@ -61,6 +61,18 @@ function busesOf(d, tt, at, real) {
 
 const offs = new WeakMap();
 const offsets = (r) => { let o = offs.get(r); if (!o) { o = [0]; for (let i = 0; i < r.stops.length - 1; i++) o.push(o[i] + (r.legSec?.[i] ?? 90) * 1000); offs.set(r, o); } return o; };
+// --rough 1: the real rides are not the ones in routes.json. Each leg of a route is 0.7–1.4 of what we think (the same all
+// day, so the stop's own list knows it) and each bus is 10% faster to 15% slower; a stop lists only 40′ ahead.
+let rough = false;
+const roughOffs = new WeakMap();
+function planned(r) {
+  if (!rough) return offsets(r);
+  let o = roughOffs.get(r);
+  if (!o) { o = [0]; const g = rng(hash(`legs${r.code}`)); for (let i = 0; i < r.stops.length - 1; i++) o.push(o[i] + (r.legSec?.[i] ?? 90) * 1000 * (0.7 + 0.7 * g())); roughOffs.set(r, o); }
+  return o;
+}
+const realAt = (r, b, i) => b.dep + b.delay + planned(r)[i] * (rough ? b.speed : 1); // when bus b is really at stop i
+function catchBus(list, r, i, from) { let best = null; for (const b of list || []) { const at = realAt(r, b, i); if (at >= from && (!best || at < realAt(r, best, i))) best = b; } return best; }
 const near = (d, p, m) => d.served.map((s) => ({ s, m: haversine(p, s) })).filter((x) => x.m <= m);
 const lookup = new WeakMap();
 function changes(d, stop) { let m = lookup.get(d); if (!m) lookup.set(d, m = new Map()); if (!m.has(stop.code)) m.set(stop.code, near(d, stop, CHANGE)); return m.get(stop.code); }
@@ -76,13 +88,12 @@ function bestTrip(d, buses, from, to, t) {
     const got = new Map();
     for (const r of d.routes) {
       const list = buses.get(r.code); if (!list?.length) continue;
-      const o = offsets(r);
       r.stops.forEach((c, i) => {
         for (const l of lab.get(c) || []) {
-          const b = list.find((x) => x.dep + x.delay + o[i] >= l.arr + (k === 1 ? 2 * MIN : MIN));
-          if (!b || b.dep + b.delay + o[i] > t + HORIZON) continue;
+          const b = catchBus(list, r, i, l.arr + (k === 1 ? 2 * MIN : MIN));
+          if (!b || realAt(r, b, i) > t + HORIZON) continue;
           for (let j = i + 1; j < r.stops.length; j++) {
-            const L = { arr: b.dep + b.delay + o[j], w: l.w, path: [...l.path, { route: r, bus: b, at: b.dep + b.delay + o[i], from: c, to: r.stops[j] }] };
+            const L = { arr: realAt(r, b, j), w: l.w, path: [...l.path, { route: r, bus: b, at: realAt(r, b, i), from: c, to: r.stops[j] }] };
             if (add(seen, r.stops[j], L)) add(got, r.stops[j], L);
           }
         }
@@ -104,11 +115,11 @@ function liveOf(d, buses, t) {
   return async (code) => {
     const vehicles = [];
     for (const r of d.routesByStop.get(String(code)) || []) {
-      const i = r.stops.indexOf(String(code)), o = offsets(r)[i];
+      const i = r.stops.indexOf(String(code)), o = planned(r)[i];
       for (const b of buses.get(r.code) || []) {
-        const real = b.dep + b.delay + o, live = b.dep + b.delay - t < 5 * MIN && real - t < LIVE_SEEN;
+        const real = realAt(r, b, i), live = b.dep + b.delay - t < 5 * MIN && real - t < LIVE_SEEN;
         const at = live ? real : b.dep + o;
-        if (at < t || at > t + (i === 0 ? TERMINUS_AHEAD : LIVE_AHEAD)) continue;
+        if (at < t || at > t + (i === 0 ? TERMINUS_AHEAD : rough ? 40 * MIN : LIVE_AHEAD)) continue;
         vehicles.push({ routeCode: r.code, lineCode: r.lineCode, etaSec: (at - t) / 1000, live, vehicleCode: b.id, lat: live ? 38.2 : undefined, lng: live ? 21.7 : undefined });
       }
     }
@@ -124,8 +135,8 @@ function ride(d, buses, it, t) {
     if (l.kind === 'walk') { at += l.seconds * 1000; continue; }
     const r = d.routeByCode.get(l.routeCode); if (!r) return null;
     const i = r.stops.indexOf(l.board.code), j = r.stops.indexOf(l.alight.code, i + 1); if (i < 0 || j < 0) return null;
-    const b = (buses.get(r.code) || []).find((x) => x.dep + x.delay + offsets(r)[i] >= at); if (!b) return null;
-    at = b.dep + b.delay + offsets(r)[j];
+    const b = catchBus(buses.get(r.code), r, i, at); if (!b) return null;
+    at = realAt(r, b, j);
   }
   return at;
 }
@@ -142,7 +153,8 @@ const hm = (ms) => { if (ms == null) return '--'; const m = wallOf(ms).min; retu
 const showIt = (it) => `${it.kind} ${hm(it.leaveAt)}→${hm(it.arriveAt)} ${Math.round(walkM(it))}m ${it.legs.filter((l) => l.kind === 'bus').map((l) => `[${l.lineCode} ${hm(l.departAt)} ${l.board.name}→${l.alight.name}]`).join(' ')}`;
 const showBest = (d, b) => `${hm(b.arr)} ${Math.round(b.w)}m ${b.path.map((p) => `[${p.route.lineCode} ${hm(p.at)} ${d.stopByCode.get(p.from)?.name}→${d.stopByCode.get(p.to)?.name}]`).join(' ')}`;
 
-async function runSet(name, n, part, parts, seed) {
+async function runSet(name, n, part, parts, seed, isRough) {
+  rough = isRough && !['leave', 'arrive'].includes(SETS[name].mode);
   const cfg = SETS[name], dir = cfg.city || '';
   const raw = buildIndex(read(`${dir}stops.json`), read(`${dir}lines.json`), read(`${dir}routes.json`));
   const tt = dir ? null : read('timetable.json');
@@ -209,7 +221,7 @@ if (isMainThread && process.argv[1]?.endsWith('trip-bench.mjs')) {
   const names = Object.keys(SETS).filter((s) => !only.length || only.includes(s));
   const parts = 4;
   const rows = (await Promise.all(Array.from({ length: parts }, (_, part) => new Promise((ok, no) => {
-    const w = new Worker(new URL(import.meta.url), { workerData: { names, n, part, parts, seed: arg('seed', '') } }); w.once('message', ok); w.once('error', no);
+    const w = new Worker(new URL(import.meta.url), { workerData: { names, n, part, parts, seed: arg('seed', ''), rough: arg('rough') === '1' } }); w.once('message', ok); w.once('error', no);
   })))).flat();
   const line = (a) => ({ trips: a.length, good: pct(a, (r) => r.cls === 'ok'), late: pct(a, (r) => r.cls === 'late'), none: pct(a, (r) => r.cls === 'none'), 'timetable only': a.some((r) => r.paper !== null) ? pct(a.filter((r) => r.paper !== null), (r) => r.paper) : '-', 'first good': pct(a, (r) => r.top), 'empty card': pct(a, (r) => r.empty), 'wrong time': pct(a, (r) => r.lie), 'max live': Math.max(0, ...a.map((r) => r.stops)), 'ms p50': +q(a.map((r) => r.cpu), 0.5).toFixed(1), 'ms p95': +q(a.map((r) => r.cpu), 0.95).toFixed(1), errors: a.filter((r) => r.error).length });
   console.table(Object.fromEntries([...names.map((s) => [s, line(rows.filter((r) => r.set === s))]), ['ALL', line(rows)]]));
@@ -217,6 +229,6 @@ if (isMainThread && process.argv[1]?.endsWith('trip-bench.mjs')) {
   if (arg('json')) writeFileSync(arg('json'), JSON.stringify(rows));
 } else if (!isMainThread && workerData?.names) {
   const out = [];
-  for (const s of workerData.names) out.push(...await runSet(s, workerData.n, workerData.part, workerData.parts, workerData.seed));
+  for (const s of workerData.names) out.push(...await runSet(s, workerData.n, workerData.part, workerData.parts, workerData.seed, workerData.rough));
   parentPort.postMessage(out);
 }

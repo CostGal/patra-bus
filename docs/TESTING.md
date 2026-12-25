@@ -79,5 +79,6 @@ The pane sometimes registers the service worker and serves old files. Unregister
 planner as the app does and compares what it shows with an exhaustive search. No network. `good`: one of the options
 arrives within 10′ of the best trip; `none`: no bus with an arrival time; `timetable only`: what one trip chosen from the
 paper timetable would get; `empty card`: an option without a time; `max live`: stops asked in one plan. `--only corfu,arrive`
-picks sets, `--fail 5` prints misses, `--seed x` makes other trips: a change must hold on trips it was not tuned on.
+picks sets, `--fail 5` prints misses, `--seed x` makes other trips: a change must hold on trips it was not tuned on. `--rough 1` makes the real rides differ
+from `routes.json` and the stops list only 40′ ahead: the harder test, closer to the street.
 The buses are simulated, so it says which planner is better, not how punctual the real buses are.
