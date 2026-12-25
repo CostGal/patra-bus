@@ -1,12 +1,13 @@
 // Set a place in the sheet (TEL-239, owner: places), as Apple Maps' «Set up Work» / «Add Pin»: ✕ · title · ✓ on the card's
 // header row (DESIGN.md §10), the grey search capsule, «Προτάσεις» while it is empty, the results while typing.
-// `#/place?id=home|work|new|<a custom place's id>`. ✓ saves and goes back home. Style: css/places.css.
+// `#/place?id=home|work|new|<a custom place's id>`. Your own places also take a name and an icon (TEL-505). ✓ saves and goes back home. Style: css/places.css.
 // CLAUDE.md rule 6: the search bias goes to Photon at 2 decimals (geocode.js); «Η θέση μου» shows only when the location
 // is already on (no prompt from here), and only the point the user picks is stored, as the place.
 import { h, icon } from './ui.js';
 import { t, N_ } from './i18n.js';
 import { searchPlaces } from './geocode.js';
 import { getRecents } from './store.js';
+import { PLACE_ICONS, placeIconName } from './place-icons.js';
 import { getPlaces, setPlace, placeLabel, MAX_CUSTOM } from './places.js';
 
 const SLOT_TITLE = { home: N_('Όρισε το Σπίτι'), work: N_('Όρισε τη Δουλειά') };
@@ -17,7 +18,9 @@ export function mountPlace(container, ctx, { id = 'new' } = {}) {
   const slot = SLOT_NAME[id] ? id : cur ? id : 'new';
   const custom = !SLOT_NAME[slot];
   const customCount = getPlaces().filter((p) => !SLOT_NAME[p.id]).length;
-  let dead = false, timer = 0, abort = null, chosen = null, q = '';
+  let dead = false, timer = 0, abort = null, q = '';
+  let chosen = custom && cur ? { name: cur.name, lat: cur.lat, lng: cur.lng } : null; // your own place: a new name or icon alone can be saved
+  let ico = cur?.icon || PLACE_ICONS[0][0];
 
   const titleText = slot === 'new' ? t('Νέο μέρος') : SLOT_NAME[slot] ? t(SLOT_TITLE[slot]) : t('Αλλαγή: {name}', { name: placeLabel(cur) });
   const close = () => ctx.navigate('#/');
@@ -34,18 +37,43 @@ export function mountPlace(container, ctx, { id = 'new' } = {}) {
   }) : null;
   nameEl?.addEventListener('input', paintOk);
 
+  // The icon library (TEL-505): the circle before the name shows the chosen icon, as the home will, and opens and closes the
+  // grid. It starts open, and closes when the search takes the focus, so the results stay above the phone's keyboard.
+  const icoBtn = custom ? h('button', { type: 'button', class: 'btn round g-circle plc-ico is-on', 'aria-controls': 'plc-icons', onclick: () => showIcons(icons.hidden) }) : null;
+  const icons = custom ? h('div', { id: 'plc-icons', class: 'plc-icons', role: 'group', 'aria-label': t('Εικονίδιο') },
+    PLACE_ICONS.map(([key, name, label]) => h('button', { type: 'button', class: 'btn round g-circle', 'data-icon': key, 'aria-label': t(label), title: t(label), onclick: () => { ico = key; paintIcon(); } }, icon(name)))) : null;
+  function showIcons(on) {
+    icons.hidden = !on;
+    icoBtn.setAttribute('aria-expanded', String(on));
+  }
+  function paintIcon() {
+    const label = t('Εικονίδιο: {name}', { name: t(PLACE_ICONS.find(([key]) => key === ico)[2]) });
+    icoBtn.replaceChildren(icon(placeIconName(ico)));
+    icoBtn.setAttribute('aria-label', label);
+    icoBtn.title = label;
+    for (const b of icons.children) {
+      b.classList.toggle('is-on', b.dataset.icon === ico);
+      b.setAttribute('aria-pressed', String(b.dataset.icon === ico));
+    }
+  }
+  if (custom) { showIcons(true); paintIcon(); }
+
   const input = h('input', {
     id: 'plc-q', class: 'sb-input', type: 'search', enterkeyhint: 'search', autocomplete: 'off', autocapitalize: 'off',
     placeholder: t('Αναζήτηση διεύθυνσης ή στάσης'), 'aria-label': t('Αναζήτηση'),
   });
   const list = h('div', { class: 'plc-list', 'aria-live': 'polite' });
   container.replaceChildren(h('section', { class: 'plc-view' }, head,
-    nameEl ? h('div', { class: 'sb-field plc-field' }, nameEl) : null,
+    custom ? h('div', { class: 'plc-name-row' }, icoBtn, h('div', { class: 'sb-field plc-field' }, nameEl)) : null,
+    icons,
     h('div', { class: 'sb-field plc-field' }, input), list));
+
+  if (custom) { input.addEventListener('focus', () => showIcons(false)); paintOk(); }
 
   // A full set of custom places: nothing to add (the home hides its «Νέο» then; a typed link still lands here).
   if (slot === 'new' && customCount >= MAX_CUSTOM) {
     input.disabled = true;
+    showIcons(false);
     list.replaceChildren(h('p', { class: 'sr-msg' }, t('Έχεις ήδη 3 δικούς σου τόπους')));
     return { destroy() { dead = true; } };
   }
@@ -65,7 +93,7 @@ export function mountPlace(container, ctx, { id = 'new' } = {}) {
   function save() {
     if (!chosen) return;
     const name = SLOT_NAME[slot] ? (cur?.name || SLOT_NAME[slot]) : (nameEl.value.trim() || chosen.name || t('Τόπος'));
-    const saved = setPlace({ id: slot === 'new' ? undefined : slot, name, lat: chosen.lat, lng: chosen.lng });
+    const saved = setPlace({ id: slot === 'new' ? undefined : slot, name, lat: chosen.lat, lng: chosen.lng, icon: custom ? ico : undefined });
     if (!saved) { ctx.toast?.(t('Έχεις ήδη 3 δικούς σου τόπους')); return; }
     ctx.toast?.(t('Αποθηκεύτηκε: {name}', { name: placeLabel(saved) }));
     close();

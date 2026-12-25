@@ -5,22 +5,23 @@ import { t } from './i18n.js';
 import { cityHash } from './route.js';
 import { createLivePoller, isStale } from './api.js';
 import { getFavorites, onChange } from './store.js';
+import { placeIconName } from './place-icons.js';
 import { getPlaces, onPlacesChange, placeLabel, removePlace, MAX_CUSTOM } from './places.js';
 
 export const LIVE_FAVS = 4; // favourites that fetch their arrival; the rest load on demand ("Δες αφίξεις")
 // Where a place is set: its own panel in the sheet (TEL-239, js/place-view.js), no longer the settings
 const SET_PLACE = (id) => cityHash(`#/place?id=${encodeURIComponent(id)}`);
 const PLACE_ICON = { home: 'home', work: 'briefcase' };
-// A set place opens the stops around it (the pin view), as a recent place does in app.js (the planner is gone, TEL-217).
-const placeHash = (p) => cityHash(`#/pin?lat=${p.lat.toFixed(5)}&lng=${p.lng.toFixed(5)}`);
-const tripHash = (p) => cityHash(`#/trip?lat=${p.lat.toFixed(5)}&lng=${p.lng.toFixed(5)}&name=${encodeURIComponent(placeLabel(p).slice(0, 80))}`);
+// A set place opens the trip to it from where you are (TEL-505); the stops around it are in its touch & hold menu.
+const nearHash = (p) => cityHash(`#/pin?lat=${p.lat.toFixed(5)}&lng=${p.lng.toFixed(5)}`);
+const tripHash = (p) => cityHash(`#/trip?lat=${p.lat.toFixed(5)}&lng=${p.lng.toFixed(5)}&name=${encodeURIComponent(placeLabel(p).slice(0, 80))}&from=home`); // from=home: the trip's back button returns here
 const HOLD_MS = 500; // touch & hold on a set place opens its menu (TEL-239)
 
 // ---------------------------------------------------------------- Places: round buttons
 // Σπίτι and Δουλειά are always there, then your own places, then "+". As in Apple Maps (TEL-246): a set place is a filled
 // circle in the app's blue (.is-set); one not set yet keeps the glass circle and says «Προσθήκη» under its name (a tap
 // sets it in its own panel, TEL-239). Each is the card's round button (.g-circle, DESIGN §10) at 48 px; js/glass.js presses
-// the circle. Touch & hold (or right-click) on a set place: a small menu «Διαδρομή / Αλλαγή / Διαγραφή».
+// the circle. Touch & hold (or right-click) on a set place: a small menu «Στάσεις κοντά / Αλλαγή / Διαγραφή».
 export function mountPlacesRow(container) {
   const menu = placeMenu();
   const paint = () => {
@@ -33,11 +34,11 @@ export function mountPlacesRow(container) {
     const slots = ['home', 'work'].map((id) => {
       const p = byId.get(id);
       const label = id === 'home' ? t('Σπίτι') : t('Δουλειά');
-      return p ? menu.hold(circle('is-set', PLACE_ICON[id], label, placeHash(p), t('Στάσεις κοντά: {name}', { name: label })), p)
+      return p ? menu.hold(circle('is-set', PLACE_ICON[id], label, tripHash(p), t('Οδηγίες: {name}', { name: label })), p)
         : circle('is-empty', PLACE_ICON[id], label, SET_PLACE(id), t('Όρισε: {name}', { name: label }));
     });
     const custom = saved.filter((p) => !PLACE_ICON[p.id]);
-    const own = custom.map((p) => menu.hold(circle('is-set', 'pin', placeLabel(p), placeHash(p), t('Στάσεις κοντά: {name}', { name: placeLabel(p) })), p));
+    const own = custom.map((p) => menu.hold(circle('is-set', placeIconName(p.icon), placeLabel(p), tripHash(p), t('Οδηγίες: {name}', { name: placeLabel(p) })), p));
     const add = custom.length < MAX_CUSTOM ? [circle('is-add', 'plus', t('Νέο'), SET_PLACE('new'), t('Προσθήκη μέρους'))] : [];
     container.replaceChildren(h('h2', {}, t('Μέρη')), h('div', { class: 'hm-places' }, ...slots, ...own, ...add));
   };
@@ -64,7 +65,7 @@ function placeMenu() {
     const item = (ico, label, attrs) => h(attrs.href ? 'a' : 'button', { class: 'pop-item', role: 'menuitem', ...(attrs.href ? {} : { type: 'button' }), ...attrs }, icon(ico), label);
     const label = placeLabel(p);
     pop = h('div', { class: 'pop hm-menu', role: 'menu', 'aria-label': label },
-      item('route', t('Διαδρομή'), { href: tripHash(p), onclick: close }),
+      item('bus', t('Στάσεις κοντά'), { href: nearHash(p), onclick: close }),
       item('pin', t('Αλλαγή'), { href: SET_PLACE(p.id), onclick: close }),
       item('trash', t('Διαγραφή'), { class: 'pop-item is-danger', onclick: () => { close(); if (removePlace(p.id)) toast(t('Διαγράφηκε: {name}', { name: label })); } }));
     document.body.append(pop);

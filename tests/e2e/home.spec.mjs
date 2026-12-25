@@ -18,7 +18,7 @@ test('home: Places as round buttons, then recents; mid ends 20% into the second 
   await page.goto('/?demo&debug#/');
   const places = page.locator('.hm-place');
   await expect(places).toHaveCount(4); // Σπίτι (set), Δουλειά (empty), Γυμναστήριο, +
-  await expect(places.nth(0)).toHaveAttribute('href', /#\/pin\?lat=38\.24660&lng=21\.73460/);
+  await expect(places.nth(0)).toHaveAttribute('href', /#\/trip\?lat=38\.24660&lng=21\.73460/);
   await expect(places.nth(1)).toHaveClass(/is-empty/);
   await expect(places.nth(1)).toHaveAttribute('href', /#\/place\?id=work/);
   await expect(places.nth(3)).toHaveAttribute('href', /#\/place\?id=new/);
@@ -53,17 +53,51 @@ test('home: the empty place opens its panel in the sheet; ✓ saves it and goes 
   expect(work?.name).toBe('Δουλειά');
 });
 
-test('home: touch & hold on a set place opens «Διαδρομή / Αλλαγή / Διαγραφή» (TEL-239)', async ({ page }) => {
+test('home: touch & hold on a set place opens «Στάσεις κοντά / Αλλαγή / Διαγραφή» (TEL-239, TEL-505)', async ({ page }) => {
   await seed(page);
   await page.goto('/?demo&debug#/');
   await page.locator('.hm-place.is-set').first().click({ button: 'right' });
   const items = page.locator('.hm-menu .pop-item');
   await expect(items).toHaveCount(3);
-  await expect(items.nth(0)).toHaveAttribute('href', /#\/trip\?lat=38\.24660&lng=21\.73460/);
+  await expect(items.nth(0)).toHaveAttribute('href', /#\/pin\?lat=38\.24660&lng=21\.73460/);
   await expect(items.nth(1)).toHaveAttribute('href', /#\/place\?id=home/);
   await items.nth(2).click();
   await expect(page.locator('.hm-menu')).toHaveCount(0);
   await expect(page.locator('.hm-place').nth(0)).toHaveClass(/is-empty/);
+});
+
+test('home: one tap on a set place opens the trip to it, and back returns home (TEL-505)', async ({ page }) => {
+  await seed(page);
+  await page.goto('/?demo&debug#/');
+  await page.locator('.hm-place.is-set').first().click();
+  await expect(page).toHaveURL(/#\/trip\?lat=38\.24660&lng=21\.73460/);
+  await page.getByRole('button', { name: 'Πίσω' }).click();
+  await expect(page.locator('.hm-place').first()).toBeVisible();
+  await expect(page).not.toHaveURL(/trip|pin/);
+});
+
+test('home: your own place takes an icon from the library, and its icon alone can change (TEL-505)', async ({ page }) => {
+  await seed(page);
+  await page.goto('/?demo&debug#/');
+  await page.locator('.hm-place.is-add').click();
+  const icons = page.locator('.plc-icons');
+  await expect(icons.getByRole('button')).toHaveCount(21);
+  await icons.getByRole('button', { name: 'Καφές' }).click();
+  await expect(icons.locator('[aria-pressed="true"]')).toHaveCount(1);
+  await page.locator('#plc-name').fill('Καφετέρια');
+  await page.locator('#plc-q').fill('Πανεπιστημίου');
+  await expect(icons).toBeHidden(); // the results stay above the keyboard
+  await page.locator('.plc-sr').first().click();
+  await page.locator('.plc-ok').click();
+  await expect(page.locator('.hm-place').nth(3).locator('.icon-pl-coffee')).toBeVisible();
+  // an older place without an icon shows the pin; ✓ saves a new icon without choosing the address again
+  await expect(page.locator('.hm-place').nth(2).locator('.icon-pin')).toBeVisible();
+  await page.goto('/?demo&debug#/place?id=gym');
+  await icons.getByRole('button', { name: 'Γυμναστήριο' }).click();
+  await page.locator('.plc-ok').click();
+  await expect(page.locator('.hm-place').nth(2).locator('.icon-pl-gym')).toBeVisible();
+  const gym = await page.evaluate(() => JSON.parse(localStorage.getItem('patra-bus:places')).find((p) => p.id === 'gym'));
+  expect(gym).toMatchObject({ name: 'Γυμναστήριο', lat: 38.25, lng: 21.74, icon: 'gym' });
 });
 
 test('home: favourites show their next arrival only when the sheet is up', async ({ page }) => {

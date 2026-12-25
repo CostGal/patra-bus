@@ -258,8 +258,8 @@ look and its rules: `docs/DESIGN.md` §4 and §10, `docs/UI-PROTOCOL.md`.
 **Home (TEL-232, Apple Maps search mode)** = map + the search in the sheet. Low: the search alone. Mid: Places
 (`mountPlacesRow`: Σπίτι, Δουλειά, up to 3 own places, "+") and the recents (mid ends 20% into the 2nd). Up: favourites with
 their next arrival live (`mountFavoritesLive`, polls only while the sheet is up). `js/home-view.js` + `css/home.css`;
-`mountHome` in `app.js` lays them out. A set place opens the stops around it (`#/pin`), an empty one and "+" open
-`#/place?id=…` (`place-view.js`, TEL-239); touch & hold on a set place opens «Διαδρομή / Αλλαγή / Διαγραφή». The old «near you» card (`nearby.js`) was removed in TEL-447.
+`mountHome` in `app.js` lays them out. A set place opens the trip to it from where you are (`#/trip?…&from=home`, TEL-505), an empty one and "+" open
+`#/place?id=…` (`place-view.js`, TEL-239); touch & hold on a set place opens «Στάσεις κοντά / Αλλαγή / Διαγραφή». Your own places also store an icon id from the library in `place-icons.js`. The old «near you» card (`nearby.js`) was removed in TEL-447.
 
 **UI kit (TEL-268): `web/css/ui-kit.css`.** The shared pieces of the locked stop card style (`docs/DESIGN.md` §10,
 rules in `docs/UI-PROTOCOL.md`): `.g-circle`, `.g-pill`, `.card-head` + `.card-title`, `.sheet-inset`, each with its plain

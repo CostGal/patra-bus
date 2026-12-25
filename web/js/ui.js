@@ -64,6 +64,7 @@ const ICONS = {
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
 };
 const SVG_NS = 'http://www.w3.org/2000/svg';
+export const addIcons = (more) => { Object.assign(ICONS, more); }; // icons only some screens need (place-icons.js)
 export function icon(name) {
   const s = document.createElementNS(SVG_NS, 'svg');
   s.setAttribute('viewBox', '0 0 24 24');
