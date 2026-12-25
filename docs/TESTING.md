@@ -72,3 +72,13 @@ Flags: `--device="iPhone SE,Pixel 7"`, `--lang=el|en`, `--theme=light|dark`, `--
 ## Claude desktop browser pane
 
 The pane sometimes registers the service worker and serves old files. Unregister it and run `caches.delete` first. Screenshots fail when the pane is not visible, so use DOM checks.
+
+## Benchmark of the A→B planner (TEL-451)
+
+`node scripts/trip-bench.mjs` (about 15 s with `--n 120`) makes up trips, plays a day of buses with delays and trips that never run, asks the
+planner as the app does and compares what it shows with an exhaustive search. No network. `good`: one of the options
+arrives within 10′ of the best trip; `none`: no bus with an arrival time; `timetable only`: what one trip chosen from the
+paper timetable would get; `empty card`: an option without a time; `max live`: stops asked in one plan. `--only corfu,arrive`
+picks sets, `--fail 5` prints misses, `--seed x` makes other trips: a change must hold on trips it was not tuned on. `--rough 1` makes the real rides differ
+from `routes.json` and the stops list only 40′ ahead: the harder test, closer to the street.
+The buses are simulated, so it says which planner is better, not how punctual the real buses are.
