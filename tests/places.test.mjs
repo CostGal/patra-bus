@@ -46,6 +46,12 @@ test('places: clearPlaces removes every city and tells the open screens (TEL-498
   assert.deepEqual(seen, [[]]);
 });
 
+test('places: only your own places keep an icon, and only one of the library (TEL-505)', () => {
+  assert.equal(cleanPlace({ id: 'p1', name: 'Α', lat: 38.2, lng: 21.7, icon: 'gym' }).icon, 'gym');
+  assert.ok(!('icon' in cleanPlace({ id: 'p1', name: 'Α', lat: 38.2, lng: 21.7, icon: '<svg>' })));
+  assert.ok(!('icon' in cleanPlace({ ...HOME, icon: 'gym' })));
+});
+
 test('places: at most 3 custom places; home/work do not count; invalid input rejected', () => {
   let n = 0;
   const p = createPlaces({ storage: fakeStorage(), rand: () => (n++ % 10) / 10 });

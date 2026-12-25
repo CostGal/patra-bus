@@ -1193,7 +1193,7 @@ async function route() {
       break;
     }
     case 'trip': {
-      let dest, back;
+      let dest, back, leave;
       if (params.stop != null) {
         const stop = data.stopByCode.get(String(params.stop));
         if (!stop) {
@@ -1208,6 +1208,7 @@ async function route() {
         if (!p) { ctx.navigate('#/'); break; }
         dest = { ...p, name: String(params.name || '').trim().slice(0, 80) || pinName() };
         back = `#/pin?lat=${p.lat.toFixed(5)}&lng=${p.lng.toFixed(5)}`;
+        if (params.from === 'home') leave = '#/'; // from a saved place on the home (TEL-505); without a location it still shows the stops there
         map.setMarkers('pin', [{ ...p, kind: 'pin' }]); // teardown() clears it
       }
       document.title = `${t('Διαδρομή')} · ${title()}`;
@@ -1219,7 +1220,7 @@ async function route() {
       const lineFor = (code) => data.lineByCode.get(String(code));
       await mount(() => import('./trip-view.js'), (m) => m.mountTrip(content, ctx, {
         lessWalk: !!getSettings().lessWalk, onLessWalk: (on) => setSetting('lessWalk', on),
-        dest: dest.name, plan, lineFor, timetable: loadTimetable(), onBack: () => navigate(back), onOtherDest: tripOtherDest,
+        dest: dest.name, plan, lineFor, timetable: loadTimetable(), onBack: () => navigate(leave || back), onOtherDest: tripOtherDest,
       }));
       break;
     }

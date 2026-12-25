@@ -3,6 +3,7 @@
 import { h, icon } from './ui.js';
 import { t, N_ } from './i18n.js';
 import { searchPlaces } from './geocode.js';
+import { isPlaceIcon } from './place-icons.js';
 import { DEFAULT_CITY, cityId, isCity } from './cities.js';
 
 export const KEY = 'patra-bus:places';
@@ -36,7 +37,9 @@ export function cleanPlace(p) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (!lat && !lng)) return null;
   const id = clip(p.id, 40);
   if (!id) return null;
-  return { id, name: clip(p.name, 40) || DEFAULT_NAMES[id] || PLACE_NAME, lat, lng, city: isCity(p.city) ? p.city : DEFAULT_CITY };
+  const out = { id, name: clip(p.name, 40) || DEFAULT_NAMES[id] || PLACE_NAME, lat, lng, city: isCity(p.city) ? p.city : DEFAULT_CITY };
+  if (!DEFAULT_NAMES[id] && isPlaceIcon(p.icon)) out.icon = p.icon; // only your own places have a chosen icon (TEL-505)
+  return out;
 }
 
 const slotOrder = (p) => (p.id === 'home' ? 0 : p.id === 'work' ? 1 : 2);
@@ -109,7 +112,7 @@ export function mountPlacesSettings(container, ctx = {}) {
     const cur = getPlaces().find((p) => p.id === slot.id);
     const typed = slot.nameEl?.value.trim();
     const name = DEFAULT_NAMES[slot.id] ? (cur?.name || DEFAULT_NAMES[slot.id]) : (typed || cur?.name || fallbackName || PLACE_NAME);
-    const saved = setPlace({ id: slot.id === 'new' ? undefined : slot.id, name, lat: pt.lat, lng: pt.lng });
+    const saved = setPlace({ id: slot.id === 'new' ? undefined : slot.id, name, lat: pt.lat, lng: pt.lng, icon: cur?.icon });
     if (!saved) { ctx.toast?.(t('Έχεις ήδη 3 δικούς σου τόπους')); return; }
     ctx.toast?.(t('Αποθηκεύτηκε: {name}', { name: placeLabel(saved) }));
     editing = null;

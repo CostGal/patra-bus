@@ -114,6 +114,7 @@ const SHELL = [
   'js/dev-switch.js',
   'js/i18n-en-privacy.js',
   'js/home-view.js',
+  'js/place-icons.js',
   'js/places.js',
   'js/place-view.js',
   'js/platform.js',

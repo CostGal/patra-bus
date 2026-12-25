@@ -4,6 +4,11 @@ Product decisions by Kostas that a session cannot read from the code. Newest fir
 decided, and what it means for the work. A decision changes only with a new entry here; the Notion card is the history.
 The list of features (keep / cut / later) is the Notion card TEL-216.
 
+## 2026-12-25: a saved place opens directions with one tap (TEL-505)
+- A tap on Σπίτι, Δουλειά or your own place opens the trip from where you are to it. The stops around it move to touch
+  & hold.
+- Your own place takes an icon from a library. Σπίτι and Δουλειά keep theirs.
+
 ## 2026-12-24: «Φύγε στις» / «Φτάσε ως» in the trip (TEL-174)
 - Option A of the mockups: a small «Τώρα» button next to «Λιγότερο περπάτημα» opens the choice of day and time. It
   replaces «Φύγε σε λίγο» (15 / 30 minutes), which is not built.

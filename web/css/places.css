@@ -18,6 +18,13 @@
 .plc-head .btn.round.g-circle.plc-ok, html.glass .plc-head .btn.round.g-circle.plc-ok { background: var(--primary); color: var(--primary-foreground); }
 .plc-head .btn.round.g-circle.plc-ok:disabled { opacity: .4; cursor: default; }
 .plc-field { flex: none; }
+.plc-name-row { display: flex; align-items: center; gap: var(--space-2); }
+.plc-name-row .plc-field { flex: 1; }
+.plc-name-row .btn.round.g-circle.plc-ico { flex: none; margin: 0; }
+.plc-icons { display: grid; grid-template-columns: repeat(7, auto); justify-content: space-between; gap: var(--space-2) 0; } /* 3 rows of 7, the same inset as the fields (U2) */
+.plc-icons[hidden] { display: none; }
+.plc-icons .btn.round.g-circle { margin: 0; }
+.plc-view .btn.round.g-circle.is-on, html.glass .plc-view .btn.round.g-circle.is-on { background: var(--primary); color: var(--primary-foreground); }
 .plc-list { margin-inline: calc(-1 * var(--space-4)); }
 .plc-sr { width: 100%; border: 0; background: none; font: inherit; text-align: left; }
 .plc-sr .sr-name, .plc-sr .sr-sub { display: block; }
