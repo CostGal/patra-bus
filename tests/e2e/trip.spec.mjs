@@ -62,6 +62,26 @@ test.describe('trip, with location', () => {
     await expect(less).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
   });
 
+  test('⇅ turns the trip round: from the stop to you, the start in no URL, and back again (TEL-506)', async ({ page }) => {
+    const asked = watchStart(page);
+    await page.goto('/?demo#/trip?stop=1011');
+    const swap = page.getByRole('button', { name: 'Αλλαγή κατεύθυνσης' });
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    const first = page.locator('.tripv-step').first();
+    const there = await first.textContent();
+    await swap.click();
+    await expect(page.locator('.tripv-back')).toContainText('Προς: τη θέση σου');
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    await expect(first).not.toHaveText(there);
+    await expect(page.locator('.tripv-steps')).toContainText('ως τη θέση σου');
+    await expect(page.locator('.tripv-go')).toHaveCount(0); // you are not at the start: no step by step
+    expect(page.url()).not.toMatch(START);
+    for (const u of asked) expect(new URL(u).hostname).toBe('routing.openstreetmap.de');
+    await swap.click();
+    await expect(page.locator('.tripv-back')).toBeHidden();
+    await expect(page.locator('.tripv-go')).toBeVisible({ timeout: 15_000 });
+  });
+
   test('a chosen time (TEL-174): the panel, clocks instead of minutes, no live request; «Τώρα» goes back', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-12-28T08:00:00+02:00'));
     await page.goto('/?demo#/trip?stop=1011');
@@ -91,6 +111,31 @@ test.describe('trip, with location', () => {
     await mode('Τώρα').click();
     await expect(btn).toHaveText('Τώρα');
     await expect(page.locator('.tripv-go')).toBeVisible();
+  });
+
+  test('no bus soon (TEL-508): the next one, and one tap plans for its time; none today; next to a walk', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-28T10:00:00+02:00'));
+    await page.goto('/?demo=nobus#/trip?stop=1011');
+    const next = page.locator('.tripv-next');
+    await expect(next).toContainText('Δεν έχει λεωφορείο τώρα', { timeout: 15_000 });
+    await expect(next).toContainText('16:14');
+    await expect(next).toContainText('από «Ερμού» · φτάνεις περίπου 16:41');
+    await expect(page.locator('.tripv-title')).toHaveText('Επόμενο στις 16:14');
+    await expect(chips(page)).toHaveCount(0); // no card without a time
+    await next.getByRole('button', { name: 'Δες αυτή τη διαδρομή' }).click();
+    await expect(page.locator('.tripv-whenbtn')).toHaveText('Φύγε στις 15:40');
+    await expect(page.locator('.tripv-card.is-open .tripv-count')).toHaveText(/^~?1[56]:\d\d$/, { timeout: 15_000 });
+    await expect(next).toHaveCount(0);
+
+    await page.goto('/?demo=nobus-last#/trip?stop=1011');
+    await expect(page.locator('.tripv-state')).toContainText('Δεν έχει άλλο λεωφορείο σήμερα', { timeout: 15_000 });
+    await page.locator('.tripv-state button').click();
+    await expect(page.locator('.tripv-when')).toBeVisible();
+
+    await page.goto('/?demo=nobus-walk#/trip?stop=1011');
+    await expect(page.locator('.tripv-title')).toHaveText(/^Με τα πόδια/, { timeout: 15_000 });
+    await expect(chips(page)).toHaveCount(1);
+    await expect(next.getByRole('button')).toBeInViewport({ ratio: 1 }); // whole at mid
   });
 
   test('step by step hides «Λιγότερο περπάτημα», and back brings it back (TEL-499)', async ({ page }) => {

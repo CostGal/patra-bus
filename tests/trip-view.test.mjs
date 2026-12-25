@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 // Browser globals the modules touch; set before the dynamic import (as tests/i18n.test.mjs does).
 globalThis.document = { documentElement: {} };
 Object.defineProperty(globalThis, 'navigator', { value: { language: 'el-GR' }, configurable: true, writable: true });
-const { tripModel, optionsModel, dur, etaOf, noTripText } = await import('../web/js/trip-view.js');
+const { tripModel, optionsModel, shownTrips, nextBusModel, dur, etaOf, noTripText } = await import('../web/js/trip-view.js');
 const { setLang } = await import('../web/js/i18n.js');
 
 // ---- sample itineraries, by hand, in the shape of card TEL-290 (and the transfer fields of TEL-292) ----
@@ -136,8 +136,8 @@ test('a direct trip: walk, bus, ride, walk, arrival', () => {
   const m = tripModel(direct(), NOW, 'Σπίτι');
   assert.deepEqual(m.steps.map((s) => s.kind), ['walk', 'bus', 'ride', 'walk', 'arrive']);
   assert.equal(m.steps[0].text, 'Περπάτα 4′ ως τη στάση «Αρέθα»');
-  assert.equal(m.steps[2].text, '7 στάσεις');
-  assert.equal(m.steps[2].sub, 'Κατέβα στη στάση «Πανεπιστήμιο»');
+  assert.equal(m.steps[2].sub, '7 στάσεις');
+  assert.equal(m.steps[2].text, 'Κατέβα στη στάση «Πανεπιστήμιο»');
   assert.equal(m.steps[3].text, 'Περπάτα 2′ ως «Σπίτι»');
 });
 
@@ -146,6 +146,8 @@ test('a transfer: walk, bus, ride, change, bus, ride, walk, arrival (walk betwee
   const m = tripModel(transfer(), NOW, 'Σπίτι');
   assert.deepEqual(m.steps.map((s) => s.kind), order);
   assert.equal(m.steps[3].text, 'Αλλαγή: περπάτα 2′ ως τη στάση «Γούναρη»');
+  assert.equal(m.steps[3].sub, '140 μ · Περίμενε περίπου 6′', 'how far you walk and how long you wait');
+  assert.equal(m.steps[2].text, 'Κατέβα στη στάση «Αγίου Νικολάου»');
   assert.match(m.summary.text, /1 αλλαγή/);
   const same = tripModel(transfer({ sameStop: true }), NOW, 'Σπίτι');
   assert.deepEqual(same.steps.map((s) => s.kind), order);
@@ -242,7 +244,7 @@ test('durations: minutes rounded up, «1 ώ 05′» from an hour', () => {
 test('trip-view.js imports nothing from reminders, places, storage or the network', () => {
   const src = readFileSync(new URL('../web/js/trip-view.js', import.meta.url), 'utf8');
   const imports = [...src.matchAll(/^import .* from '(.+)';$/gm)].map((m) => m[1]).sort();
-  assert.deepEqual(imports, ['./arrivals-view.js', './geo.js', './guide.js', './i18n.js', './timetable.js', './trip-map.js', './trip.js', './ui.js', './when.js']);
+  assert.deepEqual(imports, ['./arrivals-view.js', './demo.js', './geo.js', './guide.js', './i18n.js', './timetable.js', './trip-map.js', './trip.js', './ui.js', './when.js']);
   for (const name of ['onboard', 'store', 'planner', 'walk', 'api', 'geocode']) {
     assert.ok(!new RegExp(`from '\\./${name}\\.js'|import\\(['"]\\./${name}`).test(src), name);
   }
@@ -266,6 +268,10 @@ test('no trip: the message says why (TEL-317), one per reason of planTrips', asy
     seen.add(why);
   }
   assert.equal(seen.size, 4); // four different titles
+  // the other way round (TEL-506): what is about you moves to the other end
+  assert.equal(noTripText('outside-to', true)[0], noTripText('outside-from')[0]);
+  assert.equal(noTripText('no-alight-stops', true)[0], noTripText('no-board-stops')[0]);
+  assert.notEqual(noTripText('outside-from', true)[0], noTripText('outside-from')[0]);
   assert.equal(noTripText('no-route')[0], 'Δεν βρέθηκε διαδρομή με λεωφορείο');
   assert.equal(noTripText(undefined)[0], 'Δεν βρέθηκε διαδρομή με λεωφορείο');
   assert.equal(LIMITS.farRadius, 1500); // the hints say «1,5 χλμ»: change them with it
@@ -281,4 +287,46 @@ test('optionsModel: the first of two or more is «Προτεινόμενο», wi
   assert.ok(a.reasons.includes('Live') && a.reasons.includes('φτάνει πρώτο'), a.reasons.join());
   assert.equal(b.rec, false);
   assert.equal(optionsModel([direct()], NOW)[0].rec, false, 'nothing to compare with');
+});
+
+// ---- no bus soon (TEL-508): reason 'no-bus-now' and nextBus { at, lineCode, boardName, arriveAt, boardIndex? } ----
+test('an option without an arrival time is shown only when no option has one', () => {
+  const none = (id) => direct({ id }, { departAt: null, departSource: null, arriveAt: null });
+  assert.deepEqual(shownTrips([none('a'), direct(), none('b')]).map((x) => x.id), ['2011:1011:0572']);
+  assert.deepEqual(shownTrips([none('a'), walkOnly()]).map((x) => x.id), ['walk']);
+  assert.deepEqual(shownTrips([none('a'), none('b')]).map((x) => x.id), ['a', 'b']);
+  assert.deepEqual(shownTrips([none('1'), none('2'), none('3'), direct()]).map((x) => x.id), ['2011:1011:0572'], 'a timed option in the fourth place is not lost');
+  assert.deepEqual(shownTrips(null), []);
+  assert.deepEqual(optionsModel([none('a'), direct()], NOW).map((m) => m.id), ['2011:1011:0572']);
+});
+
+test('the next bus: line, clock, stop, arrival, and a time to plan for that leaves room for the walk', () => {
+  const at = Date.parse('2026-12-25T22:14:00+02:00'), now = Date.parse('2026-12-25T16:00:00+02:00');
+  const nextBus = { at, lineCode: '093', boardName: 'Ερμού', arriveAt: at + 27 * MIN, boardIndex: 0 };
+  const m = nextBusModel({ itineraries: [], reason: 'no-bus-now', nextBus }, now);
+  assert.equal(m.why, 'Δεν έχει λεωφορείο τώρα');
+  assert.deepEqual({ ...m.bus }, { line: '093', clock: '22:14', title: 'Επόμενο στις 22:14', where: 'από «Ερμού» · φτάνεις περίπου 22:41', leaveAt: Date.parse('2026-12-25T21:40:00+02:00') });
+  assert.equal(nextBusModel({ reason: 'no-bus-now', nextBus: { ...nextBus, boardIndex: 4 } }, now).bus.clock, '~22:14', 'a later stop: about');
+  assert.equal(nextBusModel({ reason: 'no-bus-now', nextBus: { ...nextBus, boardIndex: undefined } }, now).bus.clock, '~22:14', 'not known: about');
+  assert.equal(nextBusModel({ nextBus: { ...nextBus, arriveAt: null } }, now).bus.where, 'από «Ερμού»');
+  assert.equal(nextBusModel({ nextBus }, at - 12 * MIN).bus.leaveAt, at - 14 * MIN, 'never a time that has passed (by the wheel’s five minutes)');
+});
+
+test('the next bus: none today, with a walk, and never over a bus with a time', () => {
+  assert.deepEqual(nextBusModel({ itineraries: [], reason: 'no-bus-now', nextBus: null }, NOW), { why: 'Δεν έχει άλλο λεωφορείο σήμερα', bus: null });
+  const nextBus = { at: NOW + 300 * MIN, lineCode: '601', boardName: 'Ερμού', arriveAt: NOW + 330 * MIN };
+  assert.ok(nextBusModel({ itineraries: [walkOnly()], reason: null, nextBus }, NOW).bus, 'next to a walk');
+  assert.equal(nextBusModel({ itineraries: [direct()], reason: null, nextBus }, NOW), null);
+  for (const r of [null, undefined, { itineraries: [], reason: 'no-route' }, { itineraries: [walkOnly()], reason: null }]) assert.equal(nextBusModel(r, NOW), null);
+});
+
+test('?demo=nobus…: the fake answers; any other address keeps the plan’s own', async () => {
+  const { demoTrip } = await import('../web/js/demo.js');
+  const res = { itineraries: [direct()], reason: null };
+  for (const q of ['', '?demo', '?demo=nosvc', '?debug']) assert.equal(demoTrip(res, NOW, q), res);
+  assert.equal(demoTrip(res, NOW, '?demo=nobus').nextBus.lineCode, '601');
+  assert.equal(demoTrip(res, NOW, '?demo=nobus-last').nextBus, null);
+  const w = demoTrip(res, NOW, '?demo=nobus-walk');
+  assert.deepEqual(w.itineraries.map((x) => x.kind), ['walk']);
+  assert.ok(optionsModel(w.itineraries, NOW)[0].title.text.startsWith('Με τα πόδια'));
 });
