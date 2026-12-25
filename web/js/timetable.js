@@ -1,17 +1,18 @@
 // The operator's timetable (TEL-174, «Φύγε στις» / «Φτάσε ως»): which service runs on a day, and the trips of a chosen
-// time. Pure: no network, no storage, no imports; js/data.js loads web/data/timetable.json (built by
-// scripts/build-timetable.mjs) and js/app.js hands in planTrips and retime of js/trip.js.
+// time. Pure: no network, no storage; js/data.js loads web/data/timetable.json (built by scripts/build-timetable.mjs).
+// js/trip-search.js finds the trips, js/trip.js makes them itineraries (TEL-509).
 // The file has departures from the FIRST stop of each route only. A time at any other stop is that departure plus the
 // ride (legSec), so it is an estimate: isAtTerminus() tells the screen which one it is.
 // Days are 'YYYY-MM-DD' and minutes count from midnight in Athens; a trip after midnight is 1440 or more, of the day before.
 
+import { inArea } from './geo.js';
+import { LIMITS, FAR_WALK_M, buildDirect, buildTransfer, rankItineraries, walkItinerary, whyNoCandidates } from './trip.js';
+import { searchTrips, offsetsOf } from './trip-search.js';
+
 const MIN = 60000;
 export const ARRIVE_MARGIN_MS = 5 * MIN; // «Φτάσε ως»: a trip that arrives later than this before the time is too tight
 const HORIZON_MS = 180 * MIN;            // buses are looked for up to 3 hours from the chosen time
-const BACK_MIN = [30, 60, 90, 120, 180]; // «Φτάσε ως»: the plan is asked from these many minutes earlier
-const SPREAD_MS = 45 * MIN;              // «Φτάσε ως»: an option that leaves this much before the latest one is no help
-const LATER_MS = 60 * MIN;               // «Φύγε στις»: nor one that arrives this much after the first
-const LEG_FALLBACK_SEC = 90;             // as js/trip.js
+const WALK_DIFF_SEC = 30;                // a street walk this different from the estimate asks for a new search
 
 const wall = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Athens', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 // { ymd, min } on the clocks of Athens.
@@ -64,23 +65,40 @@ export function dataAt(data, tt, ms) {
   return { ...data, routes, routeByCode: new Map(routes.map((r) => [r.code, r])), routesByStop };
 }
 
+// The buses of the day of `ms`, the day before (after midnight) and the next one: route code → sorted departures (ms) from
+// its first stop. `d` comes from dataAt().
+export function busesAt(d, tt, ms) {
+  const { ymd } = wallOf(ms);
+  const out = new Map();
+  for (const zero of [addDays(ymd, -1), ymd, addDays(ymd, 1)]) {
+    const start = msOf(zero, 0);
+    const even = msOf(zero, 1800) === start + 1800 * MIN; // no clock change on the way: no need to ask for each bus
+    for (const [r, mins] of tripsOf(tt, zero)) {
+      if (!d.routeByCode.has(r)) continue;
+      const list = out.get(r) || out.set(r, []).get(r);
+      for (const m of mins) list.push(even ? start + m * MIN : msOf(zero, m));
+    }
+  }
+  for (const list of out.values()) list.sort((a, b) => a - b);
+  return out;
+}
+
 // The timetable as the live answer of a stop (js/trip.js reads it the same way), for the buses that pass there between
-// fromMs and toMs. `d` comes from dataAt(). Nothing in it is live.
-export function boardAt(d, tt, fromMs, toMs) {
-  const { ymd } = wallOf(fromMs);
-  const days = [addDays(ymd, -1), ymd, addDays(ymd, 1)].map((x) => ({ zero: x, trips: tripsOf(tt, x) }));
+// fromMs and toMs. Nothing in it is live.
+export function boardAt(d, tt, fromMs, toMs, buses = busesAt(d, tt, fromMs)) {
   return async (code) => {
     const vehicles = [];
-    for (const r of d.routesByStop.get(String(code)) || []) {
-      const i = r.stops.indexOf(String(code));
-      let ride = 0;
-      for (let k = 0; k < i; k++) ride += r.legSec?.[k] ?? LEG_FALLBACK_SEC;
-      for (const { zero, trips } of days) {
-        for (const m of trips.get(r.code) || []) {
-          const at = msOf(zero, m) + ride * 1000;
+    for (const r of new Set(d.routesByStop.get(String(code)))) {
+      const list = buses.get(r.code);
+      if (!list) continue;
+      const off = offsetsOf(r);
+      r.stops.forEach((c, i) => {
+        if (c !== String(code)) return;
+        for (const dep of list) {
+          const at = dep + off[i] * 1000;
           if (at >= fromMs && at <= toMs) vehicles.push({ routeCode: r.code, lineCode: r.lineCode, etaSec: (at - fromMs) / 1000, live: false, vehicleCode: null });
         }
-      }
+      });
     }
     return { fetchedAt: fromMs, vehicles };
   };
@@ -91,60 +109,94 @@ export const isAtTerminus = (leg) => leg?.boardIndex === 0;
 const walkSec = (it) => it.legs.reduce((s, l) => s + (l.kind === 'walk' ? l.seconds || 0 : 0), 0);
 const walkM = (it) => it.legs.reduce((s, l) => s + (l.kind === 'walk' ? l.meters || 0 : 0), 0);
 
-// «Φτάσε ως»: the same trip with the latest bus that still arrives by `limit`; null when no listed bus does.
-export function latestBy(it, limit, retime) {
-  if (it.kind === 'walk') {
-    const leaveAt = limit - walkSec(it) * 1000;
-    return { ...it, leaveAt, arriveAt: limit, legs: [{ ...it.legs[0], startAt: leaveAt, endAt: limit }] };
-  }
-  const deps = it.legs.find((l) => l.kind === 'bus').departures;
-  for (let i = deps.length - 1; i >= 0; i--) {
-    if (deps[i].departAt >= limit) continue;
-    const now = deps[i].departAt - (it.legs[0].seconds + it.bufferSec) * 1000;
-    const x = retime(structuredClone(it), now, null);
-    if (x.arriveAt != null && x.arriveAt <= limit) return x;
-  }
-  return null;
+const abortError = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
+const spotKey = (a, b) => `${a.lat},${a.lng}>${b.lat},${b.lng}`;
+
+// The order of «Φτάσε ως»: a short walk first, a trip with more than 1 km on foot last (as rankItineraries), then the
+// latest start by the minute (a change must win 5′, as there), then less walking.
+function rankArrive(its, { farWalkM, lessWalk }) {
+  const far = (i) => (walkM(i) > farWalkM ? 1 : 0);
+  const near = (i) => (i.kind === 'walk' && !far(i) && !lessWalk ? 0 : 1);
+  const mins = (i) => Math.round(walkSec(i) / 60);
+  const start = (i) => Math.floor((i.leaveAt - (i.rankPenaltySec || 0) * 1000) / MIN);
+  return [...its].sort((a, b) => near(a) - near(b) || far(a) - far(b) || (lessWalk ? mins(a) - mins(b) : 0) || start(b) - start(a) || mins(a) - mins(b) || b.leaveAt - a.leaveAt);
 }
 
-// Trips for a chosen time. when = { mode: 'leave' | 'arrive', at: ms }; the rest are planTrips' own arguments.
-// → planTrips' result and `service` (serviceOf the day). A result without any bus has reason 'no-service' (the day has
-// none) or 'no-bus' (none around that time); a near walk still comes through.
-export async function planAt({ planTrips, retime, farWalkM = 1000 }, data, tt, from, to, when, opts) {
+// Trips for a chosen time. when = { mode: 'leave' | 'arrive', at: ms }; opts are planTrips' own (deps, signal, bufferSec,
+// lessWalk). Nothing is asked live; onUpdate and prefer are not used: one answer, when it is ready.
+// → { itineraries, reason, now, liveTotal, liveFailed, pending } as planTrips, and `service` (serviceOf the day). A result
+// without any bus has reason 'no-service' (the day has none) or 'no-bus' (none around that time); a near walk still
+// comes through.
+export async function planAt({ farWalkM = FAR_WALK_M }, data, tt, from, to, when, opts) {
+  const { deps, signal, lessWalk = false, bufferSec = LIMITS.bufferSec } = opts;
   const { ymd } = wallOf(when.at);
   const service = { ...serviceOf(tt, ymd), ymd };
-  const { onUpdate, prefer, ...rest } = opts; // one answer, when it is ready: a chosen time does not hurry
-  const ask = (at, until) => {
-    const d = dataAt(data, tt, at);
-    return planTrips(d, from, to, { ...rest, deps: { ...opts.deps, fetchLive: boardAt(d, tt, at, until) }, now: at });
+  const res = { itineraries: [], reason: null, now: when.at, liveTotal: 0, liveFailed: 0, pending: 0, service };
+  if (!data?.routes?.length) return { ...res, reason: 'no-data' };
+  if (!inArea(from)) return { ...res, reason: 'outside-from' };
+  if (!inArea(to)) return { ...res, reason: 'outside-to' };
+  const stale = () => { if (signal?.aborted) throw abortError(); };
+
+  const arrive = when.mode === 'arrive';
+  const limit = arrive ? when.at - ARRIVE_MARGIN_MS : null;
+  const d = dataAt(data, tt, when.at), buses = busesAt(d, tt, when.at);
+  const board = arrive ? boardAt(d, tt, when.at - HORIZON_MS, when.at, buses) : boardAt(d, tt, when.at, when.at + HORIZON_MS, buses);
+
+  // Walks along the streets, once they are known; until then (and for the change between two stops) the estimate.
+  const street = new Map(), guess = new Map();
+  const walk = (a, b) => {
+    const k = spotKey(a, b);
+    return street.get(k) || guess.get(k) || guess.set(k, deps.walkEstimate(a, b)).get(k);
   };
-  const finish = (res, its) => {
-    const kept = its.filter((i) => i.arriveAt != null && (i.kind !== 'walk' || walkM(i) <= farWalkM || its.some((x) => x.kind !== 'walk')));
-    const bad = ['outside-from', 'outside-to', 'no-board-stops', 'no-alight-stops', 'no-data'].includes(res.reason);
-    return { ...res, service, itineraries: kept.slice(0, 3), reason: kept.length ? null : bad ? res.reason : service.use === 'none' ? 'no-service' : 'no-bus' };
+  const find = () => searchTrips(d, buses, from, to, { mode: when.mode, at: arrive ? limit : when.at, horizonMs: HORIZON_MS, walk, bufferSec, lessWalk });
+  const endsOf = (c) => (c.kind === 'transfer' ? [c.a.board, c.b.alight] : [c.board, c.alight]);
+
+  let trips = find();
+  const onFoot = walk(from, to).seconds <= LIMITS.walkOnlyFallbackSec;
+  // The street walks of the trips found, the best first; when they differ, the search runs again with them. Twice at
+  // most, and never more than maxOsrmLegs requests.
+  for (let round = 0; round < 2; round++) {
+    const legs = new Map();
+    const want = [...trips.flatMap((c) => { const [a, b] = endsOf(c); return [[from, a], [b, to]]; }), ...(onFoot ? [[from, to]] : [])];
+    for (const [a, b] of want) if (!street.has(spotKey(a, b)) && street.size + legs.size < LIMITS.maxOsrmLegs) legs.set(spotKey(a, b), [a, b]);
+    if (!legs.size) break;
+    let moved = false;
+    await Promise.all([...legs].map(async ([k, [a, b]]) => {
+      const est = walk(a, b);
+      const w = await Promise.resolve().then(() => deps.walkRoute(a, b)).catch(() => est);
+      street.set(k, w);
+      if (Math.abs(w.seconds - est.seconds) > WALK_DIFF_SEC) moved = true;
+    }));
+    stale();
+    if (!moved) break;
+    trips = find();
+  }
+
+  const build = async (c) => {
+    const [a, b] = endsOf(c);
+    const base = { walkTo: walk(from, a), walkFrom: walk(b, to), from, to, bufferSec };
+    const now = Math.floor(c.leaveAt); // the bus of this trip is the first one you can catch
+    if (c.kind !== 'transfer') return buildDirect(c, { ...base, boardRes: await board(a.code), alightRes: null, now });
+    const changeWalk = c.x1.code === c.x2.code ? null : walk(c.x1, c.x2);
+    return buildTransfer(c, { ...base, boardRes: await board(a.code), changeRes: await board(c.x2.code), changeWalk, now });
   };
-  if (when.mode !== 'arrive') {
-    const res = await ask(when.at, when.at + HORIZON_MS);
-    const first = Math.min(...res.itineraries.map((i) => i.arriveAt ?? Infinity));
-    return finish(res, res.itineraries.filter((i) => i.arriveAt <= first + LATER_MS));
-  }
-  const limit = when.at - ARRIVE_MARGIN_MS;
-  const best = new Map(); // id → the trip with its latest bus
-  let res = null;
-  for (const back of BACK_MIN) {
-    res = await ask(when.at - back * MIN, when.at);
-    for (const it of res.itineraries) {
-      if (best.has(it.id)) continue;
-      const x = latestBy(it, limit, retime);
-      if (x) best.set(it.id, x);
-    }
-    if (res.reason?.startsWith('outside')) break;
-  }
-  // the latest leave first; a trip with more than 1 km on foot after the others (as rankItineraries), or least walking first
-  const far = (i) => (walkM(i) > farWalkM ? 1 : 0);
-  const less = (a, b) => (opts.lessWalk ? Math.round(walkSec(a) / 60) - Math.round(walkSec(b) / 60) : 0);
-  const near = (i) => (i.kind === 'walk' && !far(i) && !opts.lessWalk ? 0 : 1);
-  const its = [...best.values()].sort((a, b) => near(a) - near(b) || far(a) - far(b) || less(a, b) || b.leaveAt - a.leaveAt || walkSec(a) - walkSec(b));
-  const last = Math.max(...its.map((i) => i.leaveAt));
-  return finish(res, its.filter((i) => i.leaveAt >= last - SPREAD_MS));
+  let its = (await Promise.all(trips.map(build))).filter((i) => i.arriveAt != null && (!arrive || i.arriveAt <= limit));
+  // two buses of the same line between the same stops are two options: each needs its own id
+  its.forEach((it, i) => { if (its.findIndex((x) => x.id === it.id) < i) it.id += `@${wallOf(it.legs[1].departAt).min}`; });
+
+  // On foot, as planTrips: up to 1 km it is offered and buses that do not beat it are noise; farther only when no bus
+  // beats it.
+  const w = onFoot ? walk(from, to) : null;
+  const far = !!w && w.meters > farWalkM;
+  const walkIt = w && walkItinerary(w, from, to, arrive ? limit - w.seconds * 1000 : when.at);
+  const beats = (i) => (arrive ? i.leaveAt > walkIt.leaveAt + MIN : i.arriveAt < walkIt.arriveAt - MIN);
+  if (walkIt && !far && !lessWalk) its = its.filter(beats);
+  const order = (list) => (arrive ? rankArrive(list, { farWalkM, lessWalk }) : rankItineraries(list, { lessWalk }));
+  if (walkIt && !far) its = order([...its, walkIt]);
+  else if (walkIt && its.length && !its.some(beats)) its = [...order(its).slice(0, LIMITS.maxResults - 1), walkIt];
+  else its = order(its);
+  its = its.slice(0, LIMITS.maxResults);
+  const why = its.length || trips.length ? null : whyNoCandidates(data, from, to);
+  const reason = its.length ? null : why && why !== 'no-route' ? why : service.use === 'none' ? 'no-service' : 'no-bus';
+  return { ...res, itineraries: its, reason };
 }

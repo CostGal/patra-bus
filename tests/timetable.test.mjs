@@ -96,7 +96,8 @@ test('arrive by: the latest bus that is there 5 minutes before; the next one wou
     assert.ok(it.arriveAt <= limit - ARRIVE_MARGIN_MS);
     const b = busOf(it);
     const next = b.departures.find((x) => x.departAt > b.departAt);
-    if (next) assert.ok(next.departAt + (it.arriveAt - b.departAt) > limit - ARRIVE_MARGIN_MS);
+    // the same line may come twice, with another bus: only its latest one has no later bus in time
+    if (next && !its.some((x) => busOf(x).routeCode === b.routeCode && x.leaveAt > it.leaveAt)) assert.ok(next.departAt + (it.arriveAt - b.departAt) > limit - ARRIVE_MARGIN_MS);
   }
   const leaves = its.map((i) => i.leaveAt);
   assert.ok(Math.max(...leaves) - Math.min(...leaves) <= 45 * 60e3);
@@ -122,7 +123,42 @@ test('texts: the pill, the day line and the days on offer', () => {
   assert.deepEqual(daysFrom(null), []);
 });
 
+test('street walks: asked once each, at most 6, and the trip still fits when they are longer', async () => {
+  const limit = at('2026-12-28', '14:00');
+  for (const mode of ['leave', 'arrive']) {
+    const asked = [];
+    const slow = { ...deps, walkRoute: async (a, b) => { asked.push(`${a.lat},${a.lng}>${b.lat},${b.lng}`); const w = est(a, b); return { ...w, seconds: w.seconds * 1.5, meters: w.meters * 1.5, source: 'osrm' }; } };
+    const res = await plan({ mode, at: limit }, HOSPITAL, { deps: slow });
+    assert.ok(asked.length > 0 && asked.length <= 6 && new Set(asked).size === asked.length);
+    assert.ok(res.itineraries.length > 0);
+    assert.equal(res.itineraries[0].legs[0].source, 'osrm');
+    for (const it of res.itineraries) assert.ok(mode === 'arrive' ? it.arriveAt <= limit - ARRIVE_MARGIN_MS : it.leaveAt >= limit);
+  }
+  const ctl = new AbortController(); ctl.abort();
+  await assert.rejects(plan({ mode: 'leave', at: limit }, HOSPITAL, { signal: ctl.signal }), { name: 'AbortError' });
+});
+
+test('a near walk comes first; each option has its own id', async () => {
+  const t0 = at('2026-12-28', '14:00'), near = { lat: ERMOU.lat + 0.004, lng: ERMOU.lng };
+  for (const mode of ['leave', 'arrive']) {
+    const first = (await plan({ mode, at: t0 }, near)).itineraries[0];
+    assert.equal(first.kind, 'walk');
+    if (mode === 'arrive') assert.equal(first.arriveAt, t0 - ARRIVE_MARGIN_MS); else assert.equal(first.leaveAt, t0);
+    for (const to of [S1011, HOSPITAL]) {
+      const ids = (await plan({ mode, at: t0 }, to)).itineraries.map((i) => i.id);
+      assert.equal(new Set(ids).size, ids.length);
+    }
+  }
+});
+
+test('outside the city, and a place without stops', async () => {
+  const t0 = at('2026-12-28', '14:00');
+  assert.equal((await plan({ mode: 'leave', at: t0 }, { lat: 37.98, lng: 23.73 })).reason, 'outside-to');
+  assert.equal((await plan({ mode: 'leave', at: t0 }, S1011, {}, { lat: 37.98, lng: 23.73 })).reason, 'outside-from');
+});
+
 test('timetable.js is pure', () => {
   const src = readFileSync(new URL('../web/js/timetable.js', import.meta.url), 'utf8');
-  assert.ok(!/^import |\bfetch\(|localStorage|setTimeout|setInterval|Date\.now/m.test(src));
+  assert.deepEqual([...src.matchAll(/^import .* from '(.+)';/gm)].map((m) => m[1]).sort(), ['./geo.js', './trip-search.js', './trip.js']);
+  assert.ok(!/\bfetch\(|localStorage|setTimeout|setInterval|Date\.now/.test(src));
 });

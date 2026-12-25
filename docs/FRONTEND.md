@@ -79,7 +79,8 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   the query gets `exact: true` and goes first; then the search list shows «Τόποι» above «Στάσεις», unless a
   stop's name starts with the query or its code is the query (TEL-161).
 - **A chosen time** (TEL-174): `when.js` (the panel, opened by `trip-view.js`) and `timetable.js` (pure: which service runs
-  on a day, and `planAt()`, which feeds `planTrips()` the timetable in place of the live answer). No live request is made.
+  on a day, and `planAt()`). `trip-search.js` (pure) looks at every stop within 800 m of both ends and at every bus around
+  the time, forwards or backwards, and `buildDirect()` / `buildTransfer()` of `trip.js` make its trips itineraries. No live request is made.
 - **Step by step**: `guide.js` (opened by `trip-view.js`; compares the position with the stops on the device, polls one stop at a time).
 - **Vehicle**: `bus-view.js`, `data.js` (loads stops, lines, routes; search ranking).
 - **Storage, settings, share**: `store.js` (the main blob), `settings-view.js`, `share.js` (Web Share, else clipboard),
