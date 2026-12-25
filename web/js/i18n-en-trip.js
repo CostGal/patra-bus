@@ -11,7 +11,8 @@ export const PAIRS = [
   ['προς τη θέση σου', 'to your location'],
   ['Περπάτα {dur} ως τη θέση σου', 'Walk {dur} to your location'],
   ['Αλλαγή κατεύθυνσης', 'Swap direction'],
-  ['Από: {dest} · Προς: τη θέση σου', 'From: {dest} · To: your location'],
+  ['Από: {dest}', 'From: {dest}'],
+  ['Προς: τη θέση σου', 'To: your location'],
   ['Η αφετηρία είναι έξω από την πόλη', 'The start is outside the city'],
   ['Τα αστικά λεωφορεία δεν περνούν από εκεί.', 'City buses do not run there.'],
   ['Δεν υπάρχει στάση κοντά στην αφετηρία', 'No stop near the start'],
@@ -123,6 +124,8 @@ export const PAIRS = [
   ['Επόμενο στις {clock}', 'Next at {clock}'],
   ['Δες αυτή τη διαδρομή', 'See this trip'],
   ['Δες τη', 'See it'],
+  ['Δεν προλαβαίνεις εκείνη την ώρα', 'You cannot make it by then'],
+  ['Διάλεξε πιο αργή ώρα.', 'Choose a later time.'],
   ['Άλλαξε ώρα', 'Change the time'],
   ['Ώρες από το πρόγραμμα του ΚΤΕΛ · ~ = περίπου, υπολογισμένη για αυτή τη στάση', 'Times from the KTEL timetable · ~ = about, worked out for this stop'],
 ];

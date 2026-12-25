@@ -272,6 +272,7 @@ test('no trip: the message says why (TEL-317), one per reason of planTrips', asy
   assert.equal(noTripText('outside-to', true)[0], noTripText('outside-from')[0]);
   assert.equal(noTripText('no-alight-stops', true)[0], noTripText('no-board-stops')[0]);
   assert.notEqual(noTripText('outside-from', true)[0], noTripText('outside-from')[0]);
+  assert.deepEqual(noTripText('too-late'), ['Δεν προλαβαίνεις εκείνη την ώρα', 'Διάλεξε πιο αργή ώρα.']); // «Φτάσε ως», from planAt
   assert.equal(noTripText('no-route')[0], 'Δεν βρέθηκε διαδρομή με λεωφορείο');
   assert.equal(noTripText(undefined)[0], 'Δεν βρέθηκε διαδρομή με λεωφορείο');
   assert.equal(LIMITS.farRadius, 1500); // the hints say «1,5 χλμ»: change them with it

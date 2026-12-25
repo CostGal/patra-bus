@@ -9,7 +9,7 @@
 // again; «~» and «περίπου» mark a time at a later stop (Kostas, 2026-12-24).
 // No bus soon (TEL-508): planTrips' `nextBus` { at, lineCode, boardName, arriveAt, boardIndex? } or null is the next one of the day.
 // Imports: ui, i18n, geo, arrivals-view (arrivalTile), when, timetable, trip (retime, leaveState, reasonsOf) and demo (the ?demo=nobus answers) only (guard: tests/trip-view.test.mjs).
-import { h, icon, lineBadge, fmtClock } from './ui.js';
+import { h, icon, lineBadge, fmtClock, fitCardName } from './ui.js';
 import { t, tn, N_, etaTxt, etaWords } from './i18n.js';
 import { fmtDist } from './geo.js';
 import { arrivalTile } from './arrivals-view.js';
@@ -217,6 +217,7 @@ const NO_TRIP = {
 };
 NO_TRIP['no-bus'] = [N_('Δεν έχει λεωφορείο εκείνη την ώρα'), N_('Δοκίμασε άλλη ώρα ή άλλη μέρα.')];
 NO_TRIP['no-service'] = [N_('Δεν έχει λεωφορείο'), N_('Κυκλοφορεί μόνο το Ερμού προς Νοσοκομείο Ρίου (06:30 · 14:10 · 22:10) και η επιστροφή (07:15 · 15:15 · 23:15).')];
+NO_TRIP['too-late'] = [N_('Δεν προλαβαίνεις εκείνη την ώρα'), N_('Διάλεξε πιο αργή ώρα.')];
 const NO_ROUTE = [N_('Δεν βρέθηκε διαδρομή με λεωφορείο'), N_('Δεν υπάρχει γραμμή, ούτε με μία αλλαγή, που να σε πάει εκεί.')];
 // the same when the trip runs from the place to you (TEL-506): the two ends change places
 const NO_TRIP_BACK = {
@@ -281,7 +282,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     lastSayKey = '';
     runPlan(true);
   } }, icon('swap'));
-  const backLine = h('p', { class: 'tripv-back', hidden: true }, t('Από: {dest} · Προς: τη θέση σου', { dest }));
+  const backLine = h('p', { class: 'tripv-back', hidden: true }, h('span', { class: 'tripv-back-from' }, t('Από: {dest}', { dest })), h('span', { class: 'tripv-back-to' }, ` · ${t('Προς: τη θέση σου')}`)); // a long name gives way, never the end
   const tools = h('div', { class: 'tripv-tools' }, whenBtn, less, swap);
   const dayLine = h('p', { class: 'tripv-day tabular', hidden: true });
   const body = h('div', { class: 'tripv-main' });
@@ -299,9 +300,15 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   // ---- the title grows towards up and, halfway, moves to its own row in a short blur (as the stop's name) ----
   const sheetEl = document.getElementById('sheet');
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  // a long line shrinks down to 14 px at low and mid, and takes a second row at up (U4): it ends with the time
+  function fitTitle() { if (!dead) fitCardName(title, head); }
+  function setTitle(text) { title.textContent = text; fitTitle(); }
+  document.fonts?.ready.then(fitTitle);
+  document.fonts?.addEventListener('loadingdone', fitTitle);
   const setUp = (on) => {
     if (head.classList.contains('is-up') === on) return;
     head.classList.toggle('is-up', on);
+    if (!on) fitTitle();
     if (!reduceMotion.matches) title.animate([{ filter: 'blur(3px)' }, { filter: 'blur(0)' }], { duration: 180, easing: 'ease-out' });
   };
   const upRow = () => !!sheetEl && (sheetEl.dataset.state === 'full' || sheetEl.classList.contains('dragging'))
@@ -407,7 +414,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     const target = (s) => (s.kind === 'wait' ? s.leg.board : s.kind === 'ride' ? s.leg.alight : s.kind === 'walk' ? s.leg.to : null);
     guide = mountGuide(root, structuredClone(it), {
       data: ctx.data, location: ctx.location, badge, dest, say,
-      setTitle: (x) => { if (title.textContent !== x) title.textContent = x; },
+      setTitle: (x) => { if (title.textContent !== x) setTitle(x); },
       onStage: (s, fix) => {
         const to = target(s);
         if (!ctx.map) return;
@@ -432,20 +439,23 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   }
 
   // ---- a chosen time (TEL-174) ----
+  // mid is at most 60% of the screen (js/sheet.js) and the panel needs 395 px: on a shorter phone it opens at up, or its
+  // button would be off the screen
+  const shortScreen = () => innerHeight < 660;
   function openPicker() {
     if (picker || guide || dead || !tt) return;
     picker = whenPanel(tt, when, {
-      onTitle: (x) => { title.textContent = x; },
+      onTitle: (x) => { setTitle(x); },
       onPick: planFor,
     });
     seq++; // an answer on its way must not draw under the panel
     clearTimeout(planTimer);
     tools.hidden = backLine.hidden = dayLine.hidden = cards.hidden = body.hidden = true;
     cards.replaceChildren(); body.replaceChildren(); // mid ends at the panel's button, not at a hidden row (js/sheet.js)
-    title.textContent = picker.title();
+    setTitle(picker.title());
     body.before(picker.el);
     picker.place();
-    ctx.sheet?.snap('half');
+    ctx.sheet?.snap(shortScreen() ? 'full' : 'half');
     picker.el.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
   }
   function planFor(w) { // another time: a new plan from nothing
@@ -453,6 +463,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     closePicker(true);
   }
   function closePicker(changed = false) {
+    if (picker && shortScreen()) ctx.sheet?.snap('half');
     picker?.el.remove();
     picker = null;
     body.hidden = false;
@@ -518,7 +529,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     const now = Date.now();
     tiles = [];
     if (!result && !failed) { // loading: the header is there from the start, so low and mid do not jump
-      title.textContent = t('Διαδρομή');
+      setTitle(t('Διαδρομή'));
       peek.replaceChildren();
       cards.hidden = true;
       const list = h('ul', { class: 'tripv-skel' }, skeleton(), skeleton());
@@ -530,7 +541,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     if (!result || result.reason === 'no-data') { // offline or failed: no times at all
       const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
       const msg = offline ? t('Δεν υπάρχει σύνδεση με το διαδίκτυο.') : t('Η υπηρεσία πληροφόρησης δεν ανταποκρίνεται αυτή τη στιγμή.');
-      title.textContent = t('Διαδρομή');
+      setTitle(t('Διαδρομή'));
       peek.replaceChildren();
       cards.hidden = true;
       body.replaceChildren(stateBlock('alert', msg, offline ? t('Χωρίς σύνδεση δεν μπορώ να δω πότε περνάει το λεωφορείο.') : null, t('Δοκίμασε ξανά'), () => runPlan(true)));
@@ -540,7 +551,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     const next = when ? null : nextBusModel(result, now);
     if (next && !its.some((x) => x.arriveAt != null)) { // no bus soon and no walk: the next bus is the whole answer
       const had = body.contains(document.activeElement);
-      title.textContent = next.bus ? next.bus.title : t('Διαδρομή');
+      setTitle(next.bus ? next.bus.title : t('Διαδρομή'));
       peek.replaceChildren(...(next.bus ? [badge(next.bus.line), h('span', { class: 'tripv-peek-to' }, back ? t('προς τη θέση σου') : t('προς {dest}', { dest }))] : []));
       cards.hidden = true;
       if (next.bus) body.replaceChildren(nextCard(next), h('p', { class: 'tripv-legend', 'data-mid-end': '1' }, TT_LEGEND()));
@@ -550,18 +561,18 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       return;
     }
     if (!its.length) {
-      title.textContent = t('Διαδρομή');
+      setTitle(t('Διαδρομή'));
       peek.replaceChildren();
       cards.hidden = true;
       const [why, hint] = noTripText(result.reason, back);
-      body.replaceChildren(stateBlock('route', t(why), t(hint), ...(when && /^no-(bus|service)$/.test(result.reason) ? [t('Άλλαξε ώρα'), openPicker] : [t('Άλλος προορισμός'), () => onOtherDest?.()])));
+      body.replaceChildren(stateBlock('route', t(why), t(hint), ...(when && /^(no-bus|no-service|too-late)$/.test(result.reason) ? [t('Άλλαξε ώρα'), openPicker] : [t('Άλλος προορισμός'), () => onOtherDest?.()])));
       say(t(why));
       return;
     }
     const models = optionsModel(its, now, back ? null : dest, when);
     const m = models.find((x) => x.id === chosenId) || models[0];
 
-    title.textContent = m.title.text;
+    setTitle(m.title.text);
     peek.replaceChildren(...[...(m.chip.kind === 'walk' ? [icon('walk')] : m.peek.lines.map(badge)), peekFlag(m.peek.flag), h('span', { class: 'tripv-peek-to' }, m.peek.text)].filter(Boolean));
 
     // cards: one per option; focus stays on the same card after a rebuild. The open card (TEL-178, Kostas 2026-12-22,
@@ -692,7 +703,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       return;
     }
     const text = titleOf(it, now).text;
-    if (text !== lastTitle) { lastTitle = text; title.textContent = text; }
+    if (text !== lastTitle) { lastTitle = text; setTitle(text); }
     for (const el of tiles) el.tick(now);
     for (const c of counts) { const tx = countText(c.at, now); if (c.el.textContent !== tx) c.el.textContent = tx; }
     for (const c of chipPills) { // the chips' minutes count down with the clock
@@ -730,6 +741,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       clearTimeout(sayTimer);
       document.removeEventListener('visibilitychange', onVisibility);
       tMO.disconnect();
+      document.fonts?.removeEventListener('loadingdone', fitTitle);
       sheetEl?.removeEventListener('sheet:upper', onUpper);
       sheetEl?.removeEventListener('sheet:leave-full', onLeaveUp);
       sheetEl?.removeEventListener('sheet:settle', onSettleMap);

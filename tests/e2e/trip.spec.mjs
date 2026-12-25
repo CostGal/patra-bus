@@ -82,6 +82,23 @@ test.describe('trip, with location', () => {
     await expect(page.locator('.tripv-go')).toBeVisible({ timeout: 15_000 });
   });
 
+  test('⇅ on a small phone: a long name gives way, the end and the three pills stay in sight (TEL-506)', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(`/?demo#/trip?lat=38.28800&lng=21.78800&name=${encodeURIComponent('Πανεπιστημιακό Γενικό Νοσοκομείο Πατρών Παναγία η Βοήθεια')}`);
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    // Arial's widths are close to a phone's font; CI's own system-ui is DejaVu Sans, wider than any phone's, and there the third pill wraps
+    await page.addStyleTag({ content: ':root { --font: Arial, "Liberation Sans", sans-serif !important; }' });
+    await page.locator('.tripv-swap').click();
+    const to = page.locator('.tripv-back-to');
+    await expect(to).toHaveText('· Προς: τη θέση σου');
+    const box = await to.boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    const tops = await page.locator('.tripv-pill:visible').evaluateAll((els) => els.map((e) => e.offsetTop)); // not the drawn box: the pressed one is still springing back
+    expect(tops).toHaveLength(3);
+    expect(new Set(tops).size).toBe(1);
+  });
+
   test('a chosen time (TEL-174): the panel, clocks instead of minutes, no live request; «Τώρα» goes back', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-12-28T08:00:00+02:00'));
     await page.goto('/?demo#/trip?stop=1011');
@@ -136,6 +153,31 @@ test.describe('trip, with location', () => {
     await expect(page.locator('.tripv-title')).toHaveText(/^Με τα πόδια/, { timeout: 15_000 });
     await expect(chips(page)).toHaveCount(1);
     await expect(next.getByRole('button')).toBeInViewport({ ratio: 1 }); // whole at mid
+  });
+
+  test('a small phone (320×568): the time panel shows its whole button, and nothing sticks out of the card', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.clock.setFixedTime(new Date('2026-12-28T10:00:00+02:00'));
+    await page.goto('/?demo&debug#/trip?stop=149');
+    await page.locator('.tripv-whenbtn').click({ timeout: 15_000 });
+    await expect(page.locator('.wh-go')).toBeInViewport({ ratio: 1 });
+    await page.locator('.wh-go').click();
+    const card = page.locator('.tripv-card.is-open');
+    await expect(card.locator('.tripv-flag')).toBeVisible({ timeout: 15_000 });
+    const [c, f] = [await card.boundingBox(), await card.locator('.tripv-flag').boundingBox()];
+    expect(f.x + f.width).toBeLessThanOrEqual(c.x + c.width - 16); // the card's own inset
+    // the whole title, with the time, at mid (one line, 14 px at the least) and at up (24 px, two lines at most): U4
+    await page.addStyleTag({ content: ':root { --font: Arial, "Liberation Sans", sans-serif !important; }' }); // CI's own font is wider than a phone's
+    const title = page.locator('.tripv-title');
+    const whole = () => title.evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 1);
+    for (const [state, sizes, height] of [['full', [24], 58], ['half', [14, 15, 16, 17], 20]]) {
+      await page.evaluate((x) => window.__app.sheet.snap(x), state);
+      await expect(page.locator('.tripv-head')).toHaveClass(state === 'full' ? /is-up/ : /^(?!.*is-up)/);
+      await expect(title).toHaveText(/^Φύγε περίπου στις \d\d:\d\d$/);
+      expect(sizes).toContain(await title.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)));
+      expect(await title.evaluate((e) => e.offsetHeight)).toBeLessThanOrEqual(height);
+      expect(await whole(), state).toBe(true);
+    }
   });
 
   test('step by step hides «Λιγότερο περπάτημα», and back brings it back (TEL-499)', async ({ page }) => {
