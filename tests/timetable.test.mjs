@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildIndex } from '../web/js/data.js';
 import { planTrips, retime } from '../web/js/trip.js';
-import { wallOf, msOf, addDays, serviceOf, coversDay, dataAt, boardAt, planAt, isAtTerminus, ARRIVE_MARGIN_MS } from '../web/js/timetable.js';
+import { wallOf, msOf, addDays, serviceOf, coversDay, dataAt, boardAt, planAt, isAtTerminus, nextAtStop, ARRIVE_MARGIN_MS } from '../web/js/timetable.js';
 import { build } from '../scripts/build-timetable.mjs';
 import { whenText, dayText, daysFrom } from '../web/js/when.js';
 import { optionsModel } from '../web/js/trip-view.js';
@@ -125,4 +125,47 @@ test('texts: the pill, the day line and the days on offer', () => {
 test('timetable.js is pure', () => {
   const src = readFileSync(new URL('../web/js/timetable.js', import.meta.url), 'utf8');
   assert.ok(!/^import |\bfetch\(|localStorage|setTimeout|setInterval|Date\.now/m.test(src));
+});
+
+// TEL-513: the stop that is never empty
+const next = (code, ymd, hhmm) => nextAtStop(data, tt, code, at(ymd, hhmm));
+const T601 = data.routeByCode.get('6011').stops[0];
+
+test('next buses of a stop: printed at the terminus, an estimate further on', () => {
+  const first = next(T601, '2026-12-28', '08:00');
+  const x = first.buses.find((b) => b.lineCode === '601');
+  assert.deepEqual([first.inDays, x.exact], [0, true]);
+  assert.ok(x.min >= 480 && tt.services.holiday[x.routeCode].includes(x.min));
+  const later = next('1011', '2026-12-28', '08:00');
+  assert.ok(later.buses.length && later.buses.every((b) => !b.exact && b.min >= 480));
+  assert.equal(new Set(later.buses.map((b) => b.lineCode)).size, later.buses.length);
+});
+
+test('next buses: late in the evening it is tomorrow; after midnight the night before still counts', () => {
+  const eve = next(data.routeByCode.get('4011').stops[2], '2026-12-28', '23:50');
+  assert.deepEqual([eve.inDays, eve.ymd], [1, '2026-12-29']);
+  assert.ok(eve.buses[0].min < 480);
+  assert.deepEqual(eve.missing, []);
+  const late = next(T601, '2026-12-28', '23:59'); // the 00:00 trip of today's service is not «tomorrow»
+  assert.deepEqual([late.inDays, late.buses.map((b) => b.min)], [0, [0]]);
+  const night = next(data.routeByCode.get('6011').stops[3], '2026-12-29', '00:00');
+  assert.equal(night.inDays, 0);
+  assert.ok(night.buses[0].min < 60);
+});
+
+test('next buses: Christmas has only 601 and 609, a stop of another line waits for the 26th', () => {
+  const xmas = next(T601, '2026-12-25', '19:00');
+  assert.deepEqual([xmas.inDays, xmas.buses.map((b) => b.min)], [0, [22 * 60 + 10]]);
+  const other = next(data.routeByCode.get('4011').stops[2], '2026-12-25', '19:00');
+  assert.ok(other.inDays >= 1);
+});
+
+test('next buses: lines without all their times are named; the last stop of a route and an old file say nothing', () => {
+  assert.ok(next(data.routeByCode.get('5014').stops[5], '2026-12-28', '12:00').missing.every((l) => typeof l === 'string'));
+  const with502 = data.stops.find((s) => { const l = (data.routesByStop.get(s.code) || []).map((r) => r.lineCode); return l.includes('502') && l.includes('501'); });
+  assert.ok(next(with502.code, '2026-12-28', '12:00').missing.includes('502'));
+  const end = data.stops.find((s) => { const r = data.routesByStop.get(s.code) || []; return r.length && r.every((x) => tt.services.weekday[x.code] && !tt.start[x.code] && x.stops.indexOf(s.code) === x.stops.length - 1); });
+  assert.equal(next(end.code, '2026-12-28', '12:00'), null);
+  assert.equal(next('1011', '2027-07-01', '12:00'), null);
+  assert.equal(nextAtStop(data, null, '1011', at('2026-12-28', '12:00')), null);
 });

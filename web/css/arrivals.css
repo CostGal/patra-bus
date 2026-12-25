@@ -84,6 +84,14 @@
 .stopv-state > .icon { width: 32px; height: 32px; margin-bottom: var(--space-1); }
 .stopv-state-title { margin: 0; font-size: 1.05rem; font-weight: 600; color: var(--foreground); }
 .stopv-state-sub { margin: 0; font-size: .9rem; }
+/* the next buses by the timetable (TEL-513): plain text and no live green, so it never looks like an arrival tile */
+.stopv-next { align-self: stretch; display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-3) 0 0; padding: 0; list-style: none; text-align: start; color: var(--foreground); }
+.stopv-next-head { align-self: stretch; margin: var(--space-3) 0 0; font-size: .9rem; font-weight: 600; color: var(--foreground); }
+.stopv-next-head + .stopv-next { margin-top: var(--space-1); }
+.stopv-next li { display: flex; align-items: center; gap: var(--space-2); }
+.stopv-next-dest { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .95rem; line-height: 1.3; }
+.stopv-next-at { flex: none; font-size: .9rem; color: var(--muted-foreground); }
+.stopv-next-at b { font-size: 1.05rem; font-weight: 600; color: var(--foreground); }
 .stopv-state .btn { margin-top: var(--space-2); }
 .stopv-msg { margin: var(--space-4) 0 var(--space-2); color: var(--muted-foreground); }
 

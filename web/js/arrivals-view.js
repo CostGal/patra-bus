@@ -232,6 +232,8 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
   let retryPending = false;
   let tiles = []; // { v, el } for the tiles currently shown
   let timer = null;
+  let nextBus = null; // js/next-bus.js, asked for the first time the stop has nothing to show (TEL-513)
+  let nextReady = false, nextMin = 0; // it has answered (also when it failed); the minute its times were written at
   const stats = new Map(); // routeCode -> stat | null (asked once per mount; api.js memoises across mounts)
 
   // Map calls go through one queue so they wait for map.ready and run in order, even after destroy.
@@ -410,6 +412,17 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
     }
   }
 
+  // What the timetable says, for a stop with no arrivals: null until it is read, or when there is none (Corfu).
+  function nextOf(now, quiet) {
+    if (!nextBus && !nextReady) {
+      nextBus = () => null;
+      import('./next-bus.js').then((m) => m.nextBusFor(ctx.data, code)).then((f) => { nextBus = f; }, () => {})
+        .then(() => { nextReady = true; if (!dead) render(); });
+    }
+    nextMin = Math.floor(now / 60000);
+    return nextBus(now, quiet);
+  }
+
   function render() {
     fitName();
     if (dead) return;
@@ -449,20 +462,23 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
       body.replaceChildren(h('ul', { class: 'stopv-list' }, skeleton(), skeleton(), skeleton()));
       say('loading', t('Φόρτωση αφίξεων…'));
     } else if (!data) {
-      const title = t('Δεν φορτώθηκαν οι αφίξεις'), sub = errText(st.error);
+      const title = t('Δεν φορτώθηκαν οι αφίξεις'), sub = errText(st.error), next = nextOf(now, false);
       // The same error again (a retry that failed): keep the block, and the focused retry button, in place.
-      if (body.dataset.err !== sub || !body.querySelector('.stopv-retry')) {
+      if (body.dataset.err !== sub || body.dataset.next !== (next?.key || '') || !body.querySelector('.stopv-retry')) {
         body.replaceChildren(h('div', { class: 'stopv-state' },
           icon('alert'), h('p', { class: 'stopv-state-title' }, title),
-          h('p', { class: 'stopv-state-sub' }, sub), retryButton()));
+          h('p', { class: 'stopv-state-sub' }, sub), ...(next?.els || []), retryButton()));
       }
       body.querySelector('.stopv-state').toggleAttribute('data-offline-said', offline && st.error.kind === 'network');
-      say(`error:${sub}`, `${title}. ${sub}`);
+      body.dataset.next = next?.key || '';
+      say(`error:${sub}:${!!next}`, [title, sub, next?.say].filter(Boolean).join('. '));
     } else if (!all.length) {
+      const next = nextOf(now, !stale && !offline && !st.error);
+      const title = next?.title || t('Καμία προγραμματισμένη άφιξη αυτή τη στιγμή');
       body.replaceChildren(h('div', { class: 'stopv-state' },
-        icon('clock'), h('p', { class: 'stopv-state-title' }, t('Καμία προγραμματισμένη άφιξη αυτή τη στιγμή')),
-        h('p', { class: 'stopv-state-sub' }, t('Η λίστα ανανεώνεται αυτόματα.'))));
-      say('empty', t('Καμία προγραμματισμένη άφιξη αυτή τη στιγμή'));
+        icon('clock'), h('p', { class: 'stopv-state-title' }, title),
+        ...(next?.els || [h('p', { class: 'stopv-state-sub' }, t('Η λίστα ανανεώνεται αυτόματα.'))])));
+      if (nextReady) say('empty', [title, next?.say].filter(Boolean).join('. '));
     } else {
       const shown = filter ? all.filter((v) => v.lineCode === filter) : all;
       if (!shown.length) {
@@ -505,7 +521,7 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
       const back = (focusKey && body.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)) || body.querySelector('a, button');
       back?.focus({ preventScroll: true });
     }
-    if (data) sheetFitted = true;
+    if (data && (all.length || nextReady)) sheetFitted = true;
     paintDynamic(now);
   }
 
@@ -571,6 +587,8 @@ export function mountStop(container, ctx, { code, auto = false }) { // auto: ope
       pushMap();
       return;
     }
+    // the times of the timetable move on by themselves, also with no connection and so no poll
+    if (nextReady && body.querySelector('.stopv-next') && Math.floor(now / 60000) !== nextMin) return render();
     for (const x of tiles) x.el.tick(now);
     paintDynamic(now);
   }

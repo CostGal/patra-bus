@@ -4,6 +4,10 @@ Product decisions by Kostas that a session cannot read from the code. Newest fir
 decided, and what it means for the work. A decision changes only with a new entry here; the Notion card is the history.
 The list of features (keep / cut / later) is the Notion card TEL-216.
 
+## 2026-12-25: a stop is never empty (TEL-513)
+- In the 1.0. When a stop has no arrivals (night, holiday, no connection, citybus.gr down) its card shows the next buses
+  of the operator's timetable, and names a special day («Σήμερα δρομολόγια Κυριακής»). Patras only.
+
 ## 2026-12-25: a saved place opens directions with one tap (TEL-505)
 - A tap on Σπίτι, Δουλειά or your own place opens the trip from where you are to it. The stops around it move to touch
   & hold.

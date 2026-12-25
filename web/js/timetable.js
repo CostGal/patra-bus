@@ -48,17 +48,19 @@ function tripsOf(tt, ymd) {
   return new Map(Object.entries(by).map(([r, mins]) => [r, s.last ? mins.filter((m) => m <= s.last) : mins]).filter(([, m]) => m.length));
 }
 
-// The app's data with only the routes that run around `ms`, so a line that does not run takes no place in the results.
 // A route whose stored order starts at the wrong end (tt.start) is turned round.
+function rightWay(r, tt) {
+  const first = tt.start?.[r.code];
+  if (!first || r.stops[0] === first) return r;
+  const stops = [...r.stops].reverse();
+  return { ...r, stops, legSec: [...r.legSec].reverse(), pos: new Map(stops.map((c, i) => [c, i])) };
+}
+
+// The app's data with only the routes that run around `ms`, so a line that does not run takes no place in the results.
 export function dataAt(data, tt, ms) {
   const { ymd } = wallOf(ms);
   const runs = new Set([...tripsOf(tt, addDays(ymd, -1)).keys(), ...tripsOf(tt, ymd).keys()]);
-  const routes = data.routes.filter((r) => runs.has(r.code)).map((r) => {
-    const first = tt.start?.[r.code];
-    if (!first || r.stops[0] === first) return r;
-    const stops = [...r.stops].reverse();
-    return { ...r, stops, legSec: [...r.legSec].reverse(), pos: new Map(stops.map((c, i) => [c, i])) };
-  });
+  const routes = data.routes.filter((r) => runs.has(r.code)).map((r) => rightWay(r, tt));
   const routesByStop = new Map();
   for (const r of routes) for (const c of new Set(r.stops)) (routesByStop.get(c) || routesByStop.set(c, []).get(c)).push(r);
   return { ...data, routes, routeByCode: new Map(routes.map((r) => [r.code, r])), routesByStop };
@@ -84,6 +86,48 @@ export function boardAt(d, tt, fromMs, toMs) {
     }
     return { fetchedAt: fromMs, vehicles };
   };
+}
+
+const NEXT_DAYS = 7;  // how far ahead nextAtStop() looks
+const NEXT_LINES = 3; // and how many lines it lists
+const PARTIAL = new Set(['606', '701', '702']); // some of their trips match no route of the app (scripts/build-timetable.mjs leaves them out)
+const SCHOOL = /ΣΧΟΛΙΚΟ|ΓΥΜΝΑΣΙΟ/; // school trips are not in the timetable and never run at night: not counted as missing
+
+// The next buses of a stop by the timetable (TEL-513): the soonest one of each line, all on the first day that has any.
+// → { inDays, ymd, buses: [{ routeCode, lineCode, min, exact }], missing: [line codes] } or null when nothing is known.
+// inDays: 0 = today. After midnight the buses of the night before are still «today», and so are those shortly after
+// midnight when asked late in the evening. min: minutes of the clock (0–1439); exact: the stop is the terminus, else an
+// estimate. missing: lines of the stop we do not have (all) the times of, so nobody says «no more today» there.
+export function nextAtStop(data, tt, code, now) {
+  if (!tt?.services) return null;
+  const { ymd, min: nowMin } = wallOf(now);
+  const here = data.routesByStop.get(String(code)) || [];
+  const known = new Set(Object.values(tt.services).flatMap((s) => Object.keys(s)));
+  const missing = [...new Set(here.filter((r) => PARTIAL.has(r.lineCode) || (!known.has(r.code) && !SCHOOL.test(r.name))).map((r) => r.lineCode))].sort();
+  const routes = here.filter((r) => known.has(r.code)).map((r) => {
+    const { stops, legSec } = rightWay(r, tt);
+    const i = stops.indexOf(String(code));
+    let ride = 0;
+    for (let k = 0; k < i; k++) ride += legSec?.[k] ?? LEG_FALLBACK_SEC;
+    return { r, i, ride: Math.floor(ride / 60), last: i === stops.length - 1 }; // rounded down: better early than missed
+  }).filter((x) => !x.last); // the bus ends here: nobody gets on
+  const found = []; // { inDays, at, … }; at = minutes from today's midnight
+  for (let d = -1; d <= NEXT_DAYS; d++) {
+    const trips = tripsOf(tt, addDays(ymd, d));
+    for (const { r, i, ride } of routes) {
+      const m = (trips.get(r.code) || []).find((x) => d * 1440 + x + ride >= nowMin);
+      if (m == null) continue;
+      const at = d * 1440 + m + ride;
+      found.push({ inDays: d <= 0 ? 0 : Math.floor(at / 1440), at, routeCode: r.code, lineCode: r.lineCode, min: at % 1440, exact: i === 0 });
+    }
+  }
+  if (!found.length) return null;
+  found.sort((a, b) => a.at - b.at);
+  const { inDays } = found[0];
+  const byLine = new Map();
+  for (const x of found) if (x.inDays === inDays && !byLine.has(x.lineCode)) byLine.set(x.lineCode, x);
+  const buses = [...byLine.values()].slice(0, NEXT_LINES).map(({ at, inDays: _, ...b }) => b);
+  return { inDays, ymd: addDays(ymd, inDays), buses, missing };
 }
 
 export const isAtTerminus = (leg) => leg?.boardIndex === 0;
