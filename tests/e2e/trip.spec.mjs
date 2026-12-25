@@ -86,6 +86,8 @@ test.describe('trip, with location', () => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto(`/?demo#/trip?lat=38.28800&lng=21.78800&name=${encodeURIComponent('Πανεπιστημιακό Γενικό Νοσοκομείο Πατρών Παναγία η Βοήθεια')}`);
     await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    // Arial's widths are close to a phone's font; CI's own system-ui is DejaVu Sans, wider than any phone's, and there the third pill wraps
+    await page.addStyleTag({ content: ':root { --font: Arial, "Liberation Sans", sans-serif !important; }' });
     await page.locator('.tripv-swap').click();
     const to = page.locator('.tripv-back-to');
     await expect(to).toHaveText('· Προς: τη θέση σου');
