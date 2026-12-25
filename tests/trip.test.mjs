@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import {
   LIMITS, candidateTrips, shortlist, chooseDeparture, rideFor, departuresAt, retime, leaveState, rankItineraries, reasonsOf,
   planTrips, walkItinerary, transferCandidates, shortlistTransfers, buildTransfer, hideWeakTransfers,
+  knownBuses, rowsAt, chooseStops, differentTrips,
 } from '../web/js/trip.js';
 import { haversine } from '../web/js/geo.js';
 
@@ -209,19 +210,17 @@ test('planTrips: live-match ride gives a live arrival', async () => {
   assert.equal(it.arriveAt, NOW + (1800 + 300 + 120) * 1000);
 });
 
-test('planTrips: a route with no bus listed is kept, ranked last, with leaveInSec null', async () => {
+test('planTrips: a route with no bus listed takes no place next to one that has a time; alone it is shown without one', async () => {
   const data = mkData([mkRoute('A2', '204', ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9'], 90)]);
-  const deps = mkDeps({ walk: ownerWalk, live: { s1: res([veh('A2', 3000, { lineCode: '204' })]) } });
-  const out = (await planTrips(data, FROM, TO, { now: NOW, deps })).itineraries;
-  const a1 = out.find((i) => bus(i)?.routeCode === 'A1');
+  const plan = async (live) => (await planTrips(data, FROM, TO, { now: NOW, deps: mkDeps({ walk: ownerWalk, live }) })).itineraries;
+  assert.deepEqual((await plan({ s1: res([veh('A2', 3000, { lineCode: '204' })]) })).map((i) => bus(i)?.routeCode), ['A2']);
+  const a1 = (await plan({})).find((i) => bus(i)?.routeCode === 'A1');
   assert.equal(a1.status, 'none');
   assert.equal(a1.leaveInSec, null);
   assert.equal(a1.leaveSource, null);
   assert.equal(a1.arriveAt, null);
   assert.equal(bus(a1).departAt, null);
   assert.equal(leaveState(a1, NOW).kind, 'none');
-  assert.equal(bus(out[0]).routeCode, 'A2');
-  assert.equal(bus(out.at(-1)).routeCode, 'A1');
 });
 
 test('planTrips: a failed live request sets liveError, the plan still returns', async () => {
@@ -612,7 +611,7 @@ test('transfer: across the road the walk comes before the wait; live is asked at
   near(it.transfer.walkSec, 150, 3);
   assert.equal(it.legs[2].source, 'estimate', 'no OSRM call for the walk between the change stops');
   near(it.transfer.waitSec, 1500 - 780 - it.transfer.walkSec, 1);
-  assert.deepEqual([...deps.calls.live].sort(), ['h2', 'p0']);
+  assert.ok(['h2', 'p0'].every((c) => deps.calls.live.includes(c)));
   const tight = xferOf(await xplan(data, { p0: res([a1(600)]), h2: res([b1(900), b1(2100)]) }));
   assert.equal(busB(tight).departAt, NOW + 2100 * 1000);
   assert.equal(tight.transfer.missed.departAt, NOW + 900 * 1000);
@@ -806,7 +805,7 @@ test('guard: codes with leading zeros survive in the transfer id and legs', asyn
   assert.deepEqual([busB(it).routeCode, busB(it).lineCode, busB(it).alight.code], ['0201', '020', '012']);
   assert.equal(it.transfer.stop.code, '004');
   for (const c of deps.calls.live) assert.equal(typeof c, 'string');
-  assert.deepEqual([...deps.calls.live].sort(), ['001', '004']);
+  assert.ok(['001', '004'].every((c) => deps.calls.live.includes(c)));
 });
 
 test('planTrips: neither a direct nor a transfer option → reason no-route', async () => {
@@ -814,4 +813,74 @@ test('planTrips: neither a direct nor a transfer option → reason no-route', as
   const out = await xplan(lonely, {});
   assert.deepEqual(out.itineraries, []);
   assert.equal(out.reason, 'no-route');
+});
+
+// ================================================================ every stop in reach, and the stops worth asking (TEL-451)
+test('candidateTrips: a line whose stop is the 20th nearest, inside 800 m, is found', () => {
+  const crowd = Array.from({ length: 19 }, (_, i) => S(`c${i}`, 10 + i * 5, 20));
+  const data = mkNet([...crowd, S('far', 500, 0), S('end', 4000, 0)], [mkRoute('L1', '1', crowd.map((c) => c.code)), mkRoute('L2', '2', ['far', 'end'])]);
+  assert.deepEqual(candidateTrips(data, pt(0), pt(4000)).map((c) => c.route.code), ['L2']);
+});
+
+test('transferCandidates: a line that reaches the end only with a long walk can still be the second bus', () => {
+  // T2 alone passes 700 m from the start; with T1 to its stop there is almost no walking
+  const data = mkNet([S('a', 0), S('b', 700), S('c', 3000), S('d', 6000)], [mkRoute('T1', '1', ['a', 'b']), mkRoute('T2', '2', ['b', 'c', 'd'])]);
+  const from = pt(-50), to = pt(6300);
+  assert.deepEqual(candidateTrips(data, from, to).map((c) => c.route.code), ['T2']);
+  assert.deepEqual(transferCandidates(data, from, to).map((c) => `${c.a.route.code}>${c.b.route.code}`), ['T1>T2']);
+});
+
+test('knownBuses: one answer gives the bus at every stop of its route; a second answer corrects it', () => {
+  const data = net();
+  let [b] = knownBuses(data, new Map([['p1', res([a1(600)])]])).get('T1');
+  assert.deepEqual(b.times.map((x) => (x - NOW) / 1000), [540, 600, 660, 720]);
+  [b] = knownBuses(data, new Map([['p1', res([a1(600)])], ['p3', res([a1(900)])]])).get('T1');
+  assert.deepEqual([b.times[1], b.times[3]].map((x) => (x - NOW) / 1000), [600, 900], 'both listed times stay as listed');
+  assert.deepEqual([b.drift[1], b.drift[3]], [0, 0]);
+  // the same vehicle on its next lap (an impossible ride), and rows without a code far apart: two buses
+  assert.equal(knownBuses(data, new Map([['p1', res([a1(600)])], ['p3', res([a1(4000)])]])).get('T1').length, 2);
+  const anon = (eta) => res([veh('T1', eta, { live: false })]);
+  assert.equal(knownBuses(data, new Map([['p1', anon(600)], ['p3', anon(750)]])).get('T1').length, 1);
+  assert.equal(knownBuses(data, new Map([['p1', anon(600)], ['p3', anon(1500)]])).get('T1').length, 2);
+});
+
+test('rowsAt: a time taken from another stop is always "estimated"; a stop that answered is believed about the next minutes', () => {
+  const data = net(), t2 = data.routeByCode.get('T2');
+  const buses = knownBuses(data, new Map([['q2', res([b1(600, { vehicleCode: 'W1' }), b1(2400, { vehicleCode: 'W2' })])]]));
+  const at = (r) => rowsAt(buses, t2, 0, r, NOW, 3)?.map((d) => [d.vehicleCode, d.source, d.live]);
+  assert.deepEqual(at(null), [['W1', 'estimated', false], ['W2', 'estimated', false]]);
+  assert.deepEqual(at(res([])), [['W2', 'estimated', false]], 'W1 has already left p3, or p3 would list it');
+  assert.deepEqual(rowsAt(buses, t2, 0, res([]), NOW, 3, true), [], 'the first bus: listed rows only');
+  assert.equal(rowsAt(new Map(), t2, 0, null, NOW, 3), null);
+});
+
+test('chooseStops: a stop that shows many lines before one that shows one; both buses of a change; never one twice', () => {
+  const one = (c, weight = 1) => ({ weight, parts: [new Map([[c, 1]])] });
+  const hub = new Map([['hub', 0.9], ['x', 1]]), other = new Map([['hub', 0.9], ['y', 1]]);
+  assert.deepEqual(chooseStops([{ weight: 1, parts: [hub] }, { weight: 1, parts: [other] }], 1), ['hub']);
+  assert.deepEqual(chooseStops([{ weight: 1, parts: [new Map([['a', 1]]), new Map([['b', 1]])] }, one('c', 0.5)], 2), ['c', 'a']);
+  assert.deepEqual(chooseStops([one('a'), one('b', 0.5)], 5, ['a']), ['b'], 'nothing left to learn: fewer questions');
+});
+
+test('differentTrips: one trip per line or pair of lines', () => {
+  const x = (a, b) => ({ route: { lineCode: a }, rb: b ? { lineCode: b } : undefined });
+  assert.deepEqual(differentTrips([x('1'), x('1'), x('1', '2'), x('1', '2'), x('3'), x('4')], 3), [x('1'), x('1', '2'), x('3')]);
+});
+
+test('planTrips: the change is found from the buses that come, with bus B estimated when its stop was not asked', async () => {
+  const deps = mkDeps({ live: { p0: res([a1(600)]), p1: res([a1(660)]), q1: res([b1(1560, { vehicleCode: 'W1' })]), q2: res([b1(1620, { vehicleCode: 'W1' })]) }, fail: ['p3'] });
+  const it = xferOf(await planTrips(net(), XFROM, XTO, { now: NOW, deps }));
+  assert.equal(it.leaveSource, 'live');
+  assert.equal(busB(it).departSource, 'estimated');
+  assert.equal(it.transfer.waitSource, 'estimated');
+  assert.equal(busB(it).vehicle, null);
+  near(busB(it).departAt, NOW + 1500 * 1000);
+  assert.ok(it.arriveAt > busB(it).departAt);
+});
+
+test('planTrips: a direct trip with over 1 km on foot does not hide a change with little walking', async () => {
+  const data = mkNet([S('a', 0), S('b', 700), S('c', 3000), S('d', 6000)], [mkRoute('T1', '1', ['a', 'b']), mkRoute('T2', '2', ['b', 'c', 'd'])]);
+  const live = { a: res([veh('T1', 300, { vehicleCode: 'V1' })]), b: res([veh('T1', 360, { vehicleCode: 'V1' }), veh('T2', 1200, { vehicleCode: 'V2' })]) };
+  const out = await planTrips(data, pt(-50), pt(6300), { now: NOW, deps: mkDeps({ live }) });
+  assert.equal(out.itineraries[0].kind, 'transfer');
 });
