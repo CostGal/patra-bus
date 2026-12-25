@@ -9,6 +9,7 @@ import { createSheet } from './sheet.js';
 import { createSpringLoop } from './motion.js';
 import locationService from './location.js';
 import { DEMO, fetchLive } from './api.js';
+import { getPlaces } from './places.js';
 import { getRecents, addRecent, getFavorites, getSettings, setSetting, onChange } from './store.js';
 import { t, tn, N_, onLangChange, lang, APP_NAME } from './i18n.js';
 import { CITIES, city, cityId, cityName, isCity, setActiveCity } from './cities.js';
@@ -903,6 +904,7 @@ function mountNotFound(container, c) {
 // a log line, reportCtx or storage (CLAUDE.md rule 6).
 const TRIP_WAIT_MS = 10000; // how long a trip waits for a first fix
 const TRIP_KEEP_M = 50; // a new fix this close to the last start keeps the last start (the walk cache hits)
+const HOME_NEAR_M = 200; // a destination this close to the saved home is home: no word about the way back
 const NO_LOC = new Set(['denied', 'unavailable', 'insecure', 'timeout']);
 let tripCtl = null; // the running plan() call; teardown() aborts it
 let searchAfterRoute = false; // «Άλλος προορισμός»: open the search once home is on screen
@@ -926,6 +928,7 @@ function waitTripFix(signal) {
 function makeTripPlan(dest, back) {
   const walkCache = new Map();
   const prefer = new Map(); // the "sticky bus" of each itinerary
+  const backs = new Map(); // the way back, one search per day and pair of places (TEL-512)
   let start = null;
   let shown = null; // which trip for now has live answers on screen: '' to the place, 'you' back; null: none
   return async function plan({ onUpdate, lessWalk = false, when = null, back: toYou = false } = {}) {
@@ -957,14 +960,27 @@ function makeTripPlan(dest, back) {
       deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate, sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }) },
       signal, walkCache, prefer, onUpdate, lessWalk,
     };
-    const [tt, tools, { searchTrips }] = await Promise.all([loadTimetable(), import('./timetable.js'), import('./trip-search.js')]);
+    const [tt, tools, { searchTrips }, tb] = await Promise.all([loadTimetable(), import('./timetable.js'), import('./trip-search.js'), import('./trip-back.js')]);
     if (signal.aborted) throw abortError();
+    // «Τελευταίο για πίσω» (TEL-512): not on the way back itself, nor to your saved home. `find`: only at the end of a plan, the search is slow.
+    const homePlace = getPlaces().find((p) => p.id === 'home');
+    const sayBack = tt && (IS_DEV || tb.BACK_CHECKED) && !toYou && !(homePlace && haversine(homePlace, place) <= HOME_NEAR_M);
+    const withBack = (res, find = false) => {
+      for (const it of (sayBack && res.itineraries) || []) {
+        if (it.kind === 'walk' || it.arriveAt == null) continue;
+        const key = tb.backKey(it);
+        if (find && !backs.has(key)) backs.set(key, tb.findBack(data, tt, it, { walk: walk.walkEstimate }));
+        it.back = tb.backNote(backs.get(key), it);
+      }
+      return res;
+    };
+    opts.onUpdate = onUpdate && ((res) => onUpdate(withBack(res)));
     if (when) { // a chosen time (TEL-174): from the timetable, no live request
       shown = null;
       if (!tt) throw new Error('timetable missing');
       const res = await tools.planAt({ planTrips, retime, farWalkM: FAR_WALK_M }, data, tt, from, to, when, { ...opts, now: Date.now() });
       if (signal.aborted) throw abortError();
-      return res;
+      return withBack(res, true);
     }
     const way = toYou ? 'you' : '';
     if (shown !== way) shown = null; // turned round (TEL-506): the screen is empty
@@ -975,7 +991,7 @@ function makeTripPlan(dest, back) {
       const key = it.legs?.find((l) => l.kind === 'bus')?.key;
       if (key) prefer.set(it.id, key);
     }
-    return res;
+    return withBack(res, true);
   };
 }
 
