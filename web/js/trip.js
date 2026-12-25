@@ -2,26 +2,47 @@
 // Imports only ./geo.js (guard test).
 import { haversine, nearestStops, inArea } from './geo.js';
 
+// How planTrips chooses: 1) the trips that are possible on the map, with every stop in reach; 2) up to 3 stops asked, those
+// that tell most about them; 3) one listed bus gives its time at every stop of its route (knownBuses), so the trips that
+// can really be made now come out of a search over those buses (tripsWith); 4) the other stops asked confirm the best ones.
+
 // Hard limits of one plan; each one is enforced by a test in tests/trip.test.mjs.
 export const LIMITS = {
   maxResults: 3, maxLiveStops: 5, maxOsrmLegs: 6,
-  maxBoardStops: 3, maxAlightStops: 2, maxPerLine: 2,
-  nearestBoard: 8, nearestAlight: 8,
+  firstLiveStops: 3,       // of maxLiveStops, asked in the first round (the rest go where the first answers point)
   boardRadius: 800, alightRadius: 800, farRadius: 1500, // metres, straight line
   bufferSec: 120,          // spare time before the bus: fixed for the beta (docs/DECISIONS.md, 2026-11-12)
   lowConfidence: 0.7,      // routes.json stop order below this is shown as "estimated"
   walkOnlyFallbackSec: 2700, // a walk-only trip is never longer than this
   // transfers (TEL-292): change stops ≤ transferWalkM apart, ≤ maxTransfers shown (inside maxResults)
-  transferWalkM: 300, nearestXfer: 6, maxTransfers: 2,
+  transferWalkM: 300, maxTransfers: 2,
   waitEstSec: 300,         // wait assumed at the change while ranking candidates (no live data yet); never shown
 };
 const XFER_MARGIN_SEC = 60;       // minimum slack between reaching the change stop and bus B leaving
+const LATE_SEC = 120;             // … and this much more when bus A is only scheduled: those run late more than early
 const XFER_PENALTY_SEC = 300;     // ranking handicap of a transfer (+5′), so a direct bus wins ties
 const XFER_EST_PENALTY_SEC = 300; // +5′ more when the wait at the change is estimated
 const HIDE_SEC = 300;             // a transfer with a known wait is hidden when a direct bus arrives ≤ 5′ after it
 const HIDE_EST_SEC = 600;         // … ≤ 10′ after it when the wait is an estimated range
 const MIN_GAP_SEC = 120;          // smallest headway believed from two listed buses
+const FAR_WALK_SEC = 1000 / 1.3;  // FAR_WALK_M at the usual pace
+const FAR_PENALTY_SEC = 1800;     // choosing trips: over 1 km on foot only when nothing else is near it in time
+const farCost = (walkSec) => (walkSec > FAR_WALK_SEC ? FAR_PENALTY_SEC : 0);
+const WALK_WEIGHT = 0.2;          // … a minute on foot costs 12″ more than one on the bus
+const TIGHT_PENALTY_SEC = 600;    // … a bus that needs a run
+const NOT_LIVE_SEC = 120;         // … a first bus that is only scheduled
+const SAFE_CHANGE_SEC = 300, RISK_WEIGHT = 0.5; // … a change with less than 5′ to spare
+const MAX_BUSES = 3;              // buses of one route worth looking at
+const LISTED_MS = 20 * 60000;     // a stop that answers lists at least the buses due this soon
+const SAME_BUS_MS = 180000;       // two rows of a route this close, without a common code, are one bus
+const VIEW_SEC = 4500;            // how far ahead a stop's answer looks
+const GUESS_SEC = 600, KNOWN_SEC = 420; // how fast a slower trip loses weight when choosing what to ask
+const UNKNOWN_WEIGHT = 0.3;       // round 2: a line not seen yet, against confirming a trip already found
+const MIN_VIEW = 0.2;             // a stop that shows less of a route than this says nothing about it
+const CHANGE_WEIGHT = 0.3, END_WEIGHT = 0.02; // … and a listed time at the change, or where the rider gets off
+const MAX_GUESSES = 40;           // trips on the map (direct, and with a change) that decide round 1
 const LESS_WALK_X = 3;            // «Λιγότερο περπάτημα»: a minute on foot costs as three on the bus when picking stops
+const driftOf = (sec) => Math.min(120, sec * 0.1); // how much an estimated ride may be off
 const LEG_FALLBACK_SEC = 90; // bus seconds per stop when legSec is missing
 const MAX_STALE_SEC = 20;    // a bus due "now" stays listed for a few seconds
 const estWalkSec = (a, b) => (haversine(a, b) * 1.3) / 1.3; // straight ×1.3 at 1.3 m/s
@@ -44,10 +65,30 @@ export function positions(route) {
   return m;
 }
 
-export function rideSecBetween(route, bi, ai) {
-  let s = 0;
-  for (let i = bi; i < ai; i++) s += route.legSec?.[i] ?? LEG_FALLBACK_SEC;
-  return s;
+const offCache = new WeakMap();
+// Seconds from the first stop of the route to each of its stops.
+function offsetsOf(route) {
+  let o = offCache.get(route);
+  if (!o) {
+    o = [0];
+    for (let i = 1; i < route.stops.length; i++) o.push(o[i - 1] + (route.legSec?.[i - 1] ?? LEG_FALLBACK_SEC));
+    offCache.set(route, o);
+  }
+  return o;
+}
+
+const legOf = (data, route, bi, ai) => ({
+  route, board: data.stopByCode.get(route.stops[bi]), alight: data.stopByCode.get(route.stops[ai]), bi, ai, nStops: ai - bi,
+  rideEst: offsetsOf(route)[ai] - offsetsOf(route)[bi],
+});
+
+const aroundCache = new WeakMap();
+// Stops within `meters` of a stop, itself first; kept per data, because the same stops are asked again and again.
+function stopsAround(data, stop, meters) {
+  let m = aroundCache.get(data.stops);
+  if (!m || m.meters !== meters) aroundCache.set(data.stops, m = { meters, by: new Map() });
+  if (!m.by.has(stop.code)) m.by.set(stop.code, nearestStops(data.stops, stop, { limit: Infinity, maxMeters: meters }));
+  return m.by.get(stop.code);
 }
 
 // Best (board, alight) pair per route, pruned with straight-line walking estimates.
@@ -55,131 +96,116 @@ export function rideSecBetween(route, bi, ai) {
 export function candidateTrips(data, from, to, opts = {}) {
   const o = { ...LIMITS, ...opts };
   const walk = o.walkEst || estWalkSec;
-  const boards = nearestStops(data.stops, from, { limit: o.nearestBoard, maxMeters: o.boardRadius });
-  const alights = nearestStops(data.stops, to, { limit: o.nearestAlight, maxMeters: o.alightRadius });
+  const boards = nearestStops(data.stops, from, { limit: Infinity, maxMeters: o.boardRadius });
+  const alights = nearestStops(data.stops, to, { limit: Infinity, maxMeters: o.alightRadius });
   if (!boards.length || !alights.length) return [];
   const direct = walk(from, to);
   const wTo = new Map(boards.map(({ stop }) => [stop.code, walk(from, stop)]));
   const wFrom = new Map(alights.map(({ stop }) => [stop.code, walk(stop, to)]));
-  const best = new Map(); // routeCode → candidate
-  for (const { stop: board } of boards) {
-    for (const route of data.routesByStop.get(board.code) || []) {
-      const bi = positions(route).get(board.code)?.[0];
-      if (bi === undefined) continue;
-      for (const { stop: alight } of alights) {
-        const ai = positions(route).get(alight.code)?.find((i) => i > bi);
-        if (ai === undefined) continue; // wrong direction (alight before board) or not served
-        const walkToEst = wTo.get(board.code);
-        const walkFromEst = wFrom.get(alight.code);
-        if (walkToEst + walkFromEst >= direct) continue; // walking straight there is no worse
-        const rideEst = rideSecBetween(route, bi, ai);
-        const cost = (walkToEst + walkFromEst) * (o.lessWalk ? LESS_WALK_X : 1) + rideEst;
-        const prev = best.get(route.code);
-        if (!prev || cost < prev.cost) {
-          best.set(route.code, { route, board, alight, bi, ai, nStops: ai - bi, walkToEst, walkFromEst, rideEst, cost, confidence: confOf(route) });
+  const routes = new Set(boards.flatMap(({ stop }) => data.routesByStop.get(stop.code) || []));
+  const weight = o.lessWalk ? LESS_WALK_X : 1 + WALK_WEIGHT;
+  const out = [];
+  for (const route of routes) {
+    const off = offsetsOf(route);
+    let best = null, soon = -1, near = -1; // boarding stops so far: the soonest all in all, and the one with the shorter walk
+    route.stops.forEach((code, ai) => {
+      const walkFromEst = wFrom.get(code);
+      if (walkFromEst !== undefined && soon >= 0) {
+        for (const bi of soon === near ? [soon] : [soon, near]) {
+          const walkToEst = wTo.get(route.stops[bi]), walkSec = walkToEst + walkFromEst;
+          if (walkSec >= direct) continue; // walking straight there is no worse
+          const cost = walkSec * weight + off[ai] - off[bi] + farCost(walkSec);
+          if (!best || cost < best.cost) best = { bi, ai, walkToEst, walkFromEst, cost };
         }
       }
-    }
+      const w = wTo.get(code);
+      if (w === undefined) return;
+      if (soon < 0 || w * weight - off[ai] < wTo.get(route.stops[soon]) * weight - off[soon]) soon = ai;
+      if (near < 0 || w < wTo.get(route.stops[near])) near = ai;
+    });
+    if (best) out.push({ ...legOf(data, route, best.bi, best.ai), ...best, confidence: confOf(route) });
   }
-  return [...best.values()].sort((a, b) => a.cost - b.cost);
+  return out.sort((a, b) => a.cost - b.cost);
 }
 
-// Greedy shortlist honouring the live-fetch budget (distinct board/alight stops) and ≤ N per line.
-export function shortlist(cands, opts = {}) {
-  const o = { ...LIMITS, ...opts };
-  const boards = new Set(), alights = new Set(), perLine = new Map(), out = [];
-  for (const c of cands) {
-    if (out.length >= o.maxResults) break;
-    if ((perLine.get(c.route.lineCode) || 0) >= o.maxPerLine) continue;
-    if (!boards.has(c.board.code) && boards.size >= o.maxBoardStops) continue;
-    if (!alights.has(c.alight.code) && alights.size >= o.maxAlightStops) continue;
-    boards.add(c.board.code); alights.add(c.alight.code);
-    perLine.set(c.route.lineCode, (perLine.get(c.route.lineCode) || 0) + 1);
-    out.push(c);
-  }
-  return out;
+// The first few that differ: one per line, and boarded at no more than `maxStops` stops not in `used`.
+export function shortlist(cands, used = new Set(), maxStops = LIMITS.maxLiveStops) {
+  const codes = new Set(used), lines = new Set();
+  return cands.filter((c) => {
+    if (lines.size >= LIMITS.maxResults || lines.has(c.route.lineCode) || (!codes.has(c.board.code) && codes.size >= maxStops)) return false;
+    codes.add(c.board.code); lines.add(c.route.lineCode);
+    return true;
+  });
 }
 
 // ---------------------------------------------------------------- transfer candidates
 
 // Two-bus trips: bus A board → x1, walk x1 → x2 (≤ transferWalkM, none when same stop), bus B x2 → alight.
 // Joins "stops after a board stop" with "stops before an alight stop" on the same or a nearby stop.
-// Routes that alone link the two ends are skipped (that is a direct trip). One option per line pair, cheapest
+// Routes that alone link the two ends are skipped (that is a direct trip). One option per pair of routes, cheapest
 // first; low-confidence routes cost extra. Estimate only: the real wait comes from live data later.
 export function transferCandidates(data, from, to, opts = {}) {
   const o = { ...LIMITS, ...opts };
   const walk = o.walkEst || estWalkSec;
-  const boards = nearestStops(data.stops, from, { limit: o.nearestBoard, maxMeters: o.boardRadius });
-  const alights = nearestStops(data.stops, to, { limit: o.nearestAlight, maxMeters: o.alightRadius });
+  const boards = nearestStops(data.stops, from, { limit: Infinity, maxMeters: o.boardRadius });
+  const alights = nearestStops(data.stops, to, { limit: Infinity, maxMeters: o.alightRadius });
   if (!boards.length || !alights.length) return [];
   const direct = walk(from, to);
   const wTo = new Map(boards.map(({ stop }) => [stop.code, walk(from, stop)]));
   const wFrom = new Map(alights.map(({ stop }) => [stop.code, walk(stop, to)]));
-  const keep = (list, e, cost) => { // best entry per route
-    const k = list.findIndex((x) => x.route === e.route);
-    if (k < 0) list.push(e); else if (cost(e) < cost(list[k])) list[k] = e;
-  };
-  const fwd = new Map(); // stop code → [{ route, board, bi, xi, rideEst, walkToEst }]
-  for (const { stop: board } of boards) {
-    for (const route of data.routesByStop.get(board.code) || []) {
-      const pos = positions(route);
-      const bi = pos.get(board.code)?.[0];
-      if (bi === undefined || alights.some(({ stop }) => pos.get(stop.code)?.some((i) => i > bi))) continue;
-      const walkToEst = wTo.get(board.code);
-      let ride = 0;
-      for (let i = bi + 1; i < route.stops.length; i++) {
-        ride += route.legSec?.[i - 1] ?? LEG_FALLBACK_SEC;
-        if (walkToEst + ride >= direct) break;
-        const code = route.stops[i];
-        if (!data.stopByCode.has(code)) continue;
-        keep(fwd.get(code) || fwd.set(code, []).get(code), { route, board, bi, xi: i, rideEst: ride, walkToEst }, (e) => e.rideEst + e.walkToEst);
-      }
+  // routes that do the whole trip with little walking: no change is needed with them
+  const alone = new Set((opts.directs || candidateTrips(data, from, to, opts)).filter((c) => c.walkToEst + c.walkFromEst <= FAR_WALK_SEC).map((c) => c.route.code));
+  const add = (map, code, e) => { if (map.has(code)) map.get(code).push(e); else map.set(code, [e]); };
+  const routesAt = (list) => new Set(list.flatMap(({ stop }) => data.routesByStop.get(stop.code) || []).filter((r) => !alone.has(r.code)));
+  const fwd = new Map(); // stop code → [{ route, bi, xi, rideEst, walkToEst }]: per route, boarded where it gets there soonest
+  for (const route of routesAt(boards)) {
+    const off = offsetsOf(route);
+    let bi = -1, top = Infinity;
+    route.stops.forEach((code, xi) => {
+      const rideEst = off[xi] - off[bi], walkToEst = wTo.get(route.stops[bi]);
+      if (bi >= 0 && walkToEst + rideEst < direct && data.stopByCode.has(code)) add(fwd, code, { route, bi, xi, rideEst, walkToEst });
+      const w = wTo.get(code);
+      if (w - off[xi] < top) { top = w - off[xi]; bi = xi; }
+    });
+  }
+  const bwd = new Map(); // stop code → [{ route, ai, xj, rideEst, walkFromEst }]
+  for (const route of routesAt(alights)) {
+    const off = offsetsOf(route);
+    let ai = -1, top = Infinity;
+    for (let xj = route.stops.length - 1; xj >= 0; xj--) {
+      const code = route.stops[xj], rideEst = off[ai] - off[xj], walkFromEst = wFrom.get(route.stops[ai]);
+      if (ai >= 0 && walkFromEst + rideEst < direct && data.stopByCode.has(code)) add(bwd, code, { route, ai, xj, rideEst, walkFromEst });
+      const w = wFrom.get(code);
+      if (w + off[xj] < top) { top = w + off[xj]; ai = xj; }
     }
   }
-  const bwd = new Map(); // stop code → [{ route, alight, ai, xj, rideEst, walkFromEst }]
-  for (const { stop: alight } of alights) {
-    for (const route of data.routesByStop.get(alight.code) || []) {
-      const pos = positions(route);
-      const ai = pos.get(alight.code)?.at(-1);
-      if (ai === undefined || boards.some(({ stop }) => pos.get(stop.code)?.some((i) => i < ai))) continue;
-      const walkFromEst = wFrom.get(alight.code);
-      let ride = 0;
-      for (let j = ai - 1; j >= 0; j--) {
-        ride += route.legSec?.[j] ?? LEG_FALLBACK_SEC;
-        if (walkFromEst + ride >= direct) break;
-        const code = route.stops[j];
-        if (!data.stopByCode.has(code)) continue;
-        keep(bwd.get(code) || bwd.set(code, []).get(code), { route, alight, ai, xj: j, rideEst: ride, walkFromEst }, (e) => e.rideEst + e.walkFromEst);
-      }
-    }
-  }
-  const best = new Map(); // "lineA>lineB" → candidate
+  const best = new Map(); // route A → Map route B → candidate
   for (const [code, fs] of fwd) {
     const x1 = data.stopByCode.get(code);
-    for (const { stop: x2, meters } of nearestStops(data.stops, x1, { limit: o.nearestXfer, maxMeters: o.transferWalkM })) {
+    for (const { stop: x2, meters } of stopsAround(data, x1, o.transferWalkM)) {
       const bs = bwd.get(x2.code);
       if (!bs) continue;
       const same = x2.code === code;
       const walkXEst = same ? 0 : walk(x1, x2);
       for (const f of fs) {
         for (const b of bs) {
-          if (f.route.lineCode === b.route.lineCode || f.board.code === b.alight.code) continue;
+          if (f.route.lineCode === b.route.lineCode || f.route.stops[f.bi] === b.route.stops[b.ai]) continue;
           const base = f.walkToEst + f.rideEst + walkXEst + o.waitEstSec + b.rideEst + b.walkFromEst;
           if (base >= direct) continue; // walking straight there is no worse
-          const cost = base + (2 - confOf(f.route) - confOf(b.route)) * 300;
-          const key = `${f.route.lineCode}>${b.route.lineCode}`;
-          if (best.get(key)?.cost <= cost) continue;
-          best.set(key, {
+          const w = f.walkToEst + walkXEst + b.walkFromEst;
+          const cost = base + w * WALK_WEIGHT + farCost(w) + (2 - confOf(f.route) - confOf(b.route)) * 300;
+          const row = best.get(f.route) || best.set(f.route, new Map()).get(f.route);
+          if (row.get(b.route)?.cost <= cost) continue;
+          row.set(b.route, {
             kind: 'transfer', x1, x2, xferMeters: same ? 0 : meters, walkXEst, walkToEst: f.walkToEst, walkFromEst: b.walkFromEst,
-            a: { route: f.route, board: f.board, alight: x1, bi: f.bi, ai: f.xi, nStops: f.xi - f.bi, rideEst: f.rideEst },
-            b: { route: b.route, board: x2, alight: b.alight, bi: b.xj, ai: b.ai, nStops: b.ai - b.xj, rideEst: b.rideEst },
+            a: legOf(data, f.route, f.bi, f.xi), b: legOf(data, b.route, b.xj, b.ai),
             rideEst: f.rideEst + b.rideEst, minConf: Math.min(confOf(f.route), confOf(b.route)), cost,
           });
         }
       }
     }
   }
-  return [...best.values()].sort((a, b) => a.cost - b.cost);
+  return [...best.values()].flatMap((m) => [...m.values()]).sort((a, b) => a.cost - b.cost);
 }
 
 // Greedy shortlist within the shared live-fetch budget; `used` = stop codes already asked for direct trips.
@@ -249,16 +275,286 @@ export function chooseDeparture(deps, { walkSec, bufferSec = LIMITS.bufferSec, n
   return out;
 }
 
+// Can the same vehicle take `sec` between two stops that are about estSec apart? If not, it is on another lap.
+const isRide = (sec, estSec) => sec >= 30 && sec >= estSec * 0.35 && sec <= estSec * 3 + 180;
+
 // Ride time: the same vehicle listed at both stops gives the exact difference (and confirms direction).
 export function rideFor(dep, alightDeps, estSec) {
   if (dep.vehicleCode && alightDeps) {
     const m = alightDeps.find((x) => x.vehicleCode === dep.vehicleCode);
     if (m) {
       const d = (m.departAt - dep.departAt) / 1000;
-      if (d >= 30 && d >= estSec * 0.35 && d <= estSec * 3 + 180) return { rideSec: d, rideSource: 'live-match' };
+      if (isRide(d, estSec)) return { rideSec: d, rideSource: 'live-match' };
     }
   }
   return { rideSec: estSec, rideSource: 'estimate' };
+}
+
+// ---------------------------------------------------------------- the buses we know of
+
+// Every bus in the live answers, and when it passes each stop of its route: one answer tells about the whole route.
+// live: Map stop code → LiveResult. → Map route code → [{ key, live, seen: Map stop index → listed time,
+// times: [ms per stop], drift: [s per stop, how much the time may be off] }], in order of time.
+// At a stop that was asked the time is the listed one; elsewhere it is that time ± the ride between the two stops.
+export function knownBuses(data, live) {
+  const out = new Map();
+  for (const [code, res] of live) {
+    for (const route of data.routesByStop.get(code) || []) {
+      const at = positions(route).get(code);
+      if (at?.length !== 1) continue; // a loop passes here twice: which pass is it?
+      const list = out.get(route.code) || out.set(route.code, []).get(route.code);
+      const off = offsetsOf(route);
+      const p = at[0];
+      // one bus: the same code and a possible ride between the two stops, or no code to go by and about the same time
+      const isSame = (b, d, t0) => (d.vehicleCode && b.vehicleCode === d.vehicleCode
+        ? [...b.seen].every(([q, t]) => isRide(((d.departAt - t) / 1000) * Math.sign(p - q), Math.abs(off[p] - off[q])))
+        : (!d.vehicleCode || !b.vehicleCode || d.live !== b.live) && Math.abs(b.t0 - t0) < SAME_BUS_MS);
+      for (const d of departuresAt(route, res) || []) {
+        const t0 = d.departAt - off[p] * 1000;
+        const same = list.find((b) => !b.seen.has(p) && isSame(b, d, t0));
+        if (same) { same.seen.set(p, d.departAt); same.live ||= d.live; }
+        else list.push({ key: d.key, vehicleCode: d.vehicleCode, live: d.live, t0, seen: new Map([[p, d.departAt]]) });
+      }
+    }
+  }
+  for (const [code, list] of out) {
+    const off = offsetsOf(data.routeByCode.get(code));
+    for (const b of list) {
+      const seen = [...b.seen];
+      b.drift = [];
+      b.times = off.map((o, i) => {
+        const [p, t] = seen.reduce((x, y) => (Math.abs(y[0] - i) < Math.abs(x[0] - i) ? y : x));
+        b.drift.push(driftOf(Math.abs(o - off[p])));
+        return t + (o - off[p]) * 1000;
+      });
+    }
+    list.sort((a, b) => a.times[0] - b.times[0]);
+  }
+  return out;
+}
+
+const rideOf = (b, i, to) => ({ rideSec: (b.times[to] - b.times[i]) / 1000, driftSec: b.drift[to], rideSource: b.seen.has(i) && b.seen.has(to) ? 'live-match' : 'estimate' });
+
+// The rows of a route at its stop i, by time: the listed ones if the stop was asked, and the buses known only from other
+// stops, marked 'estimated' (never 'live' or 'scheduled'). null: the stop did not answer and nothing else is known.
+// A stop that answered and does not list a bus due soon is right: only a later one (LISTED_MS) is added.
+// With `to` (the index where the rider gets off) each row also has the ride of that very bus, as far as the answers tell.
+// listedOnly: for the first bus, whose «leave in» must come from a listed time.
+export function rowsAt(buses, route, i, res, now, to, listedOnly = false) {
+  const listed = departuresAt(route, res), known = buses.get(route.code) || [];
+  for (const d of listed || []) {
+    const b = known.find((x) => x.seen.get(i) === d.departAt);
+    if (b) Object.assign(d, rideOf(b, i, to));
+  }
+  if (listedOnly) return listed;
+  const extra = known.filter((b) => !b.seen.has(i) && (!listed || b.times[i] > now + LISTED_MS))
+    .map((b) => ({ key: b.key, vehicleCode: b.vehicleCode, live: false, source: 'estimated', departAt: b.times[i], fetchedAt: null, ...rideOf(b, i, to) }));
+  return listed || extra.length ? [...(listed || []), ...extra].sort((a, b) => a.departAt - b.departAt) : null;
+}
+
+// Where the trip may start and end, for one plan: Map stop code → seconds on foot; and the walks between stops.
+function endsOf(data, from, to, o, walk) {
+  const m = (p, r, f) => new Map(nearestStops(data.stops, p, { limit: Infinity, maxMeters: r }).map(({ stop }) => [stop.code, f(stop)]));
+  return { start: m(from, o.boardRadius, (s) => walk(from, s)), end: m(to, o.alightRadius, (s) => walk(s, to)), walk, exits: new Map(), onward: new Map() };
+}
+
+// The trips the known buses can make now, best first: every stop in reach, one or two buses, one trip per first bus
+// and pair of routes. → [{ kind, score, route, bi, ai, bus, … }]; candOf makes it the candidate the builders take.
+// listed: the first bus is boarded only at a stop that lists it, so its time is not an estimate.
+export function tripsWith(data, ends, buses, { now, bufferSec = LIMITS.bufferSec, transferWalkM = LIMITS.transferWalkM, lessWalk = false, keep = null, listed = false } = {}) {
+  const { start, end, walk, exits, onward } = ends;
+  const out = [];
+  const scoreOf = (arriveAt, walkSec, pen) => (arriveAt - now) / 1000 + pen + farCost(walkSec) + walkSec * (lessWalk ? LESS_WALK_X : WALK_WEIGHT);
+
+  // Per route and boarding stop k, where to get off: the soonest there, and the one with the shorter walk.
+  const exitsOf = (route) => {
+    if (exits.has(route.code)) return exits.get(route.code);
+    const off = offsetsOf(route), n = route.stops.length, out = [];
+    for (const w of [1, 3]) {
+      const a = new Array(n).fill(-1);
+      let top = Infinity;
+      for (let k = n - 2; k >= 0; k--) {
+        const x = end.get(route.stops[k + 1]);
+        a[k] = a[k + 1];
+        if (x !== undefined && off[k + 1] + x * w < top) { top = off[k + 1] + x * w; a[k] = k + 1; }
+      }
+      if (a.some((x) => x >= 0)) out.push(a);
+    }
+    exits.set(route.code, out);
+    return out;
+  };
+  // From stop x1, the routes that go on to the destination: [{ route, k, sec }]
+  const onwardOf = (x1) => {
+    let list = onward.get(x1.code);
+    if (!list) {
+      onward.set(x1.code, list = []);
+      for (const { stop: x2, meters } of stopsAround(data, x1, transferWalkM)) {
+        for (const route of data.routesByStop.get(x2.code) || []) {
+          const k = positions(route).get(x2.code)?.[0];
+          if (k !== undefined && exitsOf(route)[0]?.[k] >= 0) list.push({ route, k, x2, meters, sec: x2 === x1 ? 0 : walk(x1, x2) });
+        }
+      }
+    }
+    return list;
+  };
+
+  for (const [code, list] of buses) {
+    const route = data.routeByCode.get(code), off = offsetsOf(route);
+    let used = 0;
+    for (const bus of list) {
+      if (used >= MAX_BUSES) break;
+      const best = new Map(); // the route of the second bus (null: none) → trip
+      let bi = -1, boardCost = Infinity; // the nearest stop where this bus can still be caught, so far
+      for (let j = 0; j < route.stops.length; j++) {
+        const x1 = data.stopByCode.get(route.stops[j]);
+        if (bi >= 0 && x1) {
+          const walkTo = start.get(route.stops[bi]), pen = boardCost - walkTo + (bus.live ? 0 : NOT_LIVE_SEC); // a tight bus, a scheduled one
+          if (end.has(x1.code)) {
+            const walkFrom = end.get(x1.code), arriveAt = bus.times[j] + walkFrom * 1000, walkSec = walkTo + walkFrom;
+            const score = scoreOf(arriveAt, walkSec, pen);
+            if (!(best.get(null)?.score <= score)) best.set(null, { kind: 'direct', score, route, bi, ai: j, bus, walkTo, walkFrom });
+          }
+          const drift = XFER_MARGIN_SEC + (bus.live ? 0 : LATE_SEC) + bus.drift[j];
+          for (const { route: rb, k, x2, meters, sec } of onwardOf(x1)) {
+            const go = buses.get(rb.code);
+            if (!go || rb.lineCode === route.lineCode) continue;
+            const ready = bus.times[j] + (sec + drift) * 1000;
+            const next = go.find((b) => b.times[k] >= ready);
+            if (!next) continue;
+            const slack = Math.min(SAFE_CHANGE_SEC, (next.times[k] - ready) / 1000);
+            for (const ex of exitsOf(rb)) {
+              const l = ex[k];
+              if (l < 0) continue;
+              const walkFrom = end.get(rb.stops[l]), arriveAt = next.times[l] + walkFrom * 1000, walkSec = walkTo + sec + walkFrom;
+              const score = scoreOf(arriveAt, walkSec, pen + XFER_PENALTY_SEC + (SAFE_CHANGE_SEC - slack) * RISK_WEIGHT);
+              if (!(best.get(rb)?.score <= score)) best.set(rb, { kind: 'transfer', score, route, bi, ai: j, bus, walkTo, walkFrom, rb, x2, k, l, sec, meters });
+            }
+          }
+        }
+        const w = start.get(route.stops[j]);
+        if (w === undefined || (listed && !bus.seen.has(j))) continue;
+        const slack = (bus.times[j] - now) / 1000 - w;
+        if (slack < 0) continue;
+        const cost = w + (slack >= bufferSec || keep?.has(bus.key) ? 0 : TIGHT_PENALTY_SEC);
+        if (cost < boardCost) { boardCost = cost; bi = j; }
+      }
+      if (bi >= 0) used++;
+      out.push(...best.values());
+    }
+  }
+  return out.sort((a, b) => a.score - b.score);
+}
+
+// A trip of tripsWith as the candidate that buildDirect / buildTransfer take.
+function candOf(data, x) {
+  const a = legOf(data, x.route, x.bi, x.ai);
+  if (x.kind === 'direct') return { ...a, walkToEst: x.walkTo, walkFromEst: x.walkFrom, confidence: confOf(x.route) };
+  const b = legOf(data, x.rb, x.k, x.l);
+  return {
+    kind: 'transfer', x1: a.alight, x2: x.x2, xferMeters: x.x2 === a.alight ? 0 : x.meters, walkXEst: x.sec, walkToEst: x.walkTo, walkFromEst: x.walkFrom,
+    a, b, rideEst: a.rideEst + b.rideEst, minConf: Math.min(confOf(x.route), confOf(x.rb)),
+  };
+}
+
+// ---------------------------------------------------------------- which stops to ask
+
+// How much of a route's useful buses a stop at index p shows, for someone who boards at index b `inSec` from now (0..1).
+// Further on it also lists the buses that have left the boarding stop and sees less far ahead; before it, the buses
+// already past it are missing. A first or last stop lists little: only the next scheduled departures.
+function viewOf(route, p, b, inSec) {
+  const off = offsetsOf(route), d = off[p] - off[b];
+  const f = d >= 0 ? 1 - (d + inSec) / VIEW_SEC : 1 - Math.max(0, -d - inSec) / 900;
+  return Math.max(0, f) * (p === 0 ? 0.4 : p === route.stops.length - 1 ? 0.7 : 1);
+}
+
+// Greedy choice of up to n more stops to ask. items: [{ weight, parts: [Map stop code → 0..1] }]: an item is worth its
+// weight when every part is seen; one bus of a change alone is little help.
+// Items share their parts (the same Map), so each one is numbered once.
+export function chooseStops(items, n, asked = []) {
+  const ids = new Map(), byStop = new Map(); // stop code → [[part, what it shows of it]]
+  const idOf = (m) => {
+    if (!ids.has(m)) {
+      const id = ids.size;
+      ids.set(m, id);
+      for (const [c, v] of m) (byStop.get(c) || byStop.set(c, []).get(c)).push([id, v]);
+    }
+    return ids.get(m);
+  };
+  const list = items.map((it) => [it.weight, idOf(it.parts[0]), it.parts[1] ? idOf(it.parts[1]) : -1]);
+  const seen = new Float64Array(ids.size);
+  const total = (s) => { let t = 0; for (const [w, a, b] of list) t += w * (b < 0 ? s[a] : 0.2 * (s[a] + s[b]) + 0.6 * s[a] * s[b]); return t; };
+  const take = (s, c) => { for (const [id, v] of byStop.get(c) || []) if (v > s[id]) s[id] = v; return s; };
+  for (const c of asked) take(seen, c);
+  const out = [], next = new Float64Array(ids.size);
+  while (out.length < n) {
+    let top = total(seen) + 1e-6, pick = null;
+    for (const c of byStop.keys()) {
+      if (out.includes(c) || asked.includes(c)) continue;
+      next.set(seen);
+      const t = total(take(next, c));
+      if (t > top) { top = t; pick = c; }
+    }
+    if (pick === null) break;
+    out.push(pick);
+    take(seen, pick);
+  }
+  return out;
+}
+
+// What the plan could be, before any bus is known: the best trips on the map, as items for chooseStops.
+function guessItems(cands, tcands) {
+  const base = Math.min(cands[0]?.cost ?? Infinity, tcands[0]?.cost ?? Infinity);
+  const views = new Map();
+  const view = (leg, inSec) => {
+    const t = Math.round(inSec / 300), key = `${leg.route.code}:${leg.bi}:${t}`;
+    let m = views.get(key);
+    if (!m) {
+      views.set(key, m = new Map());
+      leg.route.stops.forEach((c, p) => { const v = positions(leg.route).get(c).length === 1 ? viewOf(leg.route, p, leg.bi, t * 300) : 0; if (v > MIN_VIEW) m.set(c, v); });
+    }
+    return m;
+  };
+  const w = (cost) => Math.exp(-(cost - base) / GUESS_SEC);
+  return [
+    ...cands.slice(0, MAX_GUESSES).map((c) => ({ weight: w(c.cost), codes: [c.route.code], parts: [view(c, c.walkToEst)] })),
+    ...tcands.slice(0, MAX_GUESSES).map((c) => ({ weight: w(c.cost), codes: [c.a.route.code, c.b.route.code], parts: [view(c.a, c.walkToEst), view(c.b, c.walkToEst + c.a.rideEst + c.walkXEst)] })),
+  ];
+}
+
+// After the first answers: ask where the best known trips are boarded, so that their time is a listed one.
+function confirmItems(trips, start, now) {
+  const top = trips[0]?.score;
+  const weight = (x) => Math.exp(-(x.score - top) / KNOWN_SEC);
+  const boards = trips.slice(0, 24).map((x) => {
+    const m = new Map();
+    for (let i = 0; i < x.ai; i++) {
+      const w = start.get(x.route.stops[i]);
+      if (w === undefined || (x.bus.times[i] - now) / 1000 < w + LIMITS.bufferSec) continue;
+      m.set(x.route.stops[i], Math.max(0.1, 1 - (w - x.walkTo) / 900));
+    }
+    return { weight: weight(x), parts: [m] };
+  });
+  // less urgent: the time at the change, and at the end, listed too
+  const rest = differentTrips(trips, LIMITS.maxResults).flatMap((x) => (x.rb ? [[x.x2.code, CHANGE_WEIGHT], [x.rb.stops[x.l], END_WEIGHT]] : [[x.route.stops[x.ai], END_WEIGHT]])
+    .map(([code, w]) => ({ weight: w * weight(x), parts: [new Map([[code, 1]])] })));
+  return [...boards, ...rest];
+}
+
+// At most n trips that differ: another line, or another pair of lines. trips: best first.
+export function differentTrips(trips, n) {
+  const seen = new Set();
+  return trips.filter((x) => {
+    const key = `${x.route.lineCode}>${x.rb?.lineCode ?? ''}`;
+    return seen.size < n && !seen.has(key) && seen.add(key);
+  });
+}
+
+// The ride on every row: exact when the same bus is listed at both stops; otherwise what the row knows, or the estimate.
+function addRides(rows, atEnd, estSec) {
+  for (const d of rows || []) {
+    const r = rideFor(d, atEnd, estSec);
+    if (r.rideSource === 'live-match' || d.rideSec == null) Object.assign(d, r);
+  }
 }
 
 // ---------------------------------------------------------------- itineraries
@@ -290,10 +586,10 @@ function fillBus(leg, dep) {
 }
 
 // One direct itinerary (walk → bus → walk) from a candidate and its live answers. from/to are the trip's two ends.
-export function buildDirect(cand, { boardRes, alightRes, walkTo, walkFrom, from, to, bufferSec = LIMITS.bufferSec, now = Date.now(), prefer = null }) {
-  const departures = departuresAt(cand.route, boardRes);
+export function buildDirect(cand, { boardRes, alightRes, boardDeps = departuresAt(cand.route, boardRes), walkTo, walkFrom, from, to, bufferSec = LIMITS.bufferSec, now = Date.now(), prefer = null }) {
+  const departures = boardDeps;
   const alightDeps = departuresAt(cand.route, alightRes);
-  for (const d of departures || []) Object.assign(d, rideFor(d, alightDeps, cand.rideEst));
+  addRides(departures, alightDeps, cand.rideEst);
   const confidence = cand.confidence ?? confOf(cand.route);
   const bus = busLegFrom(cand, departures, confidence);
   const it = {
@@ -357,7 +653,7 @@ function connect(it, depA) {
   const rideA = depA.rideSec ?? legA.rideEstSec;
   const rideSourceA = depA.rideSource || 'estimate';
   const arriveX = depA.departAt + rideA * 1000;
-  const margin = XFER_MARGIN_SEC + (rideSourceA === 'live-match' ? 0 : Math.min(120, rideA * 0.1)); // estimated rides drift
+  const margin = XFER_MARGIN_SEC + (depA.live ? 0 : LATE_SEC) + (rideSourceA === 'live-match' ? 0 : depA.driftSec ?? driftOf(rideA));
   const readyAt = arriveX + (walkX + margin) * 1000;
   const depB = ds.find((d) => d.departAt >= readyAt) || null;
   let departB = null, waitSec = null, waitMaxSec = null, waitSource = 'estimated';
@@ -432,15 +728,15 @@ function retimeTransfer(it, now, prefer) {
 }
 
 // One transfer itinerary (walk → bus A → [walk] → bus B → walk) from a transferCandidates() entry and its live answers.
+// boardDeps, changeDeps: the rows of each bus where it is boarded (rowsAt); by default what the two stops list.
 // changeWalk: walk x1 → x2 ({ seconds, meters, … }), null when it is the same stop.
-export function buildTransfer(cand, { boardRes, changeRes, alightRes = null, walkTo, walkFrom, changeWalk = null, from, to, bufferSec = LIMITS.bufferSec, now = Date.now(), prefer = null }) {
+export function buildTransfer(cand, { boardRes, changeRes, boardDeps = departuresAt(cand.a.route, boardRes), changeDeps = departuresAt(cand.b.route, changeRes), alightRes = null, walkTo, walkFrom, changeWalk = null, from, to, bufferSec = LIMITS.bufferSec, now = Date.now(), prefer = null }) {
   const sameStop = cand.x1.code === cand.x2.code;
-  const depsA = departuresAt(cand.a.route, boardRes);
-  const depsB = departuresAt(cand.b.route, changeRes);
+  const depsA = boardDeps, depsB = changeDeps;
   const aAtChange = sameStop ? departuresAt(cand.a.route, changeRes) : null; // same stop: bus A is listed there too → exact ride
-  for (const d of depsA || []) Object.assign(d, rideFor(d, aAtChange, cand.a.rideEst));
+  addRides(depsA, aAtChange, cand.a.rideEst);
   const bAtAlight = departuresAt(cand.b.route, alightRes);
-  for (const d of depsB || []) Object.assign(d, rideFor(d, bAtAlight, cand.b.rideEst));
+  addRides(depsB, bAtAlight, cand.b.rideEst);
   const legA = busLegFrom(cand.a, depsA), legB = busLegFrom(cand.b, depsB);
   const xw = sameStop ? null : changeWalk || { seconds: cand.walkXEst, meters: cand.xferMeters, geometry: null, source: 'estimate' };
   const stop = stopInfo(cand.x1);
@@ -466,9 +762,11 @@ export function buildTransfer(cand, { boardRes, changeRes, alightRes = null, wal
 
 // Which transfers are worth showing next to the direct trips (rules on card TEL-292), best first, ≤ maxTransfers.
 export function hideWeakTransfers(directs, transfers) {
-  const known = directs.filter((d) => d.arriveAt != null);
+  const timed = directs.filter((d) => d.arriveAt != null);
   const shown = transfers.filter((t) => {
     // a direct trip that is only "estimated" for its stop order does not hide a transfer on two good routes
+    // … and one with more than 1 km on foot, which is shown last, does not hide one with less
+    const known = timed.filter((d) => walkMOf(d) <= FAR_WALK_M || walkMOf(t) > FAR_WALK_M);
     const rivals = t.confidence >= LIMITS.lowConfidence ? known.filter((d) => !(d.estimated && d.confidence < LIMITS.lowConfidence)) : known;
     if (t.arriveAt == null) return rivals.length === 0; // case 3: wait unknown
     const slackSec = ROW_SOURCES.has(t.transfer.waitSource) ? HIDE_SEC : HIDE_EST_SEC;
@@ -600,42 +898,68 @@ export async function planTrips(data, from, to, opts = {}) {
   const stale = () => { if (opts.signal?.aborted) throw abortError(); };
 
   const lessWalk = !!opts.lessWalk;
-  let radii = {};
+  let radii = { boardRadius: LIMITS.boardRadius, alightRadius: LIMITS.alightRadius };
   let cands = candidateTrips(data, from, to, { walkEst, lessWalk });
-  if (!cands.length) {
+  let tcands = transferCandidates(data, from, to, { walkEst, directs: cands });
+  if (!cands.length && !tcands.length) {
     radii = { boardRadius: LIMITS.farRadius, alightRadius: LIMITS.farRadius };
     cands = candidateTrips(data, from, to, { walkEst, lessWalk, ...radii });
+    tcands = transferCandidates(data, from, to, { walkEst, directs: cands, ...radii });
   }
-  const tcands = transferCandidates(data, from, to, { walkEst, ...radii });
-  // Live budget (≤ maxLiveStops in total): direct trips take ≤ 3 board + ≤ 2 alight stops (≤ 1 alight when transfers
-  // compete); transfers add the stops where bus A and bus B are boarded.
-  // With «Λιγότερο περπάτημα» direct trips keep both alight stops: the nearer one must not push a live bus out.
-  const picks = shortlist(cands, tcands.length && !lessWalk ? { maxAlightStops: 1 } : {});
-  const directCodes = new Set(picks.flatMap((c) => [c.board.code, c.alight.code]));
-  const tpicks = shortlistTransfers(tcands, directCodes);
   const direct = walkEst(from, to);
 
-  // Each stop once per plan, in parallel; api.fetchLive holds the 15 s per-stop floor.
-  const liveCodes = [...new Set([...directCodes, ...tpicks.flatMap((c) => [c.a.board.code, c.b.board.code])])].slice(0, LIMITS.maxLiveStops);
-  const live = new Map();
-  res.liveTotal = liveCodes.length;
-  await Promise.all(liveCodes.map((code) => Promise.resolve().then(() => deps.fetchLive(code)).then((r) => live.set(code, r), () => { res.liveFailed++; })));
-  stale();
+  // Live budget: maxLiveStops in total, each stop once per plan; api.fetchLive holds the 15 s per-stop floor.
+  // Round 1 asks the stops that tell most about the lines that could help, round 2 the stops where the best trips of
+  // the buses that really come are boarded (and what is still unknown).
+  const live = new Map(), asked = [];
+  const ask = async (codes) => {
+    asked.push(...codes);
+    res.liveTotal = asked.length;
+    await Promise.all(codes.map((code) => Promise.resolve().then(() => deps.fetchLive(code)).then((r) => live.set(code, r), () => { res.liveFailed++; })));
+    stale();
+  };
+  const ends = endsOf(data, from, to, radii, walkEst);
+  const search = { now, bufferSec, lessWalk, keep: new Set(opts.prefer?.values() || []) };
+  const guesses = guessItems(cands, tcands);
+  await ask(chooseStops(guesses, LIMITS.firstLiveStops));
+  let buses = knownBuses(data, live);
+  let trips = tripsWith(data, ends, buses, search);
+  let tplain = []; // no bus known yet: the best trips on the map, asked where their buses are boarded
+  if (trips.length) {
+    const unknown = guesses.filter((g) => g.codes.some((c) => !buses.has(c))).map((g) => ({ ...g, weight: g.weight * UNKNOWN_WEIGHT }));
+    await ask(chooseStops([...confirmItems(trips, ends.start, now), ...unknown], LIMITS.maxLiveStops - asked.length, asked));
+  } else {
+    const plain = shortlist(cands, new Set(asked), LIMITS.maxLiveStops - (tcands.length ? 1 : 0));
+    tplain = shortlistTransfers(tcands, new Set([...asked, ...plain.map((c) => c.board.code)]));
+    const codes = new Set([...plain.map((c) => c.board.code), ...tplain.flatMap((c) => [c.a.board.code, c.b.board.code]), ...plain.map((c) => c.alight.code)]);
+    await ask([...codes].filter((c) => !asked.includes(c)).slice(0, LIMITS.maxLiveStops - asked.length));
+  }
+  buses = knownBuses(data, live);
+  trips = tripsWith(data, ends, buses, { ...search, listed: true });
+  const chosen = differentTrips(trips, LIMITS.maxResults);
+  // With no trip to time, the ones on the map are shown without a time: a line with no bus now, or a wait that is not known.
+  const of = (kind) => chosen.filter((x) => x.kind === kind).map((x) => candOf(data, x));
+  const picks = chosen.length ? of('direct') : shortlist(cands.filter((c) => asked.includes(c.board.code)));
+  const tpicks = chosen.length ? of('transfer') : tplain;
 
   const walkFor = (a, b) => cache.get(wKey(a, b))?.v || deps.walkEstimate(a, b);
   const assemble = () => {
     let its = picks.map((c) => buildDirect(c, {
       boardRes: live.get(c.board.code) ?? null, alightRes: live.get(c.alight.code) ?? null,
+      boardDeps: rowsAt(buses, c.route, c.bi, live.get(c.board.code), now, c.ai, true),
       walkTo: walkFor(from, c.board), walkFrom: walkFor(c.alight, to), from, to,
       bufferSec, now, prefer: opts.prefer?.get(`${c.route.code}:${c.board.code}:${c.alight.code}`) ?? null,
     }));
     const tits = tpicks.map((c) => buildTransfer(c, {
       boardRes: live.get(c.a.board.code) ?? null, changeRes: live.get(c.b.board.code) ?? null, alightRes: live.get(c.b.alight.code) ?? null,
+      boardDeps: rowsAt(buses, c.a.route, c.a.bi, live.get(c.a.board.code), now, c.a.ai, true),
+      changeDeps: rowsAt(buses, c.b.route, c.b.bi, live.get(c.b.board.code), now, c.b.ai),
       walkTo: walkFor(from, c.a.board), walkFrom: walkFor(c.b.alight, to),
       changeWalk: c.x1.code === c.x2.code ? null : deps.walkEstimate(c.x1, c.x2), // straight-line estimate: no OSRM leg
       from, to, bufferSec, now, prefer: opts.prefer?.get(transferId(c)) ?? null,
     })).filter((t) => t.status !== 'none');
     its.push(...hideWeakTransfers(its, tits));
+    if (its.some((i) => i.arriveAt != null)) its = its.filter((i) => i.arriveAt != null); // no time: no place next to one that has it
     // On foot (Kostas, TEL-451 topic 2, 2026-12-15, TEL-173): up to 1 km it is offered, and first. Farther it is
     // shown last, and only when it arrives before every bus with a known time (2026-12-24), or when there is none.
     let walkIt = direct <= LIMITS.walkOnlyFallbackSec ? walkItinerary(walkFor(from, to), from, to, now) : null;
