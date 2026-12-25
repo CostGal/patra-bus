@@ -177,6 +177,7 @@ async function open(page, view) {
   await page.waitForFunction(() => window.__app?.sheet && document.querySelector('#sheet .sheet-content')?.firstElementChild);
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(400); // the demo's arrivals and the view's own first layout
+  if (view === 'trip') await page.locator('.tripv-card').first().waitFor(); // its options come later and change mid's height
 }
 
 for (const view of Object.keys(VIEWS)) {
@@ -186,6 +187,8 @@ for (const view of Object.keys(VIEWS)) {
     for (const [label, state] of Object.entries(STATES)) {
       await page.evaluate((s) => window.__app.sheet.snap(s, { animate: false }), state);
       await page.waitForTimeout(150);
+      // measure at rest: the sheet glides when mid's height changes (each state is at --sheet-t 0, 1, 2)
+      await page.waitForFunction((want) => Math.abs((parseFloat(document.getElementById('sheet').style.getPropertyValue('--sheet-t')) || 0) - want) < 0.001, { peek: 0, half: 1, full: 2 }[state]);
       const r = await page.evaluate(measure, { state, tol: 1 });
       delete r.headH;
       for (const [rule, list] of Object.entries(r)) for (const p of list) (problems[rule] ||= new Set()).add(`${label}: ${p}`);

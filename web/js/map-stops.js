@@ -331,6 +331,7 @@ export function createSelectedStop(map, reduced) {
   const arrow = document.createElement('canvas');
   Object.assign(arrow.style, { position: 'absolute', left: '-7px', top: '-5px', width: '14px', height: '10px' });
   root.append(dot, arrow, lift);
+  root.setAttribute('aria-hidden', 'true'); // a drawing: the stop's name is the card's title
   const marker = new maplibregl.Marker({ element: root, anchor: 'center' });
   let current = null;
   let on = false;
@@ -363,7 +364,7 @@ export function createSelectedStop(map, reduced) {
       arrow.getContext('2d').drawImage(a, 0, 0);
       lift.replaceChildren(stem, icon);
       marker.setLngLat([stop.lng, stop.lat]);
-      if (!on) { marker.addTo(map); on = true; }
+      if (!on) { marker.addTo(map); root.removeAttribute('aria-label'); on = true; } // addTo() stamps «Map marker»
       sync();
       if (!same && !still && !reduced()) {
         lift.animate([

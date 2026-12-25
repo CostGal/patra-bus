@@ -355,7 +355,11 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   const chipLabel = (n, eta, total) => (eta
     ? (isEst(eta) ? t('Επιλογή {n}: φτάνεις σε περίπου {dur}', { n, dur: eta.text }) : t('Επιλογή {n}: φτάνεις σε {dur}', { n, dur: eta.text }))
     : t('Επιλογή {n}: {dur} συνολικά', { n, dur: total ? total.text : '–' }));
-  let chipPills = []; // [{ pill, btn, it, n, total }]: the cards' minutes tick every second
+  // and what the card shows next to it: the lines, live or from the timetable, «Προτεινόμενο»
+  const chipMore = (x, first) => [
+    ...(x.chip.kind === 'walk' ? [t('Με τα πόδια')] : x.chip.lines.map((l) => t('Γραμμή {code}', { code: l.code ?? l }))),
+    first ? SAY_SRC()[flagOf(first)] : null, x.rec ? t('Προτεινόμενο') : null].filter(Boolean).map((s) => `, ${s}`).join('');
+  let chipPills = []; // [{ pill, btn, it, n, total, more }]: the cards' minutes tick every second
   let counts = []; // [{ el, at }]: the open card's minutes to the bus, ticked every second
 
   function stepEl(s, now) {
@@ -413,6 +417,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   // ---- step by step (TEL-499): the same card, one step at a time; back returns to the options ----
   function startGuide(it) {
     if (guide || dead) return;
+    const had = cards.contains(document.activeElement); // «Ξεκίνα» is about to be hidden with the focus on it
     seq++; // a plan() on its way must not change the trip under your feet
     clearTimeout(planTimer);
     cards.hidden = true; body.hidden = true;
@@ -434,6 +439,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       onEnd: () => ctx.navigate('#/'),
     });
     ctx.sheet?.snap('half');
+    if (had) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
   }
   function endGuide() {
     guide?.destroy();
@@ -603,10 +609,11 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
         x.reasons.length ? h('span', { class: 'tripv-why' }, x.reasons.join(' · ')) : null) : null];
       if (on) kids.push(...openHead(x, it, now));
       else kids.push(h('span', { class: 'tripv-row' }, h('span', { class: 'tripv-lines' }, ...what.filter(Boolean)), pill));
+      const more = chipMore(x, first);
       const btn = h('button', { type: 'button', class: 'tripv-card-head', 'aria-expanded': String(on), 'data-key': x.id,
-        'aria-label': (when && x.chip.arrive ? t('Επιλογή {n}: φτάνεις περίπου {clock}', { n: i + 1, clock: x.chip.arrive.text }) : chipLabel(i + 1, x.chip.eta, x.chip.total)) + (x.rec ? `, ${t('Προτεινόμενο')}` : ''), onclick: () => { if (!on) choose(x.id, true); } },
+        'aria-label': (when && x.chip.arrive ? t('Επιλογή {n}: φτάνεις περίπου {clock}', { n: i + 1, clock: x.chip.arrive.text }) : chipLabel(i + 1, x.chip.eta, x.chip.total)) + more, onclick: () => { if (!on) choose(x.id, true); } },
         ...kids.filter(Boolean));
-      if (pill && x.chip.eta && !when) chipPills.push({ pill, btn, it, n: i + 1, total: x.chip.total });
+      if (pill && x.chip.eta && !when) chipPills.push({ pill, btn, it, n: i + 1, total: x.chip.total, more });
       lis.push(h('li', { class: `tripv-card${on ? ' is-open' : ''}${x.rec ? ' is-rec' : ''}` }, btn));
       if (!on) return;
       if (!when && !back) lis.push(h('li', { class: 'tripv-go-li' }, h('button', { type: 'button', class: 'g-pill primary tripv-go', 'data-key': 'go', onclick: () => startGuide(it) }, icon('route'), h('span', {}, t('Ξεκίνα')))));
@@ -718,7 +725,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     for (const c of counts) { const tx = countText(c.at, now); if (c.el.textContent !== tx) c.el.textContent = tx; }
     for (const c of chipPills) { // the chips' minutes count down with the clock
       const eta = etaOf(c.it, now);
-      if (eta && c.pill.textContent !== eta.text) { c.pill.textContent = eta.text; c.btn.setAttribute('aria-label', chipLabel(c.n, eta, c.total)); }
+      if (eta && c.pill.textContent !== eta.text) { c.pill.textContent = eta.text; c.btn.setAttribute('aria-label', chipLabel(c.n, eta, c.total) + c.more); }
     }
   }
   // the next plan() 20 s after the last one, only while the page is visible

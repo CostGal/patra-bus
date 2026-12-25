@@ -329,6 +329,7 @@ let focusPt = null;
 let lastSnap = null;
 let routeSnap = false; // the snap comes from route(), which moves the map itself
 function onSnap({ state, visible, desktop }) {
+  fabsBottom.inert = !desktop && state === 'full'; // up, the sheet covers the map buttons: no focus on what cannot be seen
   if (!map) return;
   if (desktop) {
     map.setPadding({ top: 72, bottom: 0, left: sheet.el.offsetWidth, right: 0 });
