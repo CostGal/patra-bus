@@ -244,6 +244,9 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   let when = null; // a chosen time: { mode: 'leave' | 'arrive', at } (null: now, live)
   let picker = null; // the open panel that picks it (js/when.js)
   let tt = null; // the timetable; without one there is no time to choose
+  // The first card comes from the timetable, before the stops answer (TEL-511). When they do, the first option opens, until
+  // the user touches the sheet; a trip asked for anew (another time, ⇅, «Λιγότερο περπάτημα») starts over.
+  let openFirst = true, mapMoved = false; // mapMoved: the user has the map elsewhere, so it is not fitted for that
   let guide = null; // step by step (js/guide.js): while it runs the chosen trip is frozen and plan() rests
 
   const lf = (code) => lineFor(String(code)) || { code: String(code) };
@@ -266,7 +269,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     lessWalk = !lessWalk;
     less.setAttribute('aria-pressed', String(lessWalk));
     onLessWalk?.(lessWalk);
-    chosenId = null; // the new first option opens
+    chosenId = null; openFirst = true; // the new first option opens
     runPlan(true);
   } }, icon('walk'), h('span', {}, t('Λιγότερο περπάτημα')));
   // «Τώρα» (TEL-174, Kostas 2026-12-24, option A): opens the panel that picks a time; blue while a time is chosen
@@ -278,7 +281,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   const swap = h('button', { type: 'button', class: 'tripv-pill tripv-swap', 'aria-pressed': 'false', 'aria-label': t('Αλλαγή κατεύθυνσης'), title: t('Αλλαγή κατεύθυνσης'), hidden: true, onclick: () => {
     back = !back;
     swap.setAttribute('aria-pressed', String(back));
-    result = null; its = []; chosenId = null; fitted = false;
+    result = null; its = []; chosenId = null; fitted = false; openFirst = true;
     lastSayKey = '';
     runPlan(true);
   } }, icon('swap'));
@@ -304,6 +307,10 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   function fitTitle() { if (!dead) fitCardName(title, head); }
   function setTitle(text) { title.textContent = text; fitTitle(); }
   document.fonts?.ready.then(fitTitle);
+  // captured, so before the button's own handler: that one may ask for a new trip
+  const TOUCH = ['pointerdown', 'wheel', 'keydown', 'click'];
+  const onTouch = (e) => { if (sheetEl?.contains(e.target)) openFirst = false; else mapMoved = true; };
+  for (const ev of TOUCH) document.addEventListener(ev, onTouch, { capture: true, passive: true });
   document.fonts?.addEventListener('loadingdone', fitTitle);
   const setUp = (on) => {
     if (head.classList.contains('is-up') === on) return;
@@ -459,7 +466,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     picker.el.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
   }
   function planFor(w) { // another time: a new plan from nothing
-    when = w; result = null; its = []; chosenId = null; fitted = false;
+    when = w; result = null; its = []; chosenId = null; fitted = false; openFirst = true;
     closePicker(true);
   }
   function closePicker(changed = false) {
@@ -657,14 +664,17 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   }
 
   // ---- data ----
-  function apply(res, mySeq) {
+  function apply(res, mySeq, last = false) {
     if (dead || mySeq !== seq || !res) return;
     if (res.reason === 'no-data' && result && result.itineraries?.length) return; // keep the good result on screen
     result = res;
     failed = false;
     its = shownTrips(res.itineraries);
     retimed = '';
-    choose(chosenId); // keeps the chosen option by its id; the first when it is gone
+    // the chosen option stays, by its id; the first when it is gone, or when the first live answers are in
+    const turn = openFirst && res.liveTotal > 0 && !!chosenId && its.length > 0 && its[0].id !== chosenId;
+    choose(turn ? its[0].id : chosenId, turn && !mapMoved);
+    if (last) openFirst = false;
   }
   async function runPlan(force = false) {
     if (dead || guide || picker || typeof plan !== 'function') return;
@@ -675,8 +685,8 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     const mySeq = ++seq;
     if (force && !result) { failed = false; draw(); }
     try {
-      const got = (r) => apply(when ? r : demoTrip(r), mySeq);
-      got(await plan({ onUpdate: got, lessWalk, when, back }));
+      const got = (r, last) => apply(when ? r : demoTrip(r), mySeq, last);
+      got(await plan({ onUpdate: (r) => got(r), lessWalk, when, back }), true);
     } catch (err) {
       if (dead || mySeq !== seq) return;
       if (err?.name !== 'AbortError') console.warn('[trip]', err);
@@ -741,6 +751,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       clearTimeout(sayTimer);
       document.removeEventListener('visibilitychange', onVisibility);
       tMO.disconnect();
+      for (const ev of TOUCH) document.removeEventListener(ev, onTouch, { capture: true });
       document.fonts?.removeEventListener('loadingdone', fitTitle);
       sheetEl?.removeEventListener('sheet:upper', onUpper);
       sheetEl?.removeEventListener('sheet:leave-full', onLeaveUp);

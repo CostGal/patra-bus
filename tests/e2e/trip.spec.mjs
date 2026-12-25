@@ -1,7 +1,10 @@
 // The trip view wired into the app (TEL-294): a place in the search opens #/trip, plan() in js/app.js finds the start.
 // Rule 6 (CLAUDE.md): the start (your location) is never in the URL or in storage; it goes only to OSRM at 5 decimals.
 // The mocks block OSRM, so walks fall back to the on-device estimate; the requests themselves are still seen here.
+import { readFileSync } from 'node:fs';
 import { test, expect } from './mock.mjs';
+import { buildIndex } from '../../web/js/data.js';
+import { boardAt, dataAt, msOf } from '../../web/js/timetable.js';
 
 const START = /38\.2466|21\.7346/; // the test position below, and the demo start (Πλ. Γεωργίου)
 const PLACE = { name: 'Δοκιμή', subtitle: '', lat: 38.289, lng: 21.785, city: 'patras' };
@@ -318,6 +321,59 @@ test.describe('trip on the map', () => {
     const after = (await calls(page)).slice(n);
     expect(after.some((x) => x.k === 'setMarkers' && x.id === 'trip')).toBe(true);
     expect(await rides()).not.toBe(was);
+  });
+
+  // TEL-511: the first card is the timetable's (202 first); then the stops say that the 303 is live, so it goes first.
+  const openThenLive = async (page) => {
+    const read = (f) => JSON.parse(readFileSync(new URL(`../../web/data/${f}`, import.meta.url), 'utf8'));
+    const data = buildIndex(read('stops.json'), read('lines.json'), read('routes.json')), tt = read('timetable.json');
+    const now = msOf('2027-01-12', 11 * 60 + 20), board = boardAt(dataAt(data, tt, now), tt, now, now + 75 * 60000);
+    let answer;
+    const gate = new Promise((r) => { answer = r; });
+    await page.route(/\/api\/patra\/live\//, async (r) => {
+      const code = r.request().url().split('/').pop();
+      await gate;
+      const vehicles = (await board(code)).vehicles.map((v) => {
+        const rt = data.routeByCode.get(v.routeCode);
+        if (rt.lineCode !== '303') return v;
+        const start = v.etaSec - rt.legSec.slice(0, rt.stops.indexOf(code)).reduce((a, b) => a + b, 0); // one vehicle code per trip
+        return { ...v, live: true, lat: 38.22, lng: 21.74, vehicleCode: `V${v.routeCode}${Math.round(start / 60)}` };
+      });
+      await r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ fetchedAt: now, vehicles }) }).catch(() => {});
+    });
+    await page.context().setGeolocation({ latitude: 38.220762, longitude: 21.737198 });
+    await page.clock.setFixedTime(new Date(now));
+    await page.goto('/?debug#/');
+    await page.waitForFunction(() => window.__app?.map);
+    await spyMap(page);
+    await page.evaluate(() => { location.hash = '#/trip?lat=38.26745&lng=21.75787&name=D'; });
+    await expect(page.locator('.tripv-card.is-open')).toContainText('202');
+    return answer;
+  };
+  const rides = async (page) => (await calls(page)).filter((x) => x.k === 'setOverlay').map((x) => x.fc).join('|');
+
+  test('the live answers put another option first: it opens, with its title, map and «Ξεκίνα» (TEL-511)', async ({ page }) => {
+    const answer = await openThenLive(page);
+    const was = await rides(page), n = (await calls(page)).length;
+    answer();
+    const first = page.locator('.tripv-card').first();
+    await expect(first).toContainText('303');
+    await expect(first).toHaveClass(/is-open/);
+    await expect(page.locator('.tripv-card.is-open')).toHaveCount(1);
+    await expect(page.locator('.tripv-peek')).toContainText('303');
+    expect(await rides(page)).not.toBe(was);
+    expect((await calls(page)).slice(n).some((x) => x.k === 'fitTo')).toBe(true);
+    await page.locator('.tripv-go').click();
+    await expect(page.locator('.tripv-peek')).toContainText('303');
+  });
+
+  test('the user touched the card before the live answers: the open option stays (TEL-511)', async ({ page }) => {
+    const answer = await openThenLive(page);
+    await page.locator('.tripv-card.is-open .tripv-card-head').click();
+    answer();
+    await expect(page.locator('.tripv-card').first()).toContainText('303');
+    await expect(page.locator('.tripv-card.is-open')).toContainText('202');
+    await expect(page.locator('.tripv-peek')).toContainText('202');
   });
 
   test('leaving the trip clears every trip- overlay and the trip markers', async ({ page }) => {
