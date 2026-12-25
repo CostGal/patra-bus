@@ -18,7 +18,7 @@ import { whenPanel, whenText, dayText, daysFrom } from './when.js';
 import { isAtTerminus } from './timetable.js';
 import { drawTrip, clearTrip, fadeDone } from './trip-map.js';
 import { mountGuide } from './guide.js';
-import { demoTrip } from './demo.js';
+import { demoTrip, demoLate } from './demo.js';
 
 const MAX_OPTS = 3; // option cards
 const PLAN_MS = 20000; // plan() again every 20 s while the page is visible, never faster (CLAUDE.md: live ≥ 15 s)
@@ -207,7 +207,7 @@ const SAY_SRC = () => ({ live: t('Ζωντανή ώρα'), scheduled: t('Ώρα 
 const TT_LEGEND = () => t('Ώρες από το πρόγραμμα του ΚΤΕΛ · ~ = περίπου, υπολογισμένη για αυτή τη στάση');
 const estFlag = () => h('span', { class: 'tripv-est' }, t('ΕΚΤΙΜ.'));
 
-// opts: { dest, timetable: Promise<the file of js/timetable.js | null>, lessWalk, onLessWalk(on), plan({ onUpdate, lessWalk, when, back }) → Promise<planTrips result>, lineFor(code) → line | null, onBack(), onOtherDest() }
+// opts: { dest, timetable: Promise<the file of js/timetable.js | null>, lessWalk, onLessWalk(on), plan({ onUpdate, lessWalk, when, back }) → Promise<planTrips result>, rescue: { fromHere(point, opts), onBoard(bus, opts) } for js/guide.js, lineFor(code) → line | null, onBack(), onOtherDest() }
 // No trip found: the title and the line under it say why (TEL-317), from planTrips' reason (js/trip.js). Greek keys.
 const NO_TRIP = {
   'outside-from': [N_('Είσαι έξω από την πόλη'), N_('Τα αστικά λεωφορεία δεν περνούν από εκεί που είσαι.')],
@@ -228,7 +228,7 @@ const NO_TRIP_BACK = {
 };
 export const noTripText = (reason, back = false) => (back && NO_TRIP_BACK[reason]) || NO_TRIP[reason] || NO_ROUTE;
 
-export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => null, onBack, onOtherDest, timetable = null, lessWalk = false, onLessWalk } = {}) {
+export function mountTrip(container, ctx, { dest = '', plan, rescue = null, lineFor = () => null, onBack, onOtherDest, timetable = null, lessWalk = false, onLessWalk } = {}) {
   const root = h('div', { class: 'tripv sheet-inset' });
   container.replaceChildren(root);
 
@@ -411,7 +411,8 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
   }
 
   // ---- step by step (TEL-499): the same card, one step at a time; back returns to the options ----
-  function startGuide(it) {
+  // aboard: the rider took this route inside the bus (TEL-514), so it goes on from there
+  function startGuide(it, aboard = null) {
     if (guide || dead) return;
     seq++; // a plan() on its way must not change the trip under your feet
     clearTimeout(planTimer);
@@ -419,8 +420,16 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
     tools.hidden = true; // the choice is made: draw() brings the two pills back with the options
     peek.replaceChildren(...it.legs.filter((l) => l.kind === 'bus').map((l) => badge(l.lineCode)), h('span', { class: 'tripv-peek-to' }, t('προς {dest}', { dest })));
     const target = (s) => (s.kind === 'wait' ? s.leg.board : s.kind === 'ride' ? s.leg.alight : s.kind === 'walk' ? s.leg.to : null);
+    demoLate(it.legs.find((l) => l.kind === 'bus')?.routeCode);
     guide = mountGuide(root, structuredClone(it), {
-      data: ctx.data, location: ctx.location, badge, dest, say,
+      data: ctx.data, location: ctx.location, badge, dest, say, aboard,
+      rescue: rescue && { fromHere: (p) => rescue.fromHere(p, { lessWalk }), onBoard: (b) => rescue.onBoard(b, { lessWalk }) },
+      onSwitch: (other, on) => {
+        guide?.destroy();
+        guide = null;
+        mapTrip(other, false); // the guide's first step moves the map itself
+        startGuide(other, on);
+      },
       setTitle: (x) => { if (title.textContent !== x) setTitle(x); },
       onStage: (s, fix) => {
         const to = target(s);

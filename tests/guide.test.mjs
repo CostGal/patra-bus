@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 globalThis.document = { documentElement: {}, addEventListener() {}, visibilityState: 'visible' };
 Object.defineProperty(globalThis, 'navigator', { value: { language: 'el-GR' }, configurable: true, writable: true });
-const { guideStages, goodFix, rideStops, passedAt, stopsLeft, stepOver, pickBus } = await import('../web/js/guide.js');
+const { guideStages, goodFix, rideStops, passedAt, stopsLeft, stepOver, outOfReach } = await import('../web/js/guide.js');
 const { splitAt } = await import('../web/js/trip-map.js');
 
 const NOW = 1_731_400_000_000;
@@ -79,11 +79,13 @@ test('stepOver: gets off by itself only on foot and away from the road', () => {
   assert.deepEqual(run([fix(2000, { east: 170 }), fix(2000, { east: 190 })], walkStage, { kind: 'done' }), [false, true], 'arrived');
 });
 
-test('pickBus: the trip’s bus, else the next one of the same route', () => {
-  const v = (vehicleCode, routeCode, etaSec) => ({ vehicleCode, routeCode, etaSec });
-  assert.equal(pickBus(bus(0, 5), [v('X', 'R', 60), v('V', 'R', 300)]).vehicleCode, 'V');
-  assert.equal(pickBus(bus(0, 5), [v('Y', 'R', 500), v('X', 'R', 60), v('Z', 'Q', 10)]).vehicleCode, 'X');
-  assert.equal(pickBus(bus(0, 5), []), null);
+test('outOfReach: only when walking there takes clearly longer than the bus; never while moving like a bus', () => {
+  const s = stops[0], inMin = (n) => NOW + n * 60000; // 800 m away: about 13 minutes on foot
+  assert.equal(outOfReach(fix(800), s, inMin(3), NOW), true);
+  assert.equal(outOfReach(fix(800), s, inMin(20), NOW), false);
+  assert.equal(outOfReach(fix(800, { speed: 8 }), s, inMin(3), NOW), false);
+  assert.equal(outOfReach(fix(20), s, inMin(-1), NOW), false, 'at the stop');
+  assert.equal(outOfReach(null, s, inMin(1), NOW), false, 'no position');
 });
 
 test('splitAt: the line is cut where you are; a point off the line cuts nothing', () => {
