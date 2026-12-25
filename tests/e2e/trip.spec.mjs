@@ -155,6 +155,18 @@ test.describe('trip, with location', () => {
     await expect(next.getByRole('button')).toBeInViewport({ ratio: 1 }); // whole at mid
   });
 
+  test('a real trip on 25/12 (TEL-511): the timetable reaches the plan, the next bus comes from it and one tap plans for it', async ({ page }) => {
+    await page.context().setGeolocation({ latitude: 38.25381, longitude: 21.74179 });
+    await page.clock.setFixedTime(new Date('2026-12-25T16:00:00+02:00'));
+    await page.route(/\/api\/patra\/live\//, (r) => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ fetchedAt: Date.parse('2026-12-25T16:00:00+02:00'), vehicles: [] }) }));
+    await page.goto(`/#/trip?lat=38.26745&lng=21.75787&name=${encodeURIComponent('Πανεπιστημίου 226')}`);
+    await expect(page.locator('.tripv')).toContainText('Δεν έχει λεωφορείο τώρα', { timeout: 15_000 });
+    await expect(page.locator('.tripv')).toContainText(/601\s*~22:1\d/);
+    await page.locator('.tripv').getByRole('button', { name: /Δες/ }).first().click();
+    await expect(page.locator('.tripv-whenbtn')).toHaveText(/^Φύγε στις 21:4\d/);
+    await expect(page.locator('.tripv-card.is-open .tripv-count')).toHaveText(/^~?22:1\d$/);
+  });
+
   test('a small phone (320×568): the time panel shows its whole button, and nothing sticks out of the card', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.clock.setFixedTime(new Date('2026-12-28T10:00:00+02:00'));

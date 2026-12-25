@@ -5,6 +5,8 @@ import { haversine, nearestStops, inArea } from './geo.js';
 // How planTrips chooses: 1) the trips that are possible on the map, with every stop in reach; 2) up to 3 stops asked, those
 // that tell most about them; 3) one listed bus gives its time at every stop of its route (knownBuses), so the trips that
 // can really be made now come out of a search over those buses (tripsWith); 4) the other stops asked confirm the best ones.
+// With a timetable (TEL-511) the buses of the day are known before anything is asked: the search runs over them first, the
+// stops asked are the ones where its best trips are boarded, and the answers correct or remove its buses (withPaper).
 
 // Hard limits of one plan; each one is enforced by a test in tests/trip.test.mjs.
 export const LIMITS = {
@@ -20,6 +22,13 @@ export const LIMITS = {
 };
 const XFER_MARGIN_SEC = 60;       // minimum slack between reaching the change stop and bus B leaving
 const LATE_SEC = 120;             // … and this much more when bus A is only scheduled: those run late more than early
+// Spare seconds between getting off bus A and being able to take bus B, without the walk. driftSec: how much the ride of A
+// may be off. The one rule for every trip with a change: connect() here and js/trip-search.js, or the card would show
+// another bus than the one found.
+// lateSec, for «now»: LATE_SEC when A is only scheduled, see lateFor(). 0 for a chosen time.
+export const changeMarginSec = (driftSec, lateSec = 0) => XFER_MARGIN_SEC + lateSec + driftSec;
+// Scheduled buses run late more than early. When B is one of the timetable too, it is late as often as A: nothing extra.
+const lateFor = (a, b) => (a.live || (b.paper && !b.live) ? 0 : LATE_SEC);
 const XFER_PENALTY_SEC = 300;     // ranking handicap of a transfer (+5′), so a direct bus wins ties
 const XFER_EST_PENALTY_SEC = 300; // +5′ more when the wait at the change is estimated
 const HIDE_SEC = 300;             // a transfer with a known wait is hidden when a direct bus arrives ≤ 5′ after it
@@ -31,18 +40,34 @@ const farCost = (walkSec) => (walkSec > FAR_WALK_SEC ? FAR_PENALTY_SEC : 0);
 const WALK_WEIGHT = 0.2;          // … a minute on foot costs 12″ more than one on the bus
 const TIGHT_PENALTY_SEC = 600;    // … a bus that needs a run
 const NOT_LIVE_SEC = 120;         // … a first bus that is only scheduled
-const SAFE_CHANGE_SEC = 300, RISK_WEIGHT = 0.5; // … a change with less than 5′ to spare
+const MISS_WEIGHT = 0.7;          // … a change that may be missed: this part of the wait for the next bus
+const EARLY_WEIGHT = 0.3;         // … or that may catch an earlier bus than the one shown
+const LIVE_SPREAD_SEC = 40, PAPER_SPREAD_SEC = 130; // how far from its time a live and a scheduled bus really pass
+const LONG_WAIT_SEC = 480;        // a wrong guess about the change matters when the buses are this far apart
+const UNSEEN_DOUBT = 0.06;        // a bus that no stop lists yet may not run
+const MAX_DOUBT = 0.05;           // a change with more doubt than this is only ever the first option …
+const SHOWN_DOUBT = 0.15;         // … or stays while it is on screen
+const STAY_SEC = 60;              // … and a trip on screen keeps its place until another one is this much better
 const MAX_BUSES = 3;              // buses of one route worth looking at
 const LISTED_MS = 20 * 60000;     // a stop that answers lists at least the buses due this soon
 const SAME_BUS_MS = 180000;       // two rows of a route this close, without a common code, are one bus
 const VIEW_SEC = 4500;            // how far ahead a stop's answer looks
 const GUESS_SEC = 600, KNOWN_SEC = 420; // how fast a slower trip loses weight when choosing what to ask
+const SOON_MS = 90 * 60000;       // «now», with a timetable: the first bus leaves within this; a later one is the «next bus»
+const SECOND_MS = 180 * 60000;    // … and the second bus passes its first stop within this
+const LATER_MS = 60 * 60000;      // … and a trip that arrives this much after the best one is no help
+const NIGHT_MS = 4 * 3600000;     // the buses after midnight still belong to the day before
+const PAPER_SEC = 60;             // choosing trips: a boarding time that no stop confirmed
+const TWIN_SEC = 600;             // a listed bus and a trip of the timetable this close are the same bus
+const MEAN_DELAY_SEC = 150;       // … a live one runs about this late
+const EARLY_MS = 120000;          // a bus due this soon may have left early: a stop that does not list it proves nothing
+const TERMINUS_MS = 25 * 60000;   // the first stop lists only the next one or two departures, about this far ahead
 const UNKNOWN_WEIGHT = 0.3;       // round 2: a line not seen yet, against confirming a trip already found
 const MIN_VIEW = 0.2;             // a stop that shows less of a route than this says nothing about it
 const CHANGE_WEIGHT = 0.3, END_WEIGHT = 0.02; // … and a listed time at the change, or where the rider gets off
 const MAX_GUESSES = 40;           // trips on the map (direct, and with a change) that decide round 1
 const LESS_WALK_X = 3;            // «Λιγότερο περπάτημα»: a minute on foot costs as three on the bus when picking stops
-const driftOf = (sec) => Math.min(120, sec * 0.1); // how much an estimated ride may be off
+export const driftOf = (sec) => Math.min(120, sec * 0.1); // how much an estimated ride may be off
 const LEG_FALLBACK_SEC = 90; // bus seconds per stop when legSec is missing
 const MAX_STALE_SEC = 20;    // a bus due "now" stays listed for a few seconds
 const estWalkSec = (a, b) => (haversine(a, b) * 1.3) / 1.3; // straight ×1.3 at 1.3 m/s
@@ -281,7 +306,7 @@ const isRide = (sec, estSec) => sec >= 30 && sec >= estSec * 0.35 && sec <= estS
 // Ride time: the same vehicle listed at both stops gives the exact difference (and confirms direction).
 export function rideFor(dep, alightDeps, estSec) {
   if (dep.vehicleCode && alightDeps) {
-    const m = alightDeps.find((x) => x.vehicleCode === dep.vehicleCode);
+    const m = alightDeps.find((x) => x.vehicleCode === dep.vehicleCode && !!x.live === !!dep.live); // a scheduled time does not know the delay of a live one
     if (m) {
       const d = (m.departAt - dep.departAt) / 1000;
       if (isRide(d, estSec)) return { rideSec: d, rideSource: 'live-match' };
@@ -312,8 +337,8 @@ export function knownBuses(data, live) {
       for (const d of departuresAt(route, res) || []) {
         const t0 = d.departAt - off[p] * 1000;
         const same = list.find((b) => !b.seen.has(p) && isSame(b, d, t0));
-        if (same) { same.seen.set(p, d.departAt); same.live ||= d.live; }
-        else list.push({ key: d.key, vehicleCode: d.vehicleCode, live: d.live, t0, seen: new Map([[p, d.departAt]]) });
+        if (same) { same.seen.set(p, d.departAt); same.live ||= d.live; if (d.live) same.liveAt.add(p); }
+        else list.push({ key: d.key, vehicleCode: d.vehicleCode, live: d.live, t0, seen: new Map([[p, d.departAt]]), liveAt: new Set(d.live ? [p] : []) });
       }
     }
   }
@@ -333,23 +358,129 @@ export function knownBuses(data, live) {
   return out;
 }
 
-const rideOf = (b, i, to) => ({ rideSec: (b.times[to] - b.times[i]) / 1000, driftSec: b.drift[to], rideSource: b.seen.has(i) && b.seen.has(to) ? 'live-match' : 'estimate' });
+const sameKind = (b, i, to) => !b.liveAt || b.liveAt.has(i) === b.liveAt.has(to);
+const rideOf = (b, i, to) => ({ rideSec: (b.times[to] - b.times[i]) / 1000, driftSec: b.drift[to], rideSource: b.seen.has(i) && b.seen.has(to) && sameKind(b, i, to) ? 'live-match' : 'estimate' });
 
 // The rows of a route at its stop i, by time: the listed ones if the stop was asked, and the buses known only from other
 // stops, marked 'estimated' (never 'live' or 'scheduled'). null: the stop did not answer and nothing else is known.
 // A stop that answered and does not list a bus due soon is right: only a later one (LISTED_MS) is added.
 // With `to` (the index where the rider gets off) each row also has the ride of that very bus, as far as the answers tell.
 // listedOnly: for the first bus, whose «leave in» must come from a listed time.
+// With a timetable (withPaper) a bus that was not seen live is 'scheduled' at every stop, and the first bus may be one that
+// the stop did not list: withPaper has already taken out those it should have.
 export function rowsAt(buses, route, i, res, now, to, listedOnly = false) {
   const listed = departuresAt(route, res), known = buses.get(route.code) || [];
   for (const d of listed || []) {
     const b = known.find((x) => x.seen.get(i) === d.departAt);
-    if (b) Object.assign(d, rideOf(b, i, to));
+    if (!b) continue;
+    Object.assign(d, rideOf(b, i, to), b.paper ? { paper: true, key: b.key } : {}); // its trip in the timetable: the same key at every stop and in every answer
+    // a second bus that is late already, and that this stop still lists at its scheduled time
+    if (b.paper && b.live && !d.live && !listedOnly) Object.assign(d, { departAt: b.times[i], source: 'estimated' });
   }
-  if (listedOnly) return listed;
-  const extra = known.filter((b) => !b.seen.has(i) && (!listed || b.times[i] > now + LISTED_MS))
-    .map((b) => ({ key: b.key, vehicleCode: b.vehicleCode, live: false, source: 'estimated', departAt: b.times[i], fetchedAt: null, ...rideOf(b, i, to) }));
+  const paper = (b) => b.paper && !b.live;
+  const extra = known.filter((b) => !b.seen.has(i) && (listedOnly ? b.paper : true) && (!listed || paper(b) || b.times[i] > now + LISTED_MS))
+    .map((b) => ({ key: b.key, vehicleCode: b.vehicleCode, live: false, source: paper(b) ? 'scheduled' : 'estimated', departAt: b.times[i], fetchedAt: paper(b) ? now : null, paper: b.paper, ...rideOf(b, i, to) }));
   return listed || extra.length ? [...(listed || []), ...extra].sort((a, b) => a.departAt - b.departAt) : null;
+}
+
+// The timetable for a plan at `now`: { data, buses } or null when there is none for this day.
+// tools: { coversDay, wallOf, msOf, dataAt, busesAt } of js/timetable.js, handed in (it imports this file).
+//   data: every route, the ones that run today in the direction they really go. trips: Map route code → departures (ms) from
+//   the first stop; a route of the file that does not run today has none, a route that is not in the file has no entry. lines: the lines of the file.
+function paperOf(data, tt, tools, now) {
+  if (!tt || !tools || !tools.coversDay(tt, tools.wallOf(now).ymd)) return null;
+  const day = tools.dataAt(data, tt, now);
+  const trips = new Map([...Object.values(tt.services), ...Object.values(tt.special || {}).map((x) => x.only || {})].flatMap((x) => Object.keys(x)).map((c) => [c, []]));
+  for (const [code, list] of tools.busesAt(day, tt, now)) trips.set(code, list);
+  const lines = new Set(data.routes.filter((r) => trips.has(r.code)).map((r) => r.lineCode));
+  const routes = data.routes.map((r) => day.routeByCode.get(r.code) || r);
+  if (routes.every((r, i) => r === data.routes[i])) return { data, day, trips, lines };
+  const routeByCode = new Map(routes.map((r) => [r.code, r]));
+  const routesByStop = new Map([...data.routesByStop].map(([c, list]) => [c, list.map((r) => routeByCode.get(r.code))]));
+  return { data: { ...data, routes, routeByCode, routesByStop }, day, trips, lines };
+}
+
+// The first later trip of the day: { at, lineCode, boardName, boardIndex, arriveAt }, null when there is none. The same
+// search as a chosen time (planAt), so asking for that time finds the same bus.
+function nextBusOf(paper, gone, from, to, { now, bufferSec, tools, walk }) {
+  const buses = new Map([...paper.trips].map(([c, list]) => [c, gone.has(c) ? list.filter((t) => !gone.get(c).has(t)) : list]));
+  const end = tools.msOf(tools.wallOf(now).ymd, 1440) + NIGHT_MS;
+  const [c] = tools.searchTrips(paper.day, buses, from, to, { mode: 'leave', at: now, horizonMs: end - now, walk, bufferSec, max: 1 });
+  if (!c) return null;
+  const leg = c.kind === 'transfer' ? c.a : c;
+  return {
+    at: Math.round(c.leaveAt + (c.walkToEst + bufferSec) * 1000), lineCode: leg.route.lineCode,
+    boardName: leg.board.displayName || leg.board.name, boardIndex: leg.bi, arriveAt: Math.round(c.arriveAt),
+  };
+}
+
+// The departure in a trip's own code, YYYYMMDD_route_mask_HH_MM (docs/UPSTREAM-API.md), in minutes; null without one.
+const minuteIn = (code) => { const m = /^\d{8}_.+_(\d\d)_(\d\d)$/.exec(code || ''); return m && Number(m[1]) * 60 + Number(m[2]); };
+
+// The buses of the live answers (knownBuses) together with those of the timetable. A listed bus takes the place of its
+// trip in the timetable; a trip that a stop which answered should list, and does not, is out (its departure goes in
+// `gone`: Map route code → Set). errs collects how far off our rides are, as parts of them. The rest stay, with the time of the timetable: `paper`, never live.
+// Scheduled rows also say how long the operator thinks the ride takes, which corrects ours for the rest of the route.
+export function withPaper(data, known, live, trips, { now, minuteOf, gone = new Map(), errs = [] }) {
+  const out = new Map(known);
+  const lists = new Map(); // stop code → until when its answer lists buses
+  for (const [code, res] of live) lists.set(code, Math.max(now + LISTED_MS, ...(res?.vehicles || []).map((v) => res.fetchedAt + v.etaSec * 1000)));
+  for (const [code, all] of trips) {
+    const route = data.routeByCode.get(code);
+    if (!route) continue;
+    const off = offsetsOf(route), end = off[off.length - 1] * 1000;
+    const deps = all.filter((t) => t + end * 1.4 > now - EARLY_MS && t < now + SECOND_MS);
+    const listed = known.get(code) || [];
+    if (!deps.length && !listed.length) { out.set(code, []); continue; }
+
+    // Every pair (listed bus, trip) that could be one, the surest first.
+    const pairs = [];
+    for (const b of listed) {
+      const min = minuteOf ? minuteIn(b.vehicleCode) : null;
+      const own = min === null ? null : deps.find((t) => minuteOf(t) === min % 1440 && Math.abs(b.t0 - t) < 3600000);
+      if (own) { pairs.push([-1, b, own]); continue; }
+      for (const t of deps) {
+        const d = Math.abs((b.t0 - t) / 1000 - (b.live ? MEAN_DELAY_SEC : 0));
+        if (d < TWIN_SEC) pairs.push([d, b, t]);
+      }
+    }
+    pairs.sort((x, y) => x[0] - y[0]);
+    const twin = new Map(), taken = new Set();
+    for (const [, b, t] of pairs) if (!twin.has(b) && !taken.has(t)) { twin.set(b, t); taken.add(t); }
+
+    // How far the ride to each asked stop is from ours, by its scheduled rows (the middle one).
+    const shifts = new Map(); // stop index → [seconds]
+    for (const [b, t] of twin) for (const [p, at] of b.seen) if (p > 0 && !b.liveAt.has(p)) (shifts.get(p) || shifts.set(p, []).get(p)).push((at - t) / 1000 - off[p]);
+    const marks = [[0, 0], ...[...shifts].map(([p, l]) => [p, l.sort((x, y) => x - y)[l.length >> 1]])].sort((x, y) => x[0] - y[0]);
+    for (const [p, s] of marks) if (off[p] >= 300) errs.push(Math.abs(s) / off[p]);
+    const mine = off.map((o, i) => {
+      let k = marks.length - 1;
+      while (marks[k][0] > i) k--;
+      const [p, s] = marks[k], next = marks[k + 1];
+      if (!next) return o + s * (p ? o / off[p] : 1); // past the last one: as fast as up to there
+      return o + s + ((next[1] - s) * (o - off[p])) / (off[next[0]] - off[p]);
+    });
+
+    const rows = listed.map((b) => {
+      const seen = [...b.seen].filter(([p]) => !b.live || b.liveAt.has(p)); // the delay of a live bus is in its live times only
+      const at = mine.map((o, i) => {
+        const [p, t] = seen.reduce((x, y) => (Math.abs(y[0] - i) < Math.abs(x[0] - i) ? y : x));
+        return [t + (o - mine[p]) * 1000, driftOf(Math.abs(o - mine[p]))];
+      });
+      return { ...b, ...(twin.has(b) ? { paper: true, key: `p:${code}:${twin.get(b)}` } : {}), times: at.map((x) => x[0]), drift: at.map((x) => x[1]) };
+    });
+    const asked = [...live.keys()].map((c) => [c, positions(route).get(c)]).filter(([, at]) => at?.length === 1).map(([c, [p]]) => [p, lists.get(c)]);
+    for (const dep of deps) {
+      if (taken.has(dep)) continue;
+      const times = mine.map((o) => dep + o * 1000);
+      const missing = asked.some(([p, until]) => times[p] > now + EARLY_MS + driftOf(mine[p]) * 1000
+        && times[p] < (p === 0 ? Math.min(until, now + TERMINUS_MS) : until) - driftOf(mine[p]) * 1000);
+      if (missing) { (gone.get(code) || gone.set(code, new Set()).get(code)).add(dep); continue; }
+      rows.push({ key: `p:${code}:${dep}`, vehicleCode: null, live: false, paper: true, t0: dep, seen: new Map(), liveAt: new Set(), times, drift: mine.map(driftOf) });
+    }
+    out.set(code, rows.sort((a, b) => a.times[0] - b.times[0]));
+  }
+  return out;
 }
 
 // Where the trip may start and end, for one plan: Map stop code → seconds on foot; and the walks between stops.
@@ -358,12 +489,31 @@ function endsOf(data, from, to, o, walk) {
   return { start: m(from, o.boardRadius, (s) => walk(from, s)), end: m(to, o.alightRadius, (s) => walk(s, to)), walk, exits: new Map(), onward: new Map() };
 }
 
+// What a change that does not go as planned may cost: bus go[n] is missed, or the one before it is caught after all.
+// sec: the walk between the two stops; more: how much else the time of bus A may be off. → { sec, doubt: 0..1, the chance
+// that the arrival we show is far from the real one }
+function changeRisk(a, j, go, n, k, sec, more, checked) {
+  const b = go[n], next = go[n + 1], prev = go[n - 1];
+  const spreadOf = (x) => (x.live ? LIVE_SPREAD_SEC : PAPER_SPREAD_SEC);
+  const spread = Math.hypot(spreadOf(a), spreadOf(b), a.drift[j], b.drift[k], more);
+  const chance = (x) => 1 / (1 + Math.exp((1.7 * Math.abs((x.times[k] - a.times[j]) / 1000 - sec)) / spread)); // a logistic curve, close to the normal one
+  const gap = (x, y) => Math.min(3600, (y.times[k] - x.times[k]) / 1000);
+  const miss = chance(b), late = next ? gap(b, next) : 3600;
+  const early = prev ? chance(prev) : 0, soon = prev ? gap(prev, b) : 0;
+  const unseen = checked ? [a, b].filter((x) => !x.seen.size).length * UNSEEN_DOUBT : 0;
+  return { sec: miss * late * MISS_WEIGHT + early * soon * EARLY_WEIGHT, doubt: (late > LONG_WAIT_SEC ? miss : 0) + (soon > LONG_WAIT_SEC ? early : 0) + unseen };
+}
+
 // The trips the known buses can make now, best first: every stop in reach, one or two buses, one trip per first bus
 // and pair of routes. → [{ kind, score, route, bi, ai, bus, … }]; candOf makes it the candidate the builders take.
-// listed: the first bus is boarded only at a stop that lists it, so its time is not an estimate.
-export function tripsWith(data, ends, buses, { now, bufferSec = LIMITS.bufferSec, transferWalkM = LIMITS.transferWalkM, lessWalk = false, keep = null, listed = false } = {}) {
+// listed: the first bus is boarded only at a stop that lists it, so its time is not an estimate, or at the time of the
+// timetable. within: no trip that arrives this many ms after the first one; latest: the first bus is boarded before this.
+// stay: 'route:stop' of the trips on screen, boarded at the same stop if nothing much better is near.
+// rough: how wrong our rides are today, as a part of them (withPaper); checked: some stop has answered.
+export function tripsWith(data, ends, buses, { now, bufferSec = LIMITS.bufferSec, transferWalkM = LIMITS.transferWalkM, lessWalk = false, keep = null, stay = null, listed = false, within = Infinity, latest = Infinity, rough = 0, checked = false } = {}) {
   const { start, end, walk, exits, onward } = ends;
   const out = [];
+  let first = Infinity; // the earliest arrival so far
   const scoreOf = (arriveAt, walkSec, pen) => (arriveAt - now) / 1000 + pen + farCost(walkSec) + walkSec * (lessWalk ? LESS_WALK_X : WALK_WEIGHT);
 
   // Per route and boarding stop k, where to get off: the soonest there, and the one with the shorter walk.
@@ -388,10 +538,15 @@ export function tripsWith(data, ends, buses, { now, bufferSec = LIMITS.bufferSec
     let list = onward.get(x1.code);
     if (!list) {
       onward.set(x1.code, list = []);
+      const easy = new Map();
       for (const { stop: x2, meters } of stopsAround(data, x1, transferWalkM)) {
         for (const route of data.routesByStop.get(x2.code) || []) {
           const k = positions(route).get(x2.code)?.[0];
-          if (k !== undefined && exitsOf(route)[0]?.[k] >= 0) list.push({ route, k, x2, meters, sec: x2 === x1 ? 0 : walk(x1, x2) });
+          if (k === undefined || !(exitsOf(route)[0]?.[k] >= 0)) continue;
+          const slack = offsetsOf(route)[k] - (x2 === x1 ? 0 : walk(x1, x2)); // a stop farther on foot only when the bus is easier to catch there
+          if (easy.get(route) >= slack) continue;
+          easy.set(route, slack);
+          list.push({ route, k, x2, meters, sec: x2 === x1 ? 0 : walk(x1, x2) });
         }
       }
     }
@@ -406,43 +561,50 @@ export function tripsWith(data, ends, buses, { now, bufferSec = LIMITS.bufferSec
       const best = new Map(); // the route of the second bus (null: none) → trip
       let bi = -1, boardCost = Infinity; // the nearest stop where this bus can still be caught, so far
       for (let j = 0; j < route.stops.length; j++) {
+        if (bus.times[j] > first + within) break;
         const x1 = data.stopByCode.get(route.stops[j]);
         if (bi >= 0 && x1) {
           const walkTo = start.get(route.stops[bi]), pen = boardCost - walkTo + (bus.live ? 0 : NOT_LIVE_SEC); // a tight bus, a scheduled one
           if (end.has(x1.code)) {
             const walkFrom = end.get(x1.code), arriveAt = bus.times[j] + walkFrom * 1000, walkSec = walkTo + walkFrom;
             const score = scoreOf(arriveAt, walkSec, pen);
-            if (!(best.get(null)?.score <= score)) best.set(null, { kind: 'direct', score, route, bi, ai: j, bus, walkTo, walkFrom });
+            if (!(best.get(null)?.score <= score)) best.set(null, { kind: 'direct', score, arriveAt, route, bi, ai: j, bus, walkTo, walkFrom });
+            if (arriveAt < first) first = arriveAt;
           }
-          const drift = XFER_MARGIN_SEC + (bus.live ? 0 : LATE_SEC) + bus.drift[j];
+          const sure = changeMarginSec(bus.drift[j]) * 1000;
           for (const { route: rb, k, x2, meters, sec } of onwardOf(x1)) {
             const go = buses.get(rb.code);
             if (!go || rb.lineCode === route.lineCode) continue;
-            const ready = bus.times[j] + (sec + drift) * 1000;
-            const next = go.find((b) => b.times[k] >= ready);
-            if (!next) continue;
-            const slack = Math.min(SAFE_CHANGE_SEC, (next.times[k] - ready) / 1000);
+            const there = bus.times[j] + sec * 1000;
+            const n = go.findIndex((b) => b.times[k] >= there + sure + lateFor(bus, b) * 1000), next = go[n];
+            if (!next || next.times[k] > first + within) continue;
+            let r = null; // worked out only for a change that can be the best one
             for (const ex of exitsOf(rb)) {
               const l = ex[k];
               if (l < 0) continue;
               const walkFrom = end.get(rb.stops[l]), arriveAt = next.times[l] + walkFrom * 1000, walkSec = walkTo + sec + walkFrom;
-              const score = scoreOf(arriveAt, walkSec, pen + XFER_PENALTY_SEC + (SAFE_CHANGE_SEC - slack) * RISK_WEIGHT);
-              if (!(best.get(rb)?.score <= score)) best.set(rb, { kind: 'transfer', score, route, bi, ai: j, bus, walkTo, walkFrom, rb, x2, k, l, sec, meters });
+              const base = scoreOf(arriveAt, walkSec, pen + XFER_PENALTY_SEC), top = best.get(rb)?.score;
+              if (arriveAt < first) first = arriveAt;
+              if (top <= base) continue;
+              r ||= changeRisk(bus, j, go, n, k, sec, rough * ((bus.times[j] - now) / 1000), checked);
+              if (!(top <= base + r.sec)) best.set(rb, { kind: 'transfer', score: base + r.sec, doubt: r.doubt, arriveAt, route, bi, ai: j, bus, walkTo, walkFrom, rb, x2, k, l, sec, meters });
             }
           }
         }
         const w = start.get(route.stops[j]);
-        if (w === undefined || (listed && !bus.seen.has(j))) continue;
-        const slack = (bus.times[j] - now) / 1000 - w;
-        if (slack < 0) continue;
-        const cost = w + (slack >= bufferSec || keep?.has(bus.key) ? 0 : TIGHT_PENALTY_SEC);
+        if (w === undefined || (listed && !bus.seen.has(j) && !bus.paper)) continue;
+        const unsure = listed && !bus.seen.has(j);
+        const slack = (bus.times[j] - now) / 1000 - w - (unsure ? bus.drift[j] : 0);
+        if (slack < 0 || bus.times[j] > latest) continue;
+        const cost = w + (slack >= bufferSec || keep?.has(bus.key) ? 0 : TIGHT_PENALTY_SEC) + (unsure ? PAPER_SEC : 0)
+          - (stay?.has(`${code}:${route.stops[j]}`) ? 2 * STAY_SEC : 0);
         if (cost < boardCost) { boardCost = cost; bi = j; }
       }
       if (bi >= 0) used++;
       out.push(...best.values());
     }
   }
-  return out.sort((a, b) => a.score - b.score);
+  return (within < Infinity ? out.filter((x) => x.arriveAt <= first + within) : out).sort((a, b) => a.score - b.score);
 }
 
 // A trip of tripsWith as the candidate that buildDirect / buildTransfer take.
@@ -549,6 +711,17 @@ export function differentTrips(trips, n) {
   });
 }
 
+// With a timetable there are more trips than places. A change that may not work out is shown only as the best trip there
+// is, not next to it; what is on screen (ids) stays for a little longer than it would come in.
+function sureTrips(trips, ids) {
+  const shown = new Map(trips.map((x) => [x, ids.has(tripId(x))]));
+  return trips.map((x) => (shown.get(x) ? { ...x, score: x.score - STAY_SEC, was: true } : x)).sort((a, b) => a.score - b.score)
+    .filter((x, i) => !i || !(x.doubt > (x.was ? SHOWN_DOUBT : MAX_DOUBT)));
+}
+const tripId = (x) => (x.kind === 'direct' ? directId(x.route, x.bi, x.ai)
+  : `${x.route.code}:${x.route.stops[x.bi]}:${x.route.stops[x.ai]}~${x.rb.code}:${x.x2.code}:${x.rb.stops[x.l]}`); // as transferId
+const directId = (route, bi, ai) => `${route.code}:${route.stops[bi]}:${route.stops[ai]}`;
+
 // The ride on every row: exact when the same bus is listed at both stops; otherwise what the row knows, or the estimate.
 function addRides(rows, atEnd, estSec) {
   for (const d of rows || []) {
@@ -653,9 +826,8 @@ function connect(it, depA) {
   const rideA = depA.rideSec ?? legA.rideEstSec;
   const rideSourceA = depA.rideSource || 'estimate';
   const arriveX = depA.departAt + rideA * 1000;
-  const margin = XFER_MARGIN_SEC + (depA.live ? 0 : LATE_SEC) + (rideSourceA === 'live-match' ? 0 : depA.driftSec ?? driftOf(rideA));
-  const readyAt = arriveX + (walkX + margin) * 1000;
-  const depB = ds.find((d) => d.departAt >= readyAt) || null;
+  const readyFor = (d) => arriveX + (walkX + changeMarginSec(rideSourceA === 'live-match' ? 0 : depA.driftSec ?? driftOf(rideA), it.isNow ? lateFor(depA, d) : 0)) * 1000;
+  const depB = ds.find((d) => d.departAt >= readyFor(d)) || null;
   let departB = null, waitSec = null, waitMaxSec = null, waitSource = 'estimated';
   if (depB) { // case 1
     departB = depB.departAt;
@@ -668,7 +840,7 @@ function connect(it, depA) {
     departB = arriveX + (walkX + waitSec) * 1000;
   } // else case 3: everything stays null
   const rideB = depB?.rideSec ?? legB.rideEstSec;
-  const missedB = depB ? ds.filter((d) => d.departAt < readyAt && d.departAt > arriveX - 120000).at(-1) || null : null;
+  const missedB = depB ? ds.filter((d) => d.departAt < readyFor(d) && d.departAt > arriveX - 120000).at(-1) || null : null;
   return {
     rideA, rideSourceA, arriveX, arriveSourceX: depA.live && rideSourceA === 'live-match' ? 'live' : 'estimated',
     depB, departB, departSourceB: depB ? depB.source : 'estimated', rideB, rideSourceB: depB?.rideSource || 'estimate',
@@ -729,8 +901,8 @@ function retimeTransfer(it, now, prefer) {
 
 // One transfer itinerary (walk → bus A → [walk] → bus B → walk) from a transferCandidates() entry and its live answers.
 // boardDeps, changeDeps: the rows of each bus where it is boarded (rowsAt); by default what the two stops list.
-// changeWalk: walk x1 → x2 ({ seconds, meters, … }), null when it is the same stop.
-export function buildTransfer(cand, { boardRes, changeRes, boardDeps = departuresAt(cand.a.route, boardRes), changeDeps = departuresAt(cand.b.route, changeRes), alightRes = null, walkTo, walkFrom, changeWalk = null, from, to, bufferSec = LIMITS.bufferSec, now = Date.now(), prefer = null }) {
+// changeWalk: walk x1 → x2 ({ seconds, meters, … }), null when it is the same stop. isNow: not a chosen time, see lateFor().
+export function buildTransfer(cand, { boardRes, changeRes, boardDeps = departuresAt(cand.a.route, boardRes), changeDeps = departuresAt(cand.b.route, changeRes), alightRes = null, walkTo, walkFrom, changeWalk = null, from, to, bufferSec = LIMITS.bufferSec, now = Date.now(), prefer = null, isNow = false }) {
   const sameStop = cand.x1.code === cand.x2.code;
   const depsA = boardDeps, depsB = changeDeps;
   const aAtChange = sameStop ? departuresAt(cand.a.route, changeRes) : null; // same stop: bus A is listed there too → exact ride
@@ -749,7 +921,7 @@ export function buildTransfer(cand, { boardRes, changeRes, boardDeps = departure
   const it = {
     id: transferId(cand), kind: 'transfer', transfers: 1, legs,
     status: 'none', leaveAt: null, leaveInSec: null, leaveSource: null, arriveAt: null, arriveSource: 'estimated',
-    confidence, estimated: true, liveError: depsA === null, next: null, missed: null, bufferSec,
+    confidence, estimated: true, liveError: depsA === null, next: null, missed: null, bufferSec, isNow,
     transfer: {
       stop, toStop: sameStop ? stop : stopInfo(cand.x2), sameStop,
       walkSec: xw ? xw.seconds : 0, walkMeters: xw ? xw.meters : 0,
@@ -884,12 +1056,17 @@ export function whyNoCandidates(data, from, to) {
 //   pending: walking legs still on the straight-line estimate (0 in the returned, final result)
 // opts: { deps: { fetchLive, walkRoute, walkEstimate }, now, signal, bufferSec, lessWalk, walkCache: Map, prefer: Map<id, busKey>, onUpdate }
 //   onUpdate fires as soon as live data is in (walks = estimates) and again as each OSRM leg arrives.
-export async function planTrips(data, from, to, opts = {}) {
+//   timetable: the file of loadTimetable() or null; paper: { coversDay, wallOf, msOf, dataAt, busesAt, searchTrips }, the
+//   tools that read it (js/timetable.js, js/trip-search.js). They import this file, so the caller hands them in. Without the
+//   two, or on a day the file does not cover, the plan has only the live answers.
+// With them, when no bus leaves soon: reason 'no-bus-now' (also next to a walk) and nextBus = the first later trip of the
+// day, { at, lineCode, boardName, boardIndex, arriveAt }, or null when there is none.
+export async function planTrips(input, from, to, opts = {}) {
   const deps = opts.deps;
   if (!deps?.fetchLive || !deps?.walkRoute || !deps?.walkEstimate) throw new Error('trip: deps missing');
   const now = opts.now ?? Date.now();
   const res = { itineraries: [], reason: null, now, liveTotal: 0, liveFailed: 0, pending: 0 };
-  if (!data?.routes?.length) return { ...res, reason: 'no-data' };
+  if (!input?.routes?.length) return { ...res, reason: 'no-data' };
   if (!inArea(from)) return { ...res, reason: 'outside-from' };
   if (!inArea(to)) return { ...res, reason: 'outside-to' };
   const bufferSec = opts.bufferSec ?? LIMITS.bufferSec;
@@ -898,14 +1075,22 @@ export async function planTrips(data, from, to, opts = {}) {
   const stale = () => { if (opts.signal?.aborted) throw abortError(); };
 
   const lessWalk = !!opts.lessWalk;
-  let radii = { boardRadius: LIMITS.boardRadius, alightRadius: LIMITS.alightRadius };
-  let cands = candidateTrips(data, from, to, { walkEst, lessWalk });
-  let tcands = transferCandidates(data, from, to, { walkEst, directs: cands });
-  if (!cands.length && !tcands.length) {
-    radii = { boardRadius: LIMITS.farRadius, alightRadius: LIMITS.farRadius };
-    cands = candidateTrips(data, from, to, { walkEst, lessWalk, ...radii });
-    tcands = transferCandidates(data, from, to, { walkEst, directs: cands, ...radii });
-  }
+  const paper = paperOf(input, opts.timetable, opts.paper, now);
+  const data = paper?.data || input;
+  const wide = { boardRadius: LIMITS.farRadius, alightRadius: LIMITS.farRadius };
+  // The trips on the map, whether a bus comes or not. Slow, so with a timetable only when it does not have the answer.
+  let map = null;
+  const onMap = () => {
+    if (map) return map;
+    const find = (radii) => {
+      const cands = candidateTrips(data, from, to, { walkEst, lessWalk, ...radii });
+      return { cands, tcands: transferCandidates(data, from, to, { walkEst, directs: cands, ...radii }), radii };
+    };
+    map = find({ boardRadius: LIMITS.boardRadius, alightRadius: LIMITS.alightRadius });
+    if (!map.cands.length && !map.tcands.length) map = find(wide);
+    map.guesses = guessItems(map.cands, map.tcands);
+    return map;
+  };
   const direct = walkEst(from, to);
 
   // Live budget: maxLiveStops in total, each stop once per plan; api.fetchLive holds the 15 s per-stop floor.
@@ -918,46 +1103,80 @@ export async function planTrips(data, from, to, opts = {}) {
     await Promise.all(codes.map((code) => Promise.resolve().then(() => deps.fetchLive(code)).then((r) => live.set(code, r), () => { res.liveFailed++; })));
     stale();
   };
-  const ends = endsOf(data, from, to, radii, walkEst);
-  const search = { now, bufferSec, lessWalk, keep: new Set(opts.prefer?.values() || []) };
-  const guesses = guessItems(cands, tcands);
-  await ask(chooseStops(guesses, LIMITS.firstLiveStops));
-  let buses = knownBuses(data, live);
-  let trips = tripsWith(data, ends, buses, search);
+  let ends = endsOf(data, from, to, paper ? { boardRadius: LIMITS.boardRadius, alightRadius: LIMITS.alightRadius } : onMap().radii, walkEst);
+  const search = { now, bufferSec, lessWalk, within: paper ? LATER_MS : Infinity, latest: paper ? now + SOON_MS : Infinity, keep: new Set(opts.prefer?.values() || []) };
+  if (paper) search.stay = new Set([...(opts.prefer?.keys() || [])].map((id) => id.split(':').slice(0, 2).join(':')));
+  // The bus on screen, also when the trip now starts from another stop.
+  const preferOf = (id, rows) => opts.prefer?.get(id) ?? (paper && rows?.find((d) => search.keep.has(d.key))?.key) ?? null;
+  const gone = new Map();
+  const minuteOf = paper && ((ms) => opts.paper.wallOf(ms).min);
+  const busesNow = () => {
+    const b = knownBuses(data, live);
+    if (!paper) return b;
+    const errs = [], out = withPaper(data, b, live, paper.trips, { now, minuteOf, gone, errs });
+    search.checked = live.size > 0;
+    if (errs.length) search.rough = errs.reduce((x, y) => x + y, 0) / errs.length;
+    return out;
+  };
+  // Which stops to ask, once some buses are known: where the best trips are boarded, and what is still unknown.
+  const untold = !paper || data.routes.some((r) => !paper.trips.has(r.code) && r.stops.some((c) => ends.start.has(c) || ends.end.has(c)));
+  const next = (n) => {
+    const unknown = (untold ? onMap().guesses : []).filter((g) => g.codes.some((c) => !buses.has(c))).map((g) => ({ ...g, weight: g.weight * UNKNOWN_WEIGHT }));
+    return chooseStops([...confirmItems(trips, ends.start, now), ...unknown], n, asked);
+  };
+  let buses = busesNow();
+  let trips = paper ? tripsWith(data, ends, buses, search) : [];
+  if (paper && !trips.length) { // nothing near runs soon: a farther stop, as searchTrips does
+    const far = endsOf(data, from, to, wide, walkEst);
+    trips = tripsWith(data, far, buses, search);
+    if (trips.length || onMap().radii === wide) ends = far;
+  }
+  await ask(trips.length ? next(LIMITS.firstLiveStops) : chooseStops(onMap().guesses, LIMITS.firstLiveStops));
+  buses = busesNow();
+  trips = tripsWith(data, ends, buses, search);
   let tplain = []; // no bus known yet: the best trips on the map, asked where their buses are boarded
-  if (trips.length) {
-    const unknown = guesses.filter((g) => g.codes.some((c) => !buses.has(c))).map((g) => ({ ...g, weight: g.weight * UNKNOWN_WEIGHT }));
-    await ask(chooseStops([...confirmItems(trips, ends.start, now), ...unknown], LIMITS.maxLiveStops - asked.length, asked));
-  } else {
+  if (trips.length) await ask(next(LIMITS.maxLiveStops - asked.length));
+  else {
+    const { cands, tcands } = onMap();
     const plain = shortlist(cands, new Set(asked), LIMITS.maxLiveStops - (tcands.length ? 1 : 0));
     tplain = shortlistTransfers(tcands, new Set([...asked, ...plain.map((c) => c.board.code)]));
     const codes = new Set([...plain.map((c) => c.board.code), ...tplain.flatMap((c) => [c.a.board.code, c.b.board.code]), ...plain.map((c) => c.alight.code)]);
     await ask([...codes].filter((c) => !asked.includes(c)).slice(0, LIMITS.maxLiveStops - asked.length));
   }
-  buses = knownBuses(data, live);
+  buses = busesNow();
   trips = tripsWith(data, ends, buses, { ...search, listed: true });
-  const chosen = differentTrips(trips, LIMITS.maxResults);
+  const chosen = differentTrips(paper ? sureTrips(trips, new Set(opts.prefer?.keys() || [])) : trips, LIMITS.maxResults);
   // With no trip to time, the ones on the map are shown without a time: a line with no bus now, or a wait that is not known.
   const of = (kind) => chosen.filter((x) => x.kind === kind).map((x) => candOf(data, x));
-  const picks = chosen.length ? of('direct') : shortlist(cands.filter((c) => asked.includes(c.board.code)));
-  const tpicks = chosen.length ? of('transfer') : tplain;
+  // With a timetable that is only for a line it does not have, at a stop that did not answer: any other is known not to come.
+  const unknown = (route, stop) => !paper || (!paper.lines.has(route.lineCode) && !live.has(stop.code));
+  const picks = chosen.length ? of('direct') : shortlist(onMap().cands.filter((c) => asked.includes(c.board.code) && unknown(c.route, c.board)));
+  const tpicks = chosen.length ? of('transfer') : tplain.filter((c) => unknown(c.a.route, c.a.board) || unknown(c.b.route, c.b.board));
+  const nearWalk = direct <= LIMITS.walkOnlyFallbackSec && deps.walkEstimate(from, to).meters <= FAR_WALK_M;
+  const later = paper && !chosen.length && !nearWalk && (onMap().cands.length || onMap().tcands.length) ? { nextBus: nextBusOf(paper, gone, from, to, { now, bufferSec, tools: opts.paper, walk: deps.walkEstimate }) } : null;
+  // The options, and the next bus when there is none now. A line without a time is no reason to say that nothing else comes.
+  const answer = (its) => ({ itineraries: its, ...(later && !its.some((i) => i.kind !== 'walk' && (i.arriveAt != null || !later.nextBus)) ? { ...later, reason: 'no-bus-now' } : {}) });
 
   const walkFor = (a, b) => cache.get(wKey(a, b))?.v || deps.walkEstimate(a, b);
   const assemble = () => {
-    let its = picks.map((c) => buildDirect(c, {
-      boardRes: live.get(c.board.code) ?? null, alightRes: live.get(c.alight.code) ?? null,
-      boardDeps: rowsAt(buses, c.route, c.bi, live.get(c.board.code), now, c.ai, true),
-      walkTo: walkFor(from, c.board), walkFrom: walkFor(c.alight, to), from, to,
-      bufferSec, now, prefer: opts.prefer?.get(`${c.route.code}:${c.board.code}:${c.alight.code}`) ?? null,
-    }));
-    const tits = tpicks.map((c) => buildTransfer(c, {
-      boardRes: live.get(c.a.board.code) ?? null, changeRes: live.get(c.b.board.code) ?? null, alightRes: live.get(c.b.alight.code) ?? null,
-      boardDeps: rowsAt(buses, c.a.route, c.a.bi, live.get(c.a.board.code), now, c.a.ai, true),
-      changeDeps: rowsAt(buses, c.b.route, c.b.bi, live.get(c.b.board.code), now, c.b.ai),
-      walkTo: walkFor(from, c.a.board), walkFrom: walkFor(c.b.alight, to),
-      changeWalk: c.x1.code === c.x2.code ? null : deps.walkEstimate(c.x1, c.x2), // straight-line estimate: no OSRM leg
-      from, to, bufferSec, now, prefer: opts.prefer?.get(transferId(c)) ?? null,
-    })).filter((t) => t.status !== 'none');
+    let its = picks.map((c) => {
+      const boardDeps = rowsAt(buses, c.route, c.bi, live.get(c.board.code), now, c.ai, true);
+      return buildDirect(c, {
+        boardRes: live.get(c.board.code) ?? null, alightRes: live.get(c.alight.code) ?? null, boardDeps,
+        walkTo: walkFor(from, c.board), walkFrom: walkFor(c.alight, to), from, to,
+        bufferSec, now, prefer: preferOf(`${c.route.code}:${c.board.code}:${c.alight.code}`, boardDeps),
+      });
+    });
+    const tits = tpicks.map((c) => {
+      const boardDeps = rowsAt(buses, c.a.route, c.a.bi, live.get(c.a.board.code), now, c.a.ai, true);
+      return buildTransfer(c, {
+        boardRes: live.get(c.a.board.code) ?? null, changeRes: live.get(c.b.board.code) ?? null, alightRes: live.get(c.b.alight.code) ?? null, boardDeps,
+        changeDeps: rowsAt(buses, c.b.route, c.b.bi, live.get(c.b.board.code), now, c.b.ai),
+        walkTo: walkFor(from, c.a.board), walkFrom: walkFor(c.b.alight, to),
+        changeWalk: c.x1.code === c.x2.code ? null : deps.walkEstimate(c.x1, c.x2), // straight-line estimate: no OSRM leg
+        from, to, bufferSec, isNow: true, now, prefer: preferOf(transferId(c), boardDeps),
+      });
+    }).filter((t) => t.status !== 'none' && !(paper && t.transfer.waitMaxSec != null)); // the timetable knows every bus: no guess at the wait
     its.push(...hideWeakTransfers(its, tits));
     if (its.some((i) => i.arriveAt != null)) its = its.filter((i) => i.arriveAt != null); // no time: no place next to one that has it
     // On foot (Kostas, TEL-451 topic 2, 2026-12-15, TEL-173): up to 1 km it is offered, and first. Farther it is
@@ -987,7 +1206,7 @@ export async function planTrips(data, from, to, opts = {}) {
   const emit = () => {
     if (finished || queued || !opts.onUpdate || opts.signal?.aborted) return;
     queued = true;
-    Promise.resolve().then(() => { queued = false; if (!finished && !opts.signal?.aborted) opts.onUpdate({ ...res, itineraries: assemble(), pending: open() }); });
+    Promise.resolve().then(() => { queued = false; if (!finished && !opts.signal?.aborted) opts.onUpdate({ ...res, ...answer(assemble()), pending: open() }); });
   };
   emit();
   for (const e of entries.values()) e.p.then(emit);
@@ -995,7 +1214,7 @@ export async function planTrips(data, from, to, opts = {}) {
   finished = true;
   stale();
 
-  res.itineraries = assemble();
-  if (!res.itineraries.length) res.reason = !picks.length && !tpicks.length ? whyNoCandidates(data, from, to) : 'no-route';
+  Object.assign(res, answer(assemble()));
+  if (!res.itineraries.length && !res.reason) res.reason = !picks.length && !tpicks.length ? whyNoCandidates(data, from, to) : 'no-route';
   return res;
 }

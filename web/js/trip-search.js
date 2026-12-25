@@ -3,7 +3,7 @@
 // js/timetable.js gives the data (dataAt) and the buses (busesAt) and turns what comes back into itineraries with
 // buildDirect / buildTransfer of js/trip.js.
 import { nearestStops } from './geo.js';
-import { LIMITS, FAR_WALK_M, confOf } from './trip.js';
+import { LIMITS, FAR_WALK_M, confOf, changeMarginSec, driftOf } from './trip.js';
 
 const MIN = 60000;
 export const LATER_MS = 60 * MIN;  // leave: a trip that arrives this much after the best one is no help
@@ -15,10 +15,6 @@ const TRIP_X = 0.05;               // of two trips that arrive together, the one
 const FAR_SEC = 4 * 3600;          // over 1 km on foot: after every other trip
 const LEG_FALLBACK_SEC = 90;       // as js/trip.js
 const ANY = 1e9;
-
-// Spare seconds between getting off bus A and being able to take bus B, without the walk: 1′, and up to 2′ more for a
-// long ride. The same as connect() of js/trip.js: the trip on screen must catch the bus found here (tests/trip-search).
-const marginSec = (rideA) => 60 + Math.min(120, rideA * 0.1);
 
 const offsets = new WeakMap(); // route → seconds from its first stop to each stop
 export function offsetsOf(route) {
@@ -173,7 +169,7 @@ function search(data, buses, from, to, { mode = 'leave', at, horizonMs, walk, bu
                   if (l.route.lineCode === route.lineCode) continue;
                   const offB = offsetsOf(l.route), listB = buses.get(l.route.code);
                   const rideA = off[i] - off[Math.min(soon.i, low.i)];
-                  const kb = firstFrom(listB, here + (l.sec + marginSec(rideA) - offB[l.j]) * 1000);
+                  const kb = firstFrom(listB, here + (l.sec + changeMarginSec(driftOf(rideA)) - offB[l.j]) * 1000);
                   const depB = listB[kb];
                   if (depB === undefined || depB + offB[l.j] * 1000 > hi) continue;
                   const x = pick(boards, l.tail, a, dep, (b, e) => off[i] - off[b.i] + offB[e.i] - offB[l.j], l.sec, l.m, { off: offB, dep: depB });

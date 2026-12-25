@@ -956,14 +956,15 @@ function makeTripPlan(dest, back) {
       deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate },
       signal, walkCache, prefer, onUpdate, lessWalk,
     };
+    const [tt, tools, { searchTrips }] = await Promise.all([loadTimetable(), import('./timetable.js'), import('./trip-search.js')]);
+    if (signal.aborted) throw abortError();
     if (when) { // a chosen time (TEL-174): from the timetable, no live request
-      const [{ planAt }, tt] = await Promise.all([import('./timetable.js'), loadTimetable()]);
       if (!tt) throw new Error('timetable missing');
-      const res = await planAt({ planTrips, retime, farWalkM: FAR_WALK_M }, data, tt, from, to, when, opts);
+      const res = await tools.planAt({ planTrips, retime, farWalkM: FAR_WALK_M }, data, tt, from, to, when, { ...opts, now: Date.now() });
       if (signal.aborted) throw abortError();
       return res;
     }
-    const res = await planTrips(data, from, to, opts);
+    const res = await planTrips(data, from, to, { ...opts, timetable: tt, paper: { ...tools, searchTrips } }); // tt null: only the live answers (TEL-511)
     prefer.clear();
     for (const it of res.itineraries || []) {
       const key = it.legs?.find((l) => l.kind === 'bus')?.key;

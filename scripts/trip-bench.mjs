@@ -12,6 +12,8 @@ import { haversine } from '../web/js/geo.js';
 import { walkEstimate } from '../web/js/walk.js';
 import { planTrips, retime } from '../web/js/trip.js';
 import { planAt, dataAt, serviceOf, msOf, wallOf, ARRIVE_MARGIN_MS } from '../web/js/timetable.js';
+import * as tables from '../web/js/timetable.js';
+import { searchTrips } from '../web/js/trip-search.js'; // only handed to planTrips, as js/app.js does
 
 const MIN = 60000;
 const read = (p) => JSON.parse(readFileSync(new URL(`../web/data/${p}`, import.meta.url), 'utf8'));
@@ -186,7 +188,7 @@ async function runSet(name, n, part, parts, seed, isRough) {
     let res, error = null;
     try {
       res = chosen ? await planAt({ planTrips, retime }, raw, tt, from, to, { mode: cfg.mode, at: t0 }, { deps })
-        : await planTrips(raw, from, to, { deps, now: t0, timetable: cfg.mode === 'now' ? tt : null });
+        : await planTrips(raw, from, to, { deps, now: t0, timetable: cfg.mode === 'now' ? tt : null, paper: { ...tables, searchTrips } });
     } catch (e) { error = String(e?.stack || e); res = { itineraries: [] }; }
     const cpu = performance.now() - ms0;
     const its = res.itineraries, bus = its.filter((x) => x.kind !== 'walk');
