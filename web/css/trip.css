@@ -64,6 +64,13 @@
   background: var(--warning); color: var(--card); box-shadow: 0 0 0 1.5px var(--card);
   font-size: 11px; font-weight: var(--weight-bold); line-height: 15px; text-align: center; }
 [data-sheet="peek"] .tripv-card-head { pointer-events: none; }
+/* no bus soon (TEL-508): the next one, in a card like the options' */
+.tripv-next { opacity: var(--l, 1); }
+.tripv-next p { margin: 0; }
+.tripv-next.is-small { gap: var(--space-2); }
+.tripv-next.is-small .tripv-count { font-size: var(--text-xl); }
+.tripv-next + .tripv-legend { margin-top: var(--space-3); }
+.tripv-cards .tripv-next { opacity: 1; } /* the list fades already */
 /* the open card (TEL-178): main message (line + big minutes to the bus, green when live) and sub message (the chain
    🚶 › 601 › 🚶, the stop, the arrival). Then one line with the other options, then the tiles and the steps. */
 .tripv-main-msg { display: flex; align-items: center; gap: var(--space-2); }

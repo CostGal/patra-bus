@@ -117,6 +117,12 @@ export const PAIRS = [
   ['Κυκλοφορεί μόνο το Ερμού προς Νοσοκομείο Ρίου (06:30 · 14:10 · 22:10) και η επιστροφή (07:15 · 15:15 · 23:15).', 'Only Ermou to the Rio hospital runs (06:30 · 14:10 · 22:10), and back (07:15 · 15:15 · 23:15).'],
   ['Δεν έχει λεωφορείο εκείνη την ώρα', 'No bus at that time'],
   ['Δοκίμασε άλλη ώρα ή άλλη μέρα.', 'Try another time or another day.'],
+  // TEL-508: no bus soon, the next one of the day
+  ['Δεν έχει λεωφορείο τώρα', 'No bus right now'],
+  ['Δεν έχει άλλο λεωφορείο σήμερα', 'No more buses today'],
+  ['Επόμενο στις {clock}', 'Next at {clock}'],
+  ['Δες αυτή τη διαδρομή', 'See this trip'],
+  ['Δες τη', 'See it'],
   ['Άλλαξε ώρα', 'Change the time'],
   ['Ώρες από το πρόγραμμα του ΚΤΕΛ · ~ = περίπου, υπολογισμένη για αυτή τη στάση', 'Times from the KTEL timetable · ~ = about, worked out for this stop'],
 ];

@@ -55,6 +55,7 @@ Open `http://localhost:8080/` after `npm run dev:web`. No worker is needed.
 
 - `/?demo#/stop/1011`: simulated arrivals for every stop.
 - `?demo=nosvc`: no service. `?demo=error`: upstream error. `?demo=stale`: answers 90 s old, so LIVE tiles age.
+- `?demo=nobus#/trip?stop=1011`: a trip with no bus soon (the next one in about 6 hours). `nobus-walk`: the same, with a walk. `nobus-last`: no other bus today.
 - `?setup` previews the first-run setup, `?welcome` the testers' welcome. Neither changes the stored flags.
 - `?boot` shows the boot screen on any hash; `?boot=hold` keeps its last frame until a tap (`?boot&setup`, `?boot&welcome` show the order).
 - `?debug` exposes `window.__app`.

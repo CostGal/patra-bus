@@ -113,6 +113,31 @@ test.describe('trip, with location', () => {
     await expect(page.locator('.tripv-go')).toBeVisible();
   });
 
+  test('no bus soon (TEL-508): the next one, and one tap plans for its time; none today; next to a walk', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-28T10:00:00+02:00'));
+    await page.goto('/?demo=nobus#/trip?stop=1011');
+    const next = page.locator('.tripv-next');
+    await expect(next).toContainText('Δεν έχει λεωφορείο τώρα', { timeout: 15_000 });
+    await expect(next).toContainText('16:14');
+    await expect(next).toContainText('από «Ερμού» · φτάνεις περίπου 16:41');
+    await expect(page.locator('.tripv-title')).toHaveText('Επόμενο στις 16:14');
+    await expect(chips(page)).toHaveCount(0); // no card without a time
+    await next.getByRole('button', { name: 'Δες αυτή τη διαδρομή' }).click();
+    await expect(page.locator('.tripv-whenbtn')).toHaveText('Φύγε στις 15:40');
+    await expect(page.locator('.tripv-card.is-open .tripv-count')).toHaveText(/^~?1[56]:\d\d$/, { timeout: 15_000 });
+    await expect(next).toHaveCount(0);
+
+    await page.goto('/?demo=nobus-last#/trip?stop=1011');
+    await expect(page.locator('.tripv-state')).toContainText('Δεν έχει άλλο λεωφορείο σήμερα', { timeout: 15_000 });
+    await page.locator('.tripv-state button').click();
+    await expect(page.locator('.tripv-when')).toBeVisible();
+
+    await page.goto('/?demo=nobus-walk#/trip?stop=1011');
+    await expect(page.locator('.tripv-title')).toHaveText(/^Με τα πόδια/, { timeout: 15_000 });
+    await expect(chips(page)).toHaveCount(1);
+    await expect(next.getByRole('button')).toBeInViewport({ ratio: 1 }); // whole at mid
+  });
+
   test('step by step hides «Λιγότερο περπάτημα», and back brings it back (TEL-499)', async ({ page }) => {
     await page.goto('/?demo#/trip?stop=1011');
     const less = page.locator('.tripv-less');
