@@ -139,3 +139,60 @@ test('at most 5 stops asked, 3 options, and no option without a time next to one
     assert.ok(buses.every((x) => x.arriveAt != null) || buses.every((x) => x.arriveAt == null));
   }
 });
+
+// --- the first card (before the live answers) ---
+const never = () => new Promise(() => {});
+const quick = async (ms) => { await new Promise((r) => { setTimeout(r, ms ? 60 : 0); }); }; // the 4 s of a round, shorter
+const planSlow = async (fetchLive, opts = {}) => {
+  const updates = [], asked = [], walks = [];
+  const res = await planTrips(data, SOUTH, D226, {
+    now: DAY, timetable: tt, paper, ...opts, onUpdate: (r) => updates.push({ r, asked: asked.length, walks: walks.length }),
+    deps: { walkEstimate, sleep: quick, walkRoute: async (a, b) => { walks.push(`${a.lat},${a.lng}>${b.lat},${b.lng}`); return walkEstimate(a, b); }, fetchLive: (c) => { asked.push(c); return fetchLive(c); } },
+  });
+  return { res, updates, asked, walks };
+};
+const liveBuses = () => liveAt(DAY, (rows) => rows.map((v, i) => ({ ...v, live: true, vehicleCode: `V${i}`, lat: 38.2, lng: 21.7 }))).fetchLive;
+
+test('the first card comes from the timetable, before any stop is asked, with nothing live in it', async () => {
+  const { res, updates, walks } = await planSlow(liveBuses());
+  const first = updates[0];
+  assert.equal(first.asked, 0);
+  assert.equal(first.walks, 0);
+  assert.ok(first.r.itineraries.some((i) => i.kind !== 'walk' && i.arriveAt != null));
+  assert.ok(!('nextBus' in first.r) && !first.r.reason);
+  for (const l of first.r.itineraries.flatMap(busesOf)) { assert.equal(l.departSource, 'scheduled'); assert.equal(l.vehicle, null); }
+  assert.ok(res.itineraries.flatMap(busesOf).some((l) => l.departSource === 'live'));
+  assert.ok(walks.length <= 6 && new Set(walks).size === walks.length); // no walking leg asked twice
+  // the same buses: the options of the first card keep their places
+  const same = await planSlow(liveAt(DAY).fetchLive);
+  assert.deepEqual(same.res.itineraries.map((i) => i.id), same.updates[0].r.itineraries.map((i) => i.id));
+});
+
+test('no first card on a refresh, without a timetable, or when no bus is near: that waits for the stops', async () => {
+  for (const opts of [{ refresh: true }, { timetable: null }]) {
+    const { updates } = await planSlow(liveAt(DAY).fetchLive, opts);
+    assert.ok(updates.length && updates[0].asked > 0);
+  }
+  const now = msOf('2026-12-25', 16 * 60), { updates, res } = await planSlow(liveAt(now).fetchLive, { now });
+  assert.ok(updates[0].asked > 0);
+  assert.equal(res.reason, 'no-bus-now');
+});
+
+test('a stop that never answers: the plan goes on without it', async () => {
+  const ok = liveAt(DAY).fetchLive;
+  let n = 0;
+  const { res, asked } = await planSlow((c) => (n++ ? ok(c) : never()));
+  assert.equal(asked.length, 5);
+  assert.equal(res.liveFailed, 1);
+  assert.ok(res.itineraries.some((i) => i.kind !== 'walk' && i.arriveAt != null));
+});
+
+test('no stop of the first round answers: no second round, the timetable stays, marked scheduled', async () => {
+  for (const fetchLive of [never, async () => { throw new Error('down'); }]) {
+    const { res, asked, updates } = await planSlow(fetchLive);
+    assert.equal(asked.length, 3);
+    assert.equal(res.liveFailed, 3);
+    assert.deepEqual(res.itineraries.map((i) => i.id), updates[0].r.itineraries.map((i) => i.id));
+    for (const l of res.itineraries.flatMap(busesOf)) assert.equal(l.departSource, 'scheduled');
+  }
+});

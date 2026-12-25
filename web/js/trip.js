@@ -11,6 +11,7 @@ import { haversine, nearestStops, inArea } from './geo.js';
 // Hard limits of one plan; each one is enforced by a test in tests/trip.test.mjs.
 export const LIMITS = {
   maxResults: 3, maxLiveStops: 5, maxOsrmLegs: 6,
+  liveWaitMs: 4000,        // with a timetable, a round of live questions waits this long
   firstLiveStops: 3,       // of maxLiveStops, asked in the first round (the rest go where the first answers point)
   boardRadius: 800, alightRadius: 800, farRadius: 1500, // metres, straight line
   bufferSec: 120,          // spare time before the bus: fixed for the beta (docs/DECISIONS.md, 2026-11-12)
@@ -712,11 +713,12 @@ export function differentTrips(trips, n) {
 }
 
 // With a timetable there are more trips than places. A change that may not work out is shown only as the best trip there
-// is, not next to it; what is on screen (ids) stays for a little longer than it would come in.
-function sureTrips(trips, ids) {
+// is, not next to it; what is on screen (ids) stays for a little longer than it would come in. firm: it was there with
+// live answers. The timetable's first card gets no such patience: the benchmark had 1-3% more wrong times with it.
+function sureTrips(trips, ids, firm = true) {
   const shown = new Map(trips.map((x) => [x, ids.has(tripId(x))]));
   return trips.map((x) => (shown.get(x) ? { ...x, score: x.score - STAY_SEC, was: true } : x)).sort((a, b) => a.score - b.score)
-    .filter((x, i) => !i || !(x.doubt > (x.was ? SHOWN_DOUBT : MAX_DOUBT)));
+    .filter((x, i) => !i || !(x.doubt > (x.was && firm ? SHOWN_DOUBT : MAX_DOUBT)));
 }
 const tripId = (x) => (x.kind === 'direct' ? directId(x.route, x.bi, x.ai)
   : `${x.route.code}:${x.route.stops[x.bi]}:${x.route.stops[x.ai]}~${x.rb.code}:${x.x2.code}:${x.rb.stops[x.l]}`); // as transferId
@@ -1054,8 +1056,11 @@ export function whyNoCandidates(data, from, to) {
 // → { itineraries, reason, now, liveTotal, liveFailed, pending }
 //   reason (only when itineraries is empty): 'no-data' | 'outside-from' | 'outside-to' | 'no-board-stops' | 'no-alight-stops' | 'no-route'
 //   pending: walking legs still on the straight-line estimate (0 in the returned, final result)
-// opts: { deps: { fetchLive, walkRoute, walkEstimate }, now, signal, bufferSec, lessWalk, walkCache: Map, prefer: Map<id, busKey>, onUpdate }
-//   onUpdate fires as soon as live data is in (walks = estimates) and again as each OSRM leg arrives.
+// opts: { deps: { fetchLive, walkRoute, walkEstimate, sleep }, now, signal, bufferSec, lessWalk, walkCache: Map, prefer: Map<id, busKey>, refresh, onUpdate }
+//   onUpdate fires as soon as live data is in (walks = estimates) and again as each OSRM leg arrives. With a timetable
+//   it also fires before any live answer, with the timetable's trips, all scheduled (not on a refresh, when a better
+//   answer is on screen already: refresh, or without it a prefer that has buses).
+//   sleep(ms) → Promise: with a timetable, a round of live questions ends after LIMITS.liveWaitMs. Without it, it waits for all.
 //   timetable: the file of loadTimetable() or null; paper: { coversDay, wallOf, msOf, dataAt, busesAt, searchTrips }, the
 //   tools that read it (js/timetable.js, js/trip-search.js). They import this file, so the caller hands them in. Without the
 //   two, or on a day the file does not cover, the plan has only the live answers.
@@ -1097,17 +1102,24 @@ export async function planTrips(input, from, to, opts = {}) {
   // Round 1 asks the stops that tell most about the lines that could help, round 2 the stops where the best trips of
   // the buses that really come are boarded (and what is still unknown).
   const live = new Map(), asked = [];
+  let closed = false; // the rounds are over: a late answer would change the options without a reason
   const ask = async (codes) => {
     asked.push(...codes);
-    res.liveTotal = asked.length;
-    await Promise.all(codes.map((code) => Promise.resolve().then(() => deps.fetchLive(code)).then((r) => live.set(code, r), () => { res.liveFailed++; })));
+    const all = Promise.all(codes.map((code) => Promise.resolve().then(() => deps.fetchLive(code)).then((r) => { if (!closed) live.set(code, r); }, () => {})));
+    await (paper && deps.sleep ? Promise.race([all, deps.sleep(LIMITS.liveWaitMs)]) : all);
     stale();
   };
   let ends = endsOf(data, from, to, paper ? { boardRadius: LIMITS.boardRadius, alightRadius: LIMITS.alightRadius } : onMap().radii, walkEst);
-  const search = { now, bufferSec, lessWalk, within: paper ? LATER_MS : Infinity, latest: paper ? now + SOON_MS : Infinity, keep: new Set(opts.prefer?.values() || []) };
-  if (paper) search.stay = new Set([...(opts.prefer?.keys() || [])].map((id) => id.split(':').slice(0, 2).join(':')));
+  const search = { now, bufferSec, lessWalk, within: paper ? LATER_MS : Infinity, latest: paper ? now + SOON_MS : Infinity, keep: new Set() };
+  let prefer = null; // the bus on screen for each option
+  const onScreen = (map) => {
+    prefer = map;
+    search.keep = new Set(map?.values() || []);
+    if (paper) search.stay = new Set([...(map?.keys() || [])].map((id) => id.split(':').slice(0, 2).join(':')));
+  };
+  onScreen(opts.prefer);
   // The bus on screen, also when the trip now starts from another stop.
-  const preferOf = (id, rows) => opts.prefer?.get(id) ?? (paper && rows?.find((d) => search.keep.has(d.key))?.key) ?? null;
+  const preferOf = (id, rows) => prefer?.get(id) ?? (paper && rows?.find((d) => search.keep.has(d.key))?.key) ?? null;
   const gone = new Map();
   const minuteOf = paper && ((ms) => opts.paper.wallOf(ms).min);
   const busesNow = () => {
@@ -1131,12 +1143,76 @@ export async function planTrips(input, from, to, opts = {}) {
     trips = tripsWith(data, far, buses, search);
     if (trips.length || onMap().radii === wide) ends = far;
   }
+  let tplain = []; // no bus known yet: the best trips on the map, asked where their buses are boarded
+  // The options to show for `trips`, with what is known at this moment.
+  const optionsNow = () => {
+    const chosen = differentTrips(paper ? sureTrips(trips, new Set(prefer?.keys() || []), prefer === opts.prefer) : trips, LIMITS.maxResults);
+    // With no trip to time, the ones on the map are shown without a time: a line with no bus now, or a wait that is not known.
+    const of = (kind) => chosen.filter((x) => x.kind === kind).map((x) => candOf(data, x));
+    // With a timetable that is only for a line it does not have, at a stop that did not answer: any other is known not to come.
+    const unknown = (route, stop) => !paper || (!paper.lines.has(route.lineCode) && !live.has(stop.code));
+    const picks = chosen.length ? of('direct') : shortlist(onMap().cands.filter((c) => asked.includes(c.board.code) && unknown(c.route, c.board)));
+    const tpicks = chosen.length ? of('transfer') : tplain.filter((c) => unknown(c.a.route, c.a.board) || unknown(c.b.route, c.b.board));
+    const nearWalk = direct <= LIMITS.walkOnlyFallbackSec && deps.walkEstimate(from, to).meters <= FAR_WALK_M;
+    const later = paper && !chosen.length && !nearWalk && (onMap().cands.length || onMap().tcands.length) ? { nextBus: nextBusOf(paper, gone, from, to, { now, bufferSec, tools: opts.paper, walk: deps.walkEstimate }) } : null;
+    // The options, and the next bus when there is none now. A line without a time is no reason to say that nothing else comes.
+    const answer = (its) => ({ itineraries: its, ...(later && !its.some((i) => i.kind !== 'walk' && (i.arriveAt != null || !later.nextBus)) ? { ...later, reason: 'no-bus-now' } : {}) });
+
+    const walkFor = (a, b) => cache.get(wKey(a, b))?.v || deps.walkEstimate(a, b);
+    const assemble = () => {
+      let its = picks.map((c) => {
+        const boardDeps = rowsAt(buses, c.route, c.bi, live.get(c.board.code), now, c.ai, true);
+        return buildDirect(c, {
+          boardRes: live.get(c.board.code) ?? null, alightRes: live.get(c.alight.code) ?? null, boardDeps,
+          walkTo: walkFor(from, c.board), walkFrom: walkFor(c.alight, to), from, to,
+          bufferSec, now, prefer: preferOf(`${c.route.code}:${c.board.code}:${c.alight.code}`, boardDeps),
+        });
+      });
+      const tits = tpicks.map((c) => {
+        const boardDeps = rowsAt(buses, c.a.route, c.a.bi, live.get(c.a.board.code), now, c.a.ai, true);
+        return buildTransfer(c, {
+          boardRes: live.get(c.a.board.code) ?? null, changeRes: live.get(c.b.board.code) ?? null, alightRes: live.get(c.b.alight.code) ?? null, boardDeps,
+          changeDeps: rowsAt(buses, c.b.route, c.b.bi, live.get(c.b.board.code), now, c.b.ai),
+          walkTo: walkFor(from, c.a.board), walkFrom: walkFor(c.b.alight, to),
+          changeWalk: c.x1.code === c.x2.code ? null : deps.walkEstimate(c.x1, c.x2), // straight-line estimate: no OSRM leg
+          from, to, bufferSec, isNow: true, now, prefer: preferOf(transferId(c), boardDeps),
+        });
+      }).filter((t) => t.status !== 'none' && !(paper && t.transfer.waitMaxSec != null)); // the timetable knows every bus: no guess at the wait
+      its.push(...hideWeakTransfers(its, tits));
+      if (its.some((i) => i.arriveAt != null)) its = its.filter((i) => i.arriveAt != null); // no time: no place next to one that has it
+      // On foot (Kostas, TEL-451 topic 2, 2026-12-15, TEL-173): up to 1 km it is offered, and first. Farther it is
+      // shown last, and only when it arrives before every bus with a known time (2026-12-24), or when there is none.
+      let walkIt = direct <= LIMITS.walkOnlyFallbackSec ? walkItinerary(walkFor(from, to), from, to, now) : null;
+      const timed = its.filter((i) => i.arriveAt != null);
+      if (walkIt && !isNearWalk(walkIt) && timed.length) {
+        if (timed.some((i) => i.arriveAt < walkIt.arriveAt + 60000)) walkIt = null;
+        else return [...rankItineraries(its, { lessWalk }).slice(0, LIMITS.maxResults - 1), walkIt];
+      }
+      if (walkIt && isNearWalk(walkIt) && !lessWalk) { // short walk: buses that do not beat it are noise
+        its = its.filter((i) => i.arriveAt != null && i.arriveAt < walkIt.arriveAt - 60000);
+      }
+      if (walkIt) its.push(walkIt);
+      return rankItineraries(its, { lessWalk }).slice(0, LIMITS.maxResults);
+    };
+    return { picks, tpicks, answer: () => answer(assemble()), assemble };
+  };
+
+  // The timetable's trips at once, while the stops are asked. Then they are on screen, and stay as on a refresh.
+  if (paper && trips.length && !(opts.refresh ?? prefer?.size)) {
+    const early = optionsNow().answer();
+    onScreen(new Map(early.itineraries.filter((i) => i.kind !== 'walk').map((i) => [i.id, busLegOf(i).key])));
+    if (opts.onUpdate && early.itineraries.some((i) => i.kind !== 'walk' || isNearWalk(i))) {
+      opts.onUpdate({ ...res, ...early, pending: early.itineraries.length });
+      await deps.sleep?.(0); // so that the screen is drawn before the next search
+      stale();
+    }
+  }
   await ask(trips.length ? next(LIMITS.firstLiveStops) : chooseStops(onMap().guesses, LIMITS.firstLiveStops));
   buses = busesNow();
   trips = tripsWith(data, ends, buses, search);
-  let tplain = []; // no bus known yet: the best trips on the map, asked where their buses are boarded
-  if (trips.length) await ask(next(LIMITS.maxLiveStops - asked.length));
-  else {
+  const heard = !paper || live.size > 0; // no stop of round 1 answered: the timetable is the answer, no more waiting
+  if (heard && trips.length) await ask(next(LIMITS.maxLiveStops - asked.length));
+  else if (heard) {
     const { cands, tcands } = onMap();
     const plain = shortlist(cands, new Set(asked), LIMITS.maxLiveStops - (tcands.length ? 1 : 0));
     tplain = shortlistTransfers(tcands, new Set([...asked, ...plain.map((c) => c.board.code)]));
@@ -1145,54 +1221,10 @@ export async function planTrips(input, from, to, opts = {}) {
   }
   buses = busesNow();
   trips = tripsWith(data, ends, buses, { ...search, listed: true });
-  const chosen = differentTrips(paper ? sureTrips(trips, new Set(opts.prefer?.keys() || [])) : trips, LIMITS.maxResults);
-  // With no trip to time, the ones on the map are shown without a time: a line with no bus now, or a wait that is not known.
-  const of = (kind) => chosen.filter((x) => x.kind === kind).map((x) => candOf(data, x));
-  // With a timetable that is only for a line it does not have, at a stop that did not answer: any other is known not to come.
-  const unknown = (route, stop) => !paper || (!paper.lines.has(route.lineCode) && !live.has(stop.code));
-  const picks = chosen.length ? of('direct') : shortlist(onMap().cands.filter((c) => asked.includes(c.board.code) && unknown(c.route, c.board)));
-  const tpicks = chosen.length ? of('transfer') : tplain.filter((c) => unknown(c.a.route, c.a.board) || unknown(c.b.route, c.b.board));
-  const nearWalk = direct <= LIMITS.walkOnlyFallbackSec && deps.walkEstimate(from, to).meters <= FAR_WALK_M;
-  const later = paper && !chosen.length && !nearWalk && (onMap().cands.length || onMap().tcands.length) ? { nextBus: nextBusOf(paper, gone, from, to, { now, bufferSec, tools: opts.paper, walk: deps.walkEstimate }) } : null;
-  // The options, and the next bus when there is none now. A line without a time is no reason to say that nothing else comes.
-  const answer = (its) => ({ itineraries: its, ...(later && !its.some((i) => i.kind !== 'walk' && (i.arriveAt != null || !later.nextBus)) ? { ...later, reason: 'no-bus-now' } : {}) });
-
-  const walkFor = (a, b) => cache.get(wKey(a, b))?.v || deps.walkEstimate(a, b);
-  const assemble = () => {
-    let its = picks.map((c) => {
-      const boardDeps = rowsAt(buses, c.route, c.bi, live.get(c.board.code), now, c.ai, true);
-      return buildDirect(c, {
-        boardRes: live.get(c.board.code) ?? null, alightRes: live.get(c.alight.code) ?? null, boardDeps,
-        walkTo: walkFor(from, c.board), walkFrom: walkFor(c.alight, to), from, to,
-        bufferSec, now, prefer: preferOf(`${c.route.code}:${c.board.code}:${c.alight.code}`, boardDeps),
-      });
-    });
-    const tits = tpicks.map((c) => {
-      const boardDeps = rowsAt(buses, c.a.route, c.a.bi, live.get(c.a.board.code), now, c.a.ai, true);
-      return buildTransfer(c, {
-        boardRes: live.get(c.a.board.code) ?? null, changeRes: live.get(c.b.board.code) ?? null, alightRes: live.get(c.b.alight.code) ?? null, boardDeps,
-        changeDeps: rowsAt(buses, c.b.route, c.b.bi, live.get(c.b.board.code), now, c.b.ai),
-        walkTo: walkFor(from, c.a.board), walkFrom: walkFor(c.b.alight, to),
-        changeWalk: c.x1.code === c.x2.code ? null : deps.walkEstimate(c.x1, c.x2), // straight-line estimate: no OSRM leg
-        from, to, bufferSec, isNow: true, now, prefer: preferOf(transferId(c), boardDeps),
-      });
-    }).filter((t) => t.status !== 'none' && !(paper && t.transfer.waitMaxSec != null)); // the timetable knows every bus: no guess at the wait
-    its.push(...hideWeakTransfers(its, tits));
-    if (its.some((i) => i.arriveAt != null)) its = its.filter((i) => i.arriveAt != null); // no time: no place next to one that has it
-    // On foot (Kostas, TEL-451 topic 2, 2026-12-15, TEL-173): up to 1 km it is offered, and first. Farther it is
-    // shown last, and only when it arrives before every bus with a known time (2026-12-24), or when there is none.
-    let walkIt = direct <= LIMITS.walkOnlyFallbackSec ? walkItinerary(walkFor(from, to), from, to, now) : null;
-    const timed = its.filter((i) => i.arriveAt != null);
-    if (walkIt && !isNearWalk(walkIt) && timed.length) {
-      if (timed.some((i) => i.arriveAt < walkIt.arriveAt + 60000)) walkIt = null;
-      else return [...rankItineraries(its, { lessWalk }).slice(0, LIMITS.maxResults - 1), walkIt];
-    }
-    if (walkIt && isNearWalk(walkIt) && !lessWalk) { // short walk: buses that do not beat it are noise
-      its = its.filter((i) => i.arriveAt != null && i.arriveAt < walkIt.arriveAt - 60000);
-    }
-    if (walkIt) its.push(walkIt);
-    return rankItineraries(its, { lessWalk }).slice(0, LIMITS.maxResults);
-  };
+  closed = true;
+  res.liveTotal = asked.length;
+  res.liveFailed = asked.filter((c) => !live.has(c)).length;
+  const { picks, tpicks, answer, assemble } = optionsNow();
 
   // Precise walking legs, requested in rank order so the best result settles first.
   const first = assemble();
@@ -1206,7 +1238,7 @@ export async function planTrips(input, from, to, opts = {}) {
   const emit = () => {
     if (finished || queued || !opts.onUpdate || opts.signal?.aborted) return;
     queued = true;
-    Promise.resolve().then(() => { queued = false; if (!finished && !opts.signal?.aborted) opts.onUpdate({ ...res, ...answer(assemble()), pending: open() }); });
+    Promise.resolve().then(() => { queued = false; if (!finished && !opts.signal?.aborted) opts.onUpdate({ ...res, ...answer(), pending: open() }); });
   };
   emit();
   for (const e of entries.values()) e.p.then(emit);
@@ -1214,7 +1246,7 @@ export async function planTrips(input, from, to, opts = {}) {
   finished = true;
   stale();
 
-  Object.assign(res, answer(assemble()));
+  Object.assign(res, answer());
   if (!res.itineraries.length && !res.reason) res.reason = !picks.length && !tpicks.length ? whyNoCandidates(data, from, to) : 'no-route';
   return res;
 }

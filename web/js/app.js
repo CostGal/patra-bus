@@ -927,6 +927,7 @@ function makeTripPlan(dest, back) {
   const walkCache = new Map();
   const prefer = new Map(); // the "sticky bus" of each itinerary
   let start = null;
+  let shown = null; // which trip for now has live answers on screen: '' to the place, 'you' back; null: none
   return async function plan({ onUpdate, lessWalk = false, when = null, back: toYou = false } = {}) {
     tripCtl?.abort();
     const ctl = (tripCtl = new AbortController());
@@ -953,18 +954,22 @@ function makeTripPlan(dest, back) {
     const place = { lat: dest.lat, lng: dest.lng, name: dest.name };
     const [from, to] = toYou ? [place, you] : [you, place]; // toYou: ⇅ in the trip (TEL-506)
     const opts = {
-      deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate },
+      deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate, sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }) },
       signal, walkCache, prefer, onUpdate, lessWalk,
     };
     const [tt, tools, { searchTrips }] = await Promise.all([loadTimetable(), import('./timetable.js'), import('./trip-search.js')]);
     if (signal.aborted) throw abortError();
     if (when) { // a chosen time (TEL-174): from the timetable, no live request
+      shown = null;
       if (!tt) throw new Error('timetable missing');
       const res = await tools.planAt({ planTrips, retime, farWalkM: FAR_WALK_M }, data, tt, from, to, when, { ...opts, now: Date.now() });
       if (signal.aborted) throw abortError();
       return res;
     }
-    const res = await planTrips(data, from, to, { ...opts, timetable: tt, paper: { ...tools, searchTrips } }); // tt null: only the live answers (TEL-511)
+    const way = toYou ? 'you' : '';
+    if (shown !== way) shown = null; // turned round (TEL-506): the screen is empty
+    const res = await planTrips(data, from, to, { ...opts, refresh: shown != null, timetable: tt, paper: { ...tools, searchTrips } }); // tt null: only the live answers (TEL-511)
+    shown = way;
     prefer.clear();
     for (const it of res.itineraries || []) {
       const key = it.legs?.find((l) => l.kind === 'bus')?.key;
