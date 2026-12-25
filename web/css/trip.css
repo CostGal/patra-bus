@@ -25,9 +25,11 @@
 .tripv-head.is-up .tripv-titles { grid-column: 1 / -1; grid-row: 2; padding-bottom: 9px; }
 .tripv-head.is-up .tripv-peek { display: none; }
 /* the line moves down to the buttons' middle towards mid, grows towards up (17 → 24 px as a scale), and at up is set
-   at 24 px on its own row, drawn at the same visual size while it grows to it (the stop's rules, fixed sizes) */
-.tripv-title.card-title { transform-origin: 50% 0; transform: translateY(calc(var(--l, 1) * 9px)) scale(calc(1 + min(1, var(--u, 0) * 2) * (24 / 17 - 1))); }
-.tripv-head.is-up .tripv-title.card-title { font-size: 24px; line-height: 29px; /* U4: 24 px at up */ transform: scale(calc((17 + 7 * min(1, var(--u, 0) * 2)) / 24)); }
+   at 24 px on its own row, drawn at the same visual size while it grows to it (the stop's rules and js/ui.js fitCardName) */
+.tripv-title.card-title { font-size: var(--name-px, 17px); transform-origin: 50% 0; transform: translateY(calc(var(--l, 1) * 9px)) scale(calc(1 + min(1, var(--u, 0) * 2) * (var(--name-up-n, 24) / var(--name-n, 17) - 1))); }
+.tripv-head.is-up .tripv-title.card-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: break-word;
+  font-size: calc(var(--name-up-n, 24) * 1px); line-height: 29px; /* U4: 24 px at up, a long line on two rows */
+  transform: scale(calc((var(--name-n, 17) + (var(--name-up-n, 24) - var(--name-n, 17)) * min(1, var(--u, 0) * 2)) / var(--name-up-n, 24))); }
 
 /* ---- option cards (TEL-176): one card per option, in rank order; the chosen one is open (tiles, steps). The first is
    «Προτεινόμενο», with its reasons. Kostas 2026-12-15: cards as in Apple Maps (U1), U25 no longer covers the trip. ---- */

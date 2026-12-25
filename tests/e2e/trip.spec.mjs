@@ -158,7 +158,7 @@ test.describe('trip, with location', () => {
   test('a small phone (320×568): the time panel shows its whole button, and nothing sticks out of the card', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.clock.setFixedTime(new Date('2026-12-28T10:00:00+02:00'));
-    await page.goto('/?demo#/trip?stop=149');
+    await page.goto('/?demo&debug#/trip?stop=149');
     await page.locator('.tripv-whenbtn').click({ timeout: 15_000 });
     await expect(page.locator('.wh-go')).toBeInViewport({ ratio: 1 });
     await page.locator('.wh-go').click();
@@ -166,6 +166,18 @@ test.describe('trip, with location', () => {
     await expect(card.locator('.tripv-flag')).toBeVisible({ timeout: 15_000 });
     const [c, f] = [await card.boundingBox(), await card.locator('.tripv-flag').boundingBox()];
     expect(f.x + f.width).toBeLessThanOrEqual(c.x + c.width - 16); // the card's own inset
+    // the whole title, with the time, at mid (one line, 14 px at the least) and at up (24 px, two lines at most): U4
+    await page.addStyleTag({ content: ':root { --font: Arial, "Liberation Sans", sans-serif !important; }' }); // CI's own font is wider than a phone's
+    const title = page.locator('.tripv-title');
+    const whole = () => title.evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 1);
+    for (const [state, sizes, height] of [['full', [24], 58], ['half', [14, 15, 16, 17], 20]]) {
+      await page.evaluate((x) => window.__app.sheet.snap(x), state);
+      await expect(page.locator('.tripv-head')).toHaveClass(state === 'full' ? /is-up/ : /^(?!.*is-up)/);
+      await expect(title).toHaveText(/^Φύγε περίπου στις \d\d:\d\d$/);
+      expect(sizes).toContain(await title.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)));
+      expect(await title.evaluate((e) => e.offsetHeight)).toBeLessThanOrEqual(height);
+      expect(await whole(), state).toBe(true);
+    }
   });
 
   test('step by step hides «Λιγότερο περπάτημα», and back brings it back (TEL-499)', async ({ page }) => {
