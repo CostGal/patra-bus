@@ -9,7 +9,6 @@ import { createSheet } from './sheet.js';
 import { createSpringLoop } from './motion.js';
 import locationService from './location.js';
 import { DEMO, fetchLive } from './api.js';
-import { getPlaces } from './places.js';
 import { getRecents, addRecent, getFavorites, getSettings, setSetting, onChange } from './store.js';
 import { t, tn, N_, onLangChange, lang, APP_NAME } from './i18n.js';
 import { CITIES, city, cityId, cityName, isCity, setActiveCity } from './cities.js';
@@ -960,7 +959,7 @@ function makeTripPlan(dest, back) {
       deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate, sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }) },
       signal, walkCache, prefer, onUpdate, lessWalk,
     };
-    const [tt, tools, { searchTrips }, tb] = await Promise.all([loadTimetable(), import('./timetable.js'), import('./trip-search.js'), import('./trip-back.js')]);
+    const [tt, tools, { searchTrips }, tb, { getPlaces }] = await Promise.all([loadTimetable(), import('./timetable.js'), import('./trip-search.js'), import('./trip-back.js'), import('./places.js')]);
     if (signal.aborted) throw abortError();
     // «Τελευταίο για πίσω» (TEL-512): not on the way back itself, nor to your saved home. `find`: only at the end of a plan, the search is slow.
     const homePlace = getPlaces().find((p) => p.id === 'home');
