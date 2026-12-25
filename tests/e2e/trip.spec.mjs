@@ -62,6 +62,43 @@ test.describe('trip, with location', () => {
     await expect(less).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
   });
 
+  test('⇅ turns the trip round: from the stop to you, the start in no URL, and back again (TEL-506)', async ({ page }) => {
+    const asked = watchStart(page);
+    await page.goto('/?demo#/trip?stop=1011');
+    const swap = page.getByRole('button', { name: 'Αλλαγή κατεύθυνσης' });
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    const first = page.locator('.tripv-step').first();
+    const there = await first.textContent();
+    await swap.click();
+    await expect(page.locator('.tripv-back')).toContainText('Προς: τη θέση σου');
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    await expect(first).not.toHaveText(there);
+    await expect(page.locator('.tripv-steps')).toContainText('ως τη θέση σου');
+    await expect(page.locator('.tripv-go')).toHaveCount(0); // you are not at the start: no step by step
+    expect(page.url()).not.toMatch(START);
+    for (const u of asked) expect(new URL(u).hostname).toBe('routing.openstreetmap.de');
+    await swap.click();
+    await expect(page.locator('.tripv-back')).toBeHidden();
+    await expect(page.locator('.tripv-go')).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('⇅ on a small phone: a long name gives way, the end and the three pills stay in sight (TEL-506)', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(`/?demo#/trip?lat=38.28800&lng=21.78800&name=${encodeURIComponent('Πανεπιστημιακό Γενικό Νοσοκομείο Πατρών Παναγία η Βοήθεια')}`);
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    // Arial's widths are close to a phone's font; CI's own system-ui is DejaVu Sans, wider than any phone's, and there the third pill wraps
+    await page.addStyleTag({ content: ':root { --font: Arial, "Liberation Sans", sans-serif !important; }' });
+    await page.locator('.tripv-swap').click();
+    const to = page.locator('.tripv-back-to');
+    await expect(to).toHaveText('· Προς: τη θέση σου');
+    const box = await to.boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    const tops = await page.locator('.tripv-pill:visible').evaluateAll((els) => els.map((e) => e.offsetTop)); // not the drawn box: the pressed one is still springing back
+    expect(tops).toHaveLength(3);
+    expect(new Set(tops).size).toBe(1);
+  });
+
   test('a chosen time (TEL-174): the panel, clocks instead of minutes, no live request; «Τώρα» goes back', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-12-28T08:00:00+02:00'));
     await page.goto('/?demo#/trip?stop=1011');
