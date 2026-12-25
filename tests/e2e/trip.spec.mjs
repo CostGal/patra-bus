@@ -170,6 +170,32 @@ test.describe('trip, with location', () => {
     await expect(page.locator('.tripv-card.is-open .tripv-count')).toHaveText(/^~?22:1\d$/);
   });
 
+  test('the last bus back (TEL-512): only in the evening, only with the switch, and whole at mid', async ({ page }) => {
+    const open = async (iso, dev) => {
+      await page.clock.setFixedTime(new Date(iso));
+      await page.route(/\/api\/patra\/live\//, (r) => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ fetchedAt: Date.parse(iso), vehicles: [] }) }));
+      await page.goto(`/${dev ? '?dev' : ''}#/trip?lat=38.29530&lng=21.79560&name=${encodeURIComponent('Νοσοκομείο')}`);
+      await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('.tripv-go')).toBeVisible({ timeout: 15_000 });
+    };
+    const back = page.locator('.tripv-return');
+    await open('2027-01-12T20:30:00+02:00', true);
+    await expect(back).toHaveText(/^Τελευταίο για πίσω: ~?23:\d\d 609\s*από «.+»$/, { timeout: 15_000 });
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await page.locator('.tripv-swap').click(); // on the way back there is nothing to say
+    await expect(page.locator('.tripv-back')).toBeVisible();
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    await expect(back).toHaveCount(0);
+    await page.goto('about:blank');
+    await open('2027-01-12T10:00:00+02:00', true);
+    await page.waitForTimeout(1500); // the plan is over: it is said at its end
+    await expect(back).toHaveCount(0);
+    await page.goto('about:blank');
+    await open('2027-01-12T20:30:00+02:00', false);
+    await page.waitForTimeout(1500);
+    await expect(back).toHaveCount(0);
+  });
+
   test('a small phone (320×568): the time panel shows its whole button, and nothing sticks out of the card', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.clock.setFixedTime(new Date('2026-12-28T10:00:00+02:00'));
