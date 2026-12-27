@@ -18,7 +18,7 @@ html.glass .hm-place.is-set .btn.round.g-circle.g-press { background: color-mix(
 .home-recents > .home-section { margin-top: var(--space-2); }
 /* favourites: the stop row, its next arrival under it */
 .hm-fav + .hm-fav { margin-top: var(--space-1); }
-.hm-arr { padding: 0 0 var(--space-2); }
+.hm-arr { padding: 0 var(--space-4) var(--space-2); } /* U2: .list reaches the card's edges, the tile keeps the 16 px */
 .hm-arr .atile { margin: 0; }
-.hm-note { display: block; padding: 0 var(--space-2); color: var(--muted-foreground); font-size: var(--text-sm); }
+.hm-note { display: block; color: var(--muted-foreground); font-size: var(--text-sm); }
 .hm-note.is-err { color: var(--destructive, var(--muted-foreground)); }

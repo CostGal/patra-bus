@@ -493,7 +493,8 @@ export function createMap(container, opts = {}) {
   userEl.innerHTML = '<div class="user-cone"><svg viewBox="0 0 80 80" aria-hidden="true"><defs><radialGradient id="ucg" cx="50%" cy="50%" r="50%"><stop offset="12%" stop-color="currentColor" stop-opacity=".55"/><stop offset="100%" stop-color="currentColor" stop-opacity="0"/></radialGradient></defs><path d="M40 40 L20 5.4 A40 40 0 0 1 60 5.4 Z" fill="url(#ucg)"/></svg></div><div class="user-dot"></div>';
   const coneEl = userEl.querySelector('.user-cone');
   userEl.setAttribute('role', 'img');
-  userEl.setAttribute('aria-label', t('Η θέση σου'));
+  const labelUser = () => userEl.setAttribute('aria-label', t('Η θέση σου'));
+  onLangChange(labelUser);
   const userMarker = new maplibregl.Marker({ element: userEl, rotationAlignment: 'map', pitchAlignment: 'map' });
   let userOn = false;
   let userAccuracy = 0;
@@ -714,7 +715,7 @@ export function createMap(container, opts = {}) {
       userAccuracy = manual ? 0 : (fix.accuracy || 0);
       if (!userAccuracy) { userAcc.features = []; if (styleReady) map.getSource('user-acc')?.setData(userAcc); }
       setHeading(manual ? null : fix.heading);
-      if (!userOn) { userMarker.setLngLat(ll(fix)).addTo(map); userOn = true; }
+      if (!userOn) { userMarker.setLngLat(ll(fix)).addTo(map); labelUser(); userOn = true; } // addTo() stamps its own generic one
       const p = { lat: fix.lat, lng: fix.lng };
       // big jumps (first fix, manual placement) are instant; small ones glide
       const far = !userItem.cur || metersBetween(userItem.cur, p) > 300;

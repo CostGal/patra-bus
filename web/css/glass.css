@@ -163,7 +163,7 @@ html.glass .g-press:not(.menu-fab, .fab, .sheet, #menu-pop, .su-card, .wl-card, 
 }
 html.glass .set-link.g-press { opacity: .55; }
 /* TEL-373: a touch leaves no grey on a place result (iOS keeps :hover after a tap); the keyboard's selection stays */
-@media (hover: none) { html.glass .plc-sr:hover:not([aria-selected="true"]) { background: transparent; } }
+@media (hover: none) { html.glass .plc-sr:hover:not([aria-pressed="true"]) { background: transparent; } }
 html.glass .sheet .atile-link:hover { background-color: color-mix(in srgb, var(--g-card) 65%, transparent); } /* mouse: tinted, not solid grey */
 
 /* round buttons pop out: above their neighbours (a positioned layer), and the sheet leaves room above its first row so
