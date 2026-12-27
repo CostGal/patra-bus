@@ -616,7 +616,8 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
       if (pill && x.chip.eta && !when) chipPills.push({ pill, btn, it, n: i + 1, total: x.chip.total, more });
       lis.push(h('li', { class: `tripv-card${on ? ' is-open' : ''}${x.rec ? ' is-rec' : ''}` }, btn));
       if (!on) return;
-      if (!when && !back) lis.push(h('li', { class: 'tripv-go-li' }, h('button', { type: 'button', class: 'g-pill primary tripv-go', 'data-key': 'go', onclick: () => startGuide(it) }, icon('route'), h('span', {}, t('Ξεκίνα')))));
+      const go = !when && !back ? h('button', { type: 'button', class: 'g-pill primary tripv-go', 'data-key': 'go', onclick: () => startGuide(it) }, icon('route'), h('span', {}, t('Ξεκίνα'))) : null;
+      if (go) lis.push(h('li', { class: 'tripv-go-li' }, go));
       // the other options, in one line: «ή 🚶 24′ · ή 601 22:16 ↑»; mid ends with it
       const seen = new Set(); // two options that read the same («ή 601 23:37») show once
       const others = models.map((y, j) => [y, its[j]]).filter(([y, yit]) => {
@@ -643,7 +644,7 @@ export function mountTrip(container, ctx, { dest = '', plan, lineFor = () => nul
         el.dataset.midEnd = '1'; midSet = true;
         lis.push(h('li', { class: 'tripv-hint-li' }, el));
       } else {
-        btn.dataset.midEnd = '1'; midSet = true;
+        (go || btn).dataset.midEnd = '1'; midSet = true; // one option only: «Ξεκίνα» is whole at mid
       }
       // past mid: the tiles, the steps and the notes of the open option
       const det = [];

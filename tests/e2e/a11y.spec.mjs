@@ -36,6 +36,34 @@ test.describe('with location', () => {
     await expect(page.locator(`.tripv-card.is-open [data-key="${key}"]`)).toHaveCount(1);
   });
 
+  test('trip: with one option only, «Ξεκίνα» is whole at mid', async ({ page }) => {
+    // the demo's own trip, cut to its first bus option (on a Sunday the hospital has only the 601)
+    await page.route('**/js/demo.js', async (r) => {
+      const js = await (await r.fetch()).text();
+      const cut = js.replace('export function demoTrip(', `export function demoTrip(res) {
+        return res?.itineraries ? { ...res, itineraries: res.itineraries.filter((it) => it.kind !== 'walk').slice(0, 1) } : res;
+      }
+      function wholeTrip(`);
+      expect(cut).not.toBe(js);
+      await r.fulfill({ contentType: 'text/javascript', body: cut });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(TRIP);
+    await expect(page.locator('.tripv-go')).toBeVisible();
+    await expect(page.locator('.tripv-card')).toHaveCount(1);
+    await expect(page.locator('.tripv-hint')).toHaveCount(0);
+    // the sheet glides when the option arrives: measure once the button has stayed put for 400 ms
+    let last = null;
+    await expect.poll(async () => {
+      const was = last;
+      last = await page.locator('.tripv-go').evaluate((el) => Math.round(el.getBoundingClientRect().bottom));
+      return was === last;
+    }, { intervals: [400] }).toBe(true);
+    // whole = above the sheet's own bottom edge, 8 px over the screen's
+    expect(last).toBeLessThanOrEqual(844 - 8);
+    expect(await page.evaluate(() => window.__app.sheet.state)).toBe('half');
+  });
+
   test('step by step: the focus goes to the new title, not to the top of the page', async ({ page }) => {
     await page.goto(TRIP);
     await page.locator('.tripv-go').focus();
