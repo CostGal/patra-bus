@@ -85,6 +85,9 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   `trip.js`. The buses of the day are searched first, up to 5 stops are asked where the best trips are boarded, and
   `withPaper()` corrects or removes buses by the answers. On the first plan the timetable's trips are shown before the
   stops answer, and a round of questions waits 4 s at most. No bus within 90′: reason `no-bus-now` and `nextBus`.
+- **A stop with no arrivals** (TEL-513): `next-bus.js` (loaded by `arrivals-view.js` only then) shows the next buses of the timetable
+  (`nextAtStop()` in `timetable.js`), up to 3 lines of the first day that has any. Never LIVE; «περίπου» away from the terminus.
+  «Για σήμερα τέλος» only when citybus.gr has just answered with nothing and we have the times of every line of the stop. Patras only.
 - **The last bus back** (TEL-512): `trip-back.js` (pure) searches the timetable from the destination to the start and `app.js` puts the
   answer on each itinerary (`it.back`). **Off for users** (`BACK_CHECKED = false`) until the winter timetable is read again after the
   holidays; on in the dev version and with `?dev`. It is said only when the last bus leaves within 4 hours of the arrival, or before
