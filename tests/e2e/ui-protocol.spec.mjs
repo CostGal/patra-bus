@@ -19,6 +19,8 @@ const VIEWS = {
   report: '#/report',
   install: '#/install', // TEL-409
   privacy: '#/privacy', // TEL-468
+  times: '#/times', // TEL-450
+  'times-line': '#/times/601',
 };
 
 // Runs in the page. Returns { rule: [problem, …] } for one state.

@@ -68,6 +68,12 @@ export const VIEW_EXCEPTIONS = {
   privacy: {
     U2: 'the same as install and the settings: 24 px from the edge up (TEL-468)',
   },
+  times: {
+    U2: 'the same as install and the settings: 24 px from the edge up (TEL-450)',
+  },
+  'times-line': {
+    U2: 'the same as the list of lines (TEL-450)',
+  },
   install: {
     U2: 'up, the card is edge to edge but .sheet-inset keeps its 8 px: 24 px from the edge (ui-kit.css), as the settings and the report (TEL-409)',
   },
