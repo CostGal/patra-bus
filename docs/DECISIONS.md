@@ -4,6 +4,28 @@ Product decisions by Kostas that a session cannot read from the code. Newest fir
 decided, and what it means for the work. A decision changes only with a new entry here; the Notion card is the history.
 The list of features (keep / cut / later) is the Notion card TEL-216.
 
+## 2026-12-25: smarter routes, what goes into 1.0 (TEL-515)
+
+Kostas answered ten ideas on one page. The locked 1.0 (2026-12-22) gets an exception for these, because much of it was
+built faster than planned. Nothing comes out in exchange.
+
+- **In 1.0:**
+  - The stop card is never empty: when nothing is coming, it says when the next bus is.
+  - Last bus back. Take care when it is suggested, it does not always make sense, and its look gets a separate check.
+    It is switched on only after the timetable is checked again after the holidays, it says the earlier time when in
+    doubt, and it leaves out lines whose timetable has gaps.
+  - A daily check of the operator's timetable pages, with a Slack message when they change.
+  - «Βγες τώρα» is the default of the arrival reminder: the time to walk to the stop is counted in. The user's location
+    stays on the device (CLAUDE.md rule 6).
+- **In 1.0 only if a measurement is good:** the mark «Δεν δίνει σήμα» on a bus that should have left its terminus and
+  is not live. Never «δεν έρχεται»: we cannot know that. Its look needs care. The measurement is
+  `scripts/check-no-signal.mjs`, on working days with the normal timetable.
+- **Yes, small:** the worker collects real delays by itself at 3 stops, in working hours only. This is the one case where
+  it may call citybus.gr without a user asking for delay statistics. The screen for it comes after 1.0.
+- **After 1.0:** the Corfu timetable.
+- **No:** «Αν το χάσεις» (what to do if you miss it), which side of the road the stop is on, and help for the first time
+  on a bus.
+
 ## 2026-12-24: the get-off alert is one notification, sent only when we are sure (TEL-488, TEL-490)
 
 Kostas, after the preview of PR #349. This replaces the two notifications of Q5 below (2026-12-14).
