@@ -2,7 +2,7 @@
 // Views are lazy-loaded modules with `mountX(container, ctx, params) -> { destroy() }` (docs/FRONTEND.md, section 2).
 import './boot-city.js'; // must stay first: picks the active city before any other module reads it
 import { h, icon, toast, lineBadge, cardHead } from './ui.js';
-import { loadData, loadTimetable, searchStops } from './data.js';
+import { loadData, loadTimetable, hasTimetable, searchStops } from './data.js';
 import { bootScreen } from './boot.js';
 import { createMapLater } from './map.js';
 import { createSheet } from './sheet.js';
@@ -260,6 +260,7 @@ function buildMenu() {
     h('div', { class: 'pop-sep' }),
     item('#/', 'home', t('Αρχική')),
     item('#/favorites', 'star', t('Αγαπημένες στάσεις')),
+    hasTimetable() ? item('#/times', 'clock', t('Δρομολόγια')) : null, // TEL-450: only a city with a timetable
     h('div', { class: 'pop-sep' }),
     h('div', { class: 'pop-head', id: 'theme-label' }, t('Θέμα')),
     // TEL-253 (UI-PROTOCOL U25): one pick-one row, the chosen theme under the glass lens (js/glass.js: bar[data-lens] >
@@ -990,8 +991,8 @@ let currentHead = '';
 // Where the user was before opening the report sheet: the screen name and a public stop/line code, never the query (no coordinates).
 let reportCtx = { view: '', ref: '' };
 let booted = false;
-const SNAP = { '': 'half', stop: 'half', bus: 'half', favorites: 'half', pin: 'half', trip: 'half', settings: 'full', report: 'full', install: 'full', privacy: 'full', place: 'full' };
-const UP_ONLY = ['settings', 'report', 'install', 'privacy']; // full-height pages
+const SNAP = { '': 'half', stop: 'half', bus: 'half', favorites: 'half', pin: 'half', trip: 'half', settings: 'full', report: 'full', install: 'full', privacy: 'full', times: 'full', place: 'full' };
+const UP_ONLY = ['settings', 'report', 'install', 'privacy', 'times']; // full-height pages
 
 // Switching city (TEL-347) = load that city's data, then remember it, move the map and redraw the screen: no page reload.
 // Stored items, reminders and the api memo are keyed by city, so they follow cityId(). The active city changes only after
@@ -1175,6 +1176,16 @@ async function route() {
       document.title = `${t('Απόρρητο και όροι')} · ${title()}`;
       await mount(() => import('./privacy-view.js'), (m) => m.mountPrivacy(content, ctx));
       break;
+    case 'times': { // TEL-450: the operator's whole timetable, or one line's day
+      if (!hasTimetable()) { ctx.navigate('#/'); break; }
+      document.title = `${t('Δρομολόγια')} · ${title()}`;
+      const tt = await loadTimetable();
+      if (token !== routeToken) return;
+      const day = params.day || null;
+      await mount(() => Promise.all([import('./times-view.js'), import('./line-times.js')]), ([m, { findLine }]) => (arg && findLine(arg)
+        ? m.mountLineTimes(content, ctx, { tt, code: String(arg), day }) : m.mountTimes(content, ctx, { tt, day })));
+      break;
+    }
     case 'place': // TEL-239: set Σπίτι, Δουλειά or a new place in the sheet
       document.title = `${t('Μέρη')} · ${title()}`;
       await mount(() => import('./place-view.js'), (m) => m.mountPlace(content, ctx, { id: String(params.id || 'new') }));

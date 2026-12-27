@@ -45,6 +45,7 @@ with an optional city prefix: `#/corfu/stop/801`.
 | `#/settings` | `settings-view.js` | settings, data, about, credits | 709 |
 | `#/report` | `report-view.js` | problem report form | 713 |
 | `#/install` | `install-view.js` | how to install the app (TEL-409; ☰ row only in a browser tab) | — |
+| `#/times`, `#/times/{line}`, `?day=weekday\|saturday\|sunday` | `times-view.js`, `line-times.js` | the operator's whole timetable: every line, or one line's day hour by hour (TEL-450; ☰ → «Δρομολόγια», only in a city with `timetable.json`). Either number of a pair opens the same line (601 / 609) | — |
 | `#/privacy` | `privacy-view.js` | what happens to the user's data, then the terms of use (TEL-468; ☰ and Settings → Σχετικά). A change to CLAUDE.md rule 4 or 6 changes its text and `VALID_FROM` | — |
 
 An unknown first segment goes back to `#/` (`app.js:660`). `SNAP` (`app.js:630`) says how high the sheet opens for each view.
@@ -80,6 +81,9 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   stop's name starts with the query or its code is the query (TEL-161).
 - **A chosen time** (TEL-174): `when.js` (the panel, opened by `trip-view.js`) and `timetable.js` (pure: which service runs
   on a day, and `planAt()`, which feeds `planTrips()` the timetable in place of the live answer). No live request is made.
+- **The whole timetable** (TEL-450): `times-view.js` draws it, `line-times.js` (pure) says which routes and which return number
+  make up a line (`GROUPS`, by hand) and which date each day tab shows. A new route in `timetable.json` needs a place in `GROUPS`
+  (`tests/line-times.test.mjs` fails without it).
 - **Step by step**: `guide.js` (opened by `trip-view.js`; compares the position with the stops on the device, polls one stop at a time).
 - **Vehicle**: `bus-view.js`, `data.js` (loads stops, lines, routes; search ranking).
 - **Storage, settings, share**: `store.js` (the main blob), `settings-view.js`, `share.js` (Web Share, else clipboard),

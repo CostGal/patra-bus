@@ -35,7 +35,7 @@ export function daysFrom(tt, now = Date.now()) {
 }
 
 // A pick-one row, coded as the ☰ menu's theme row (js/app.js): rebuilt on every choice, which is what moves the lens.
-function pickRow(label, options, value, onPick) {
+export function pickRow(label, options, value, onPick) {
   const row = h('div', { class: 'theme-row', role: 'radiogroup', 'aria-label': label });
   const paint = (cur, focus) => {
     row.replaceChildren(...options.map(([v, main, sub]) => h('button', {
