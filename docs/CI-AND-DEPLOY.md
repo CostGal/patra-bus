@@ -18,6 +18,7 @@ All files are in `.github/workflows/`.
 | `done-feed.yml` (Done feed) | every day at 21:00 Athens, or by hand | Runs `scripts/done-feed.mjs` (section 13). Read-only on Notion. | Posts to Slack #09-done: the Done cards not posted yet; after Sunday 21:00 also the week's ranking. |
 | `merged-feed.yml` (Merged feed) | a PR merged into `main` or `dev` | Posts one line with the PR author tagged (section 15). No checkout, no permissions. | Posts to Slack #03-github-feed. |
 | `usage-report.yml` (Usage report) | every Sunday afternoon, or by hand | Runs `scripts/usage-report.mjs` (section 16). Read-only. Its log shows no numbers. | Posts one message to a private Slack channel (Kostas, Amarildo). |
+| `timetable-watch.yml` (Timetable watch) | every morning once switched on, or by hand | Runs `scripts/timetable-watch.mjs` (section 17). Changes no data. | Posts to Slack #07-alerts only when the operator's site changed or could not be read. |
 
 ## 2. Required checks before a merge
 
@@ -286,3 +287,28 @@ which cannot tag people.
   holds `STATS_TOKEN`.
 - Secrets (repository, Kostas): `STATS_TOKEN` (the same value as the worker secret) and `SLACK_USAGE_WEBHOOK` (an
   Incoming Webhook of the private channel). Missing either one makes the run red.
+
+## 17. Timetable watch (TEL-516)
+
+`timetable-watch.yml` runs `scripts/timetable-watch.mjs` once a day (05:23 UTC, 07:23 or 08:23 Athens). It reads the
+public pages of the Patras operator (astikopatras.gr), compares their visible text with the last time each one was read
+and posts one message to Slack **#07-alerts** when something changed. A day without change posts nothing. It uses no
+Claude and **never changes the app's data**: a person looks and decides.
+
+- **Switch:** the scheduled run is skipped until Kostas sets the repository **variable** `TIMETABLE_WATCH` to `on`
+  (Settings → Secrets and variables → Actions → Variables). Delete it to switch the watch off.
+- Pages: the home page (notices and the latest four announcements), the list of lines, and each line page found in that
+  list (23 on 2026-12-25). The announcements page itself is not read: it shows a bot check, and the home page has its
+  newest titles. The text inside an announcement is not read either, only its title.
+- One request per page per day, 5 seconds apart. **The bot check («One moment, please») is never worked around.** Such
+  a page counts as not read; after 3 in a row the run stops asking. Pages that were read last time go first.
+- «Δεν μπόρεσα να διαβάσω, δες το εσύ»: a page not read for 2 days in a row, then a reminder every 7 days. When no page
+  at all can be read, it says so on the first day. When the page opens again it is compared with the last text we had.
+- State (the text of each page) lives in the Actions cache (`.timetable-watch/state.json`). If it is lost, the next
+  message says the watch starts again from today, so a gap is never hidden.
+- If Slack does not take the message, the run turns red and saves nothing, so the next day finds the change again.
+- Not covered: Corfu, a strike announced only elsewhere, changes inside images, the older tables hidden in the page.
+- Secret: `SLACK_ALERTS_WEBHOOK` (already set, section 11). No new one.
+- After a message: open the page, and if the times changed, update the timetable data by hand with a card.
+- By hand: Actions → «Timetable watch» → Run workflow («Dry run» is ticked: it posts and saves nothing). Locally:
+  `node scripts/timetable-watch.mjs --dry`. Both read the site again, so not many times a day.

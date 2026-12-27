@@ -1,0 +1,48 @@
+name: Timetable watch
+
+# TEL-516: once a day, reads the public pages of the Patras city bus operator (astikopatras.gr) and posts to Slack #07-alerts
+# only when something changed or a page could not be read. It never changes the app's data.
+# Details: docs/CI-AND-DEPLOY.md, «Timetable watch». Scheduled runs only ever start from the default branch (main).
+# OFF until Kostas sets the repository variable TIMETABLE_WATCH to `on`; without it the scheduled run is skipped.
+on:
+  schedule:
+    - cron: '23 5 * * *' # 07:23 Athens in winter, 08:23 in summer; odd minute: less busy
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: 'Dry run: print, do not post to Slack'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: timetable-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: github.event_name == 'workflow_dispatch' || vars.TIMETABLE_WATCH == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # The text of each page lives in the Actions cache between runs (a new key each run, the newest is restored).
+      - uses: actions/cache/restore@v4
+        with:
+          path: .timetable-watch
+          key: timetable-watch-${{ github.run_id }}
+          restore-keys: timetable-watch-
+      - run: node scripts/timetable-watch.mjs ${{ inputs.dry && '--dry' || '' }}
+        env:
+          SLACK_ALERTS_WEBHOOK: ${{ secrets.SLACK_ALERTS_WEBHOOK }}
+      # Not after a failed run: a message that was not sent must be found again tomorrow.
+      - uses: actions/cache/save@v4
+        if: success() && !inputs.dry
+        with:
+          path: .timetable-watch
+          key: timetable-watch-${{ github.run_id }}
