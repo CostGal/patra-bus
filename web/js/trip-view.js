@@ -635,7 +635,8 @@ export function mountTrip(container, ctx, { dest = '', plan, rescue = null, line
         h('span', {}, h('span', { class: 'tripv-return-main' }, x.back.text, x.back.line ? [' ', badge(x.back.line)] : null), x.back.where ? h('span', { class: 'tripv-return-where' }, x.back.where) : null)) : null;
       lis.push(h('li', { class: `tripv-card${on ? ' is-open' : ''}${x.rec ? ' is-rec' : ''}` }, btn, backEl));
       if (!on) return;
-      if (!when && !back) lis.push(h('li', { class: 'tripv-go-li' }, h('button', { type: 'button', class: 'g-pill primary tripv-go', 'data-key': 'go', onclick: () => startGuide(it) }, icon('route'), h('span', {}, t('Ξεκίνα')))));
+      const go = !when && !back ? h('button', { type: 'button', class: 'g-pill primary tripv-go', 'data-key': 'go', onclick: () => startGuide(it) }, icon('route'), h('span', {}, t('Ξεκίνα'))) : null;
+      if (go) lis.push(h('li', { class: 'tripv-go-li' }, go));
       // the other options, in one line: «ή 🚶 24′ · ή 601 22:16 ↑»; mid ends with it
       const seen = new Set(); // two options that read the same («ή 601 23:37») show once
       const others = models.map((y, j) => [y, its[j]]).filter(([y, yit]) => {
@@ -662,7 +663,7 @@ export function mountTrip(container, ctx, { dest = '', plan, rescue = null, line
         el.dataset.midEnd = '1'; midSet = true;
         lis.push(h('li', { class: 'tripv-hint-li' }, el));
       } else {
-        (backEl || btn).dataset.midEnd = '1'; midSet = true;
+        (go || backEl || btn).dataset.midEnd = '1'; midSet = true; // one option only: «Ξεκίνα» is whole at mid
       }
       // past mid: the tiles, the steps and the notes of the open option
       const det = [];
