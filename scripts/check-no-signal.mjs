@@ -38,7 +38,7 @@ export function departureOf(code) {
 
 // polls: [{ t, stop, vehicles: [{ line, route, code, live, etaSec }] }], in any order, an empty list when nothing is due.
 // Returns one row per trip × stop × threshold: { line, code, stop, after, result, signalMin }, result one of
-// live, gone (not listed any more), right, wrong, unfinished.
+// live (never scheduled again after that moment), right, wrong, unfinished.
 export function judge(polls, thresholds = THRESHOLDS) {
   const byStop = new Map();
   for (const p of [...polls].sort((a, b) => a.t - b.t)) {
@@ -56,12 +56,16 @@ export function judge(polls, thresholds = THRESHOLDS) {
     for (const [code, trip] of trips) {
       for (const after of thresholds) {
         const from = departureOf(code) + after * MIN;
-        const at = ps.find((p) => p.t >= from && p.t < from + 2 * MIN);
-        if (!at) continue; // not watched at that moment
+        if (!ps.some((p) => p.t >= from && p.t < from + 2 * MIN)) continue; // not watched at that moment
+        // The mark would show at the first answer from then on that lists the trip as scheduled. Not listed at all
+        // from then on (already due here): the mark could not show, so the trip is not counted.
         const row = { line: trip.line, code, stop, after, signalMin: null };
-        const v = at.vehicles.find((x) => x.code === code);
-        if (!v || v.live) { out.push({ ...row, result: v ? 'live' : 'gone' }); continue; }
-        const due = at.t + v.etaSec * 1000;
+        const seen = ps.filter((p) => p.t >= from).map((p) => ({ t: p.t, v: p.vehicles.find((x) => x.code === code) }))
+          .filter((x) => x.v);
+        if (!seen.length) continue;
+        const at = seen.find((x) => !x.v.live);
+        if (!at) { out.push({ ...row, result: 'live' }); continue; }
+        const due = at.t + at.v.etaSec * 1000;
         const signals = (liveAt.get(code) ?? []).filter((t) => t > at.t);
         for (const p of ps) {
           if (p.t < at.t || p.t > due + AFTER_DUE) continue;
