@@ -30,6 +30,9 @@ npm run dev:worker                               # http://localhost:8787/health
 Ο worker παίρνει μόνος του το token του citybus.gr· τοπικό KV και Durable Objects, τίποτα δεν πάει στο Cloudflare.
 Όλα τα πεδία του `.dev.vars` είναι προαιρετικά· όσα μείνουν κενά απλώς κλείνουν εκείνο το feature (503).
 
+### Scripts που μιλούν στο citybus.gr
+Το cloud του Claude Code δεν φτάνει στο citybus.gr (ο proxy το μπλοκάρει). Τα `fetch-static`, `record-fixtures` και `check-vehicle-code` τρέχουν **μόνο στον υπολογιστή σου**, με `node scripts/<όνομα>.mjs <ορίσματα>`, και δεν θέλουν token ούτε `.dev.vars`. Το `npm run dev:worker` μιλά κι αυτός στο citybus.gr από τον υπολογιστή σου. Τα αρχεία εξόδου (CSV) μένουν έξω από το repo και δεν γίνονται commit. Βήματα για Windows PowerShell, ορίσματα και όρια: `docs/TESTING.md`, «Scripts that call citybus.gr (local only)».
+
 ## 4. Secrets: ποιος έχει τι
 | Πού | Ποιος τα έχει | Εσύ |
 |---|---|---|
