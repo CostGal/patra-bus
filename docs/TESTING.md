@@ -49,6 +49,52 @@ Specs in `tests/e2e/`:
 
 Re-record with `npm run record-fixtures` (`-- --only=corfu` for one city). It scrapes the token like `fetch-static` (not written anywhere) and makes one live GET per city. Do it on a weekday, in service hours. If the answer lacks a live or a scheduled departure, it does not write and exits 1, so a night run cannot replace a good fixture. `--force` writes anyway. Afterwards run `npm run test:e2e` and commit the JSON. To change a stop, edit `tests/e2e/stops.mjs` and the names/queries in `CITY` of `smoke.spec.mjs`.
 
+## Scripts that call citybus.gr (local only)
+
+The cloud sessions of Claude Code cannot reach citybus.gr: the proxy blocks it. So every script that asks the upstream runs on a person's own computer, never in a cloud session. Do not try them from the cloud.
+
+| Script | What it asks citybus.gr | Arguments | What it writes |
+|---|---|---|---|
+| `scripts/fetch-static.mjs` | `/stops` and `/lines` (then `build-routes`, which only talks to OSRM) | `--city=corfu`, `--no-routes`, `--force` | `web/data/` (goes into a PR) |
+| `scripts/record-fixtures.mjs` | one `/stops/live/{code}` per city | `--only=patra\|corfu`, `--force` | `tests/e2e/fixtures/` (goes into a PR) |
+| `scripts/check-vehicle-code.mjs` | `/stops/live/{code}`, each stop at most every 20 s | `--minutes=30`, `--only=patra\|corfu`, `--out=<file>` | a CSV (never committed) |
+
+Two more are near them but are not upstream calls: `scripts/check-no-signal.mjs` asks our own worker (`api.projectcodehq.com`, also blocked in the cloud, also writes a CSV with `--out`), and `scripts/build-routes.mjs` asks OSRM.
+
+**Limits (CLAUDE.md, `docs/UPSTREAM-API.md`).** Only `/stops`, `/lines` and `/stops/live/{code}`: no other URL, no probing. Live is never asked faster than every 15 s per stop. The API is unofficial and they can block us, so run these on a weekday in service hours, once, and not in a loop.
+
+**No secret to set up.** None of the three needs a token, `worker/.dev.vars` or `npm install`. Each scrapes the token from the city page, keeps it in memory and never writes or prints it (CLAUDE.md rule 7). You need only Node 22 and a connection that reaches citybus.gr.
+
+### Steps on Windows (PowerShell)
+
+Use your existing clone of the repo. Do not clone again.
+
+1. Check Node: `node -v` (it must start with `v22`).
+2. Go to the clone and get `main`:
+   ```
+   cd <your clone of patra-bus>
+   git switch main
+   git pull
+   ```
+3. A script that is only on a branch (not yet merged): `git fetch origin <branch>`, then `git switch <branch>`.
+4. Make a folder for the output, outside the repo:
+   ```
+   New-Item -ItemType Directory -Force "$env:USERPROFILE\telematica-out"
+   ```
+5. Run the script with `node`, with the output in that folder:
+   ```
+   node scripts/check-vehicle-code.mjs --minutes=30 "--out=$env:USERPROFILE\telematica-out\vehicle-code.csv"
+   ```
+   Ctrl+C stops early and still prints the summary. `fetch-static` and `record-fixtures` have no `--out`: they write inside the repo, and that is meant for a PR.
+6. Look at the result. A CSV stays in `telematica-out`: give the numbers or the file to the card or the Slack thread, never to a commit. Before every commit, `git status` must show no `.csv` file.
+7. Go back to `main` when done: `git switch main`.
+
+Notes:
+- Run the scripts as `node scripts/<name>.mjs <arguments>`, not as `npm run <name> -- <arguments>`. `check-vehicle-code` has no npm script, and in PowerShell `npm run x -- --flag` often loses the `--`, so the flag never reaches the script.
+- Quote an argument that holds a path (`"--out=..."`), so a space in it does not split it.
+- No personal path or user name in a doc, a PR or a commit: write `$env:USERPROFILE` (PowerShell) or `%USERPROFILE%` (cmd), not the real path.
+- The same steps hold for every new script that lives on a branch.
+
 ## Demo mode
 
 Open `http://localhost:8080/` after `npm run dev:web`. No worker is needed.
