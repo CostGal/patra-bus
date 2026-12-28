@@ -69,7 +69,7 @@ Two more are near them but are not upstream calls: `scripts/check-no-signal.mjs`
 
 Use your existing clone of the repo. Do not clone again.
 
-1. Check Node: `node -v` (it must start with `v22`).
+1. Check Node: `node -v` (it must be 22 or newer).
 2. Go to the clone and get `main`:
    ```
    cd <your clone of patra-bus>
