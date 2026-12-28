@@ -39,6 +39,15 @@ test('an unmatched live bus of the same route near the due time makes it wrong; 
   assert.deepEqual(only(withOther('6012')), ['right']);
 });
 
+test('a bus already due at the stop is not counted', () => {
+  assert.deepEqual(only(watch((m) => (m <= 3 ? [bus({ etaSec: eta(m, 3), live: true })] : []))), []);
+});
+
+test('the mark counts from the first answer that lists the trip as scheduled, also after a hole or a lost signal', () => {
+  assert.deepEqual(only(watch((m) => (m >= 7 && m <= 10 ? [bus({ etaSec: eta(m) })] : []))), ['right']);
+  assert.deepEqual(only(watch((m) => (m <= 10 ? [bus({ etaSec: eta(m), live: m < 7 })] : []))), ['right']);
+});
+
 test('a watch that stops early or has a hole is unfinished, not right', () => {
   const polls = watch((m) => (m <= 10 ? [bus({ etaSec: eta(m) })] : []));
   assert.deepEqual(only(polls.slice(0, 12)), ['unfinished']);
@@ -46,7 +55,7 @@ test('a watch that stops early or has a hole is unfinished, not right', () => {
 });
 
 test('summary leaves out the unfinished; the CSV keeps empty answers and codes as strings', () => {
-  const rows = ['right', 'wrong', 'live', 'gone', 'unfinished'].map((result) => ({ after: 5, result, signalMin: 2 }));
+  const rows = ['right', 'wrong', 'live', 'live', 'unfinished'].map((result) => ({ after: 5, result, signalMin: 2 }));
   const [s] = summary(rows, [5]);
   assert.deepEqual([s.trips, s.marked, s.markedShare, s.rightShare], [4, 2, 0.5, 0.5]);
   const polls = [{ t: 1, stop: '093', vehicles: [] }, { t: 2, stop: '093', vehicles: [bus({ etaSec: 60 })] }];
