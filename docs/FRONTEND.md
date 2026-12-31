@@ -122,7 +122,7 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   shops in Overture Maps. Built by `npm run build-addresses` (Corfu: `build-search`, above), committed, loaded only when someone
   searches a street with a number. On 2026-12-22, with a fifth of the shops held out: Patras half within 15 m, 81% within
   100 m, no answer for about 3 in 10. Corfu on 2026-12-31, the same way, asking as the shops write it: a spot for the number in
-  about 7 of 10 (before `build-search` 4 of 10), nothing at all in 1 of 10 (before 2); of the sure spots 3 in 4 within 50 m. It holds no shop name or phone.
+  about 7 of 10 (before `build-search` 4 of 10), nothing at all in 1 of 10 (before 3); of the sure spots 3 in 4 within 50 m. It holds no shop name or phone.
 - `timetable.json` (Patras only, `loadTimetable()`): departures from the first stop of each route, per kind of day. Built by
   `node scripts/build-timetable.mjs` from `scripts/timetables/patras.json`, which was read by hand from the operator's pages
   on 2026-12-24. **By hand, too:** the end of the holiday service (assumed 7/1/2027), the public holidays without a notice
