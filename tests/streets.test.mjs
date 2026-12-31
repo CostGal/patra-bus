@@ -6,7 +6,8 @@ import { foldWords, matchScore, prefixTypos } from '../web/js/fuzzy.js';
 import { ownPlaces, joinPlaces, searchPlaces } from '../web/js/geocode.js';
 import { buildIndex, searchStops } from '../web/js/data.js';
 import { groupStreets } from '../scripts/build-streets.mjs';
-import { CITIES } from '../web/js/cities.js';
+import { CITIES, setActiveCity } from '../web/js/cities.js';
+import { nameFit, streetWords } from '../scripts/build-search.mjs';
 
 const read = (f) => JSON.parse(readFileSync(new URL(`../web/data/${f}`, import.meta.url), 'utf8'));
 const realFetch = globalThis.fetch;
@@ -76,4 +77,32 @@ test('committed files: inside the city, enough of them', () => {
     assert.ok(streets.length >= min, file);
     for (const [name, lat, lng] of streets) assert.ok(name && lat >= south && lat <= north && lng >= west && lng <= east, `${file} ${name}`);
   }
+});
+
+test('Corfu: a street is found under the names people use, and its number with it', async () => {
+  setActiveCity('corfu');
+  try {
+    globalThis.fetch = async (url) => ({ ok: true, json: async () => read(`corfu/${/(streets|addresses)\.json$/.exec(String(url))[0]}`) });
+    const first = async (q) => (await ownPlaces(q))[0];
+    for (const q of ['Μητροπολίτου Μεθοδίου', 'Πολυχρονίου Κωνσταντά', 'Φιλαρμονικής', 'Κώστα Γεωργάκη', 'Gerasimou Markora']) assert.ok((await first(q))?.road, q);
+    for (const q of ['Πολυχρονίου Κωνσταντά 13', 'Leof. Alexandras 36', 'Εθνική Παλαιοκαστρίτσας 45', 'Πολυλά Ιακώβου 24', 'Καποδιστρίου 20']) assert.match((await first(q)).name, /\d$/, q);
+  } finally { setActiveCity('patra'); }
+});
+
+test('more words typed than the name has: the street is offered, never as a sure address', async () => {
+  const [p] = await ownPlaces('Πανεπιστημίου Πατρέων 226');
+  assert.equal(p.name, 'Πανεπιστημίου 226');
+  assert.equal(p.approx, true);
+});
+
+test('joinPlaces: a street found under another name is not listed again under the name of the map', () => {
+  const own = [{ kind: 'place', name: 'Πολυχρονίου Κωνσταντά', street: 'Πολ. Κωνσταντά', subtitle: 'Οδός', lat: 39.62, lng: 19.91, road: true }];
+  const out = joinPlaces(own, [{ kind: 'place', name: 'Πολ. Κωνσταντά', subtitle: 'Οδός · Κέρκυρα', lat: 39.62, lng: 19.91, road: true }]);
+  assert.deepEqual(out.map((p) => [p.name, p.subtitle, p.street]), [['Πολυχρονίου Κωνσταντά', 'Οδός · Κέρκυρα', undefined]]);
+});
+
+test('nameFit: spellings of one street fit, different streets do not', () => {
+  const fit = (a, b) => nameFit(streetWords(a), streetWords(b)) != null;
+  for (const [a, b] of [['Κώστα Γεωργάκη', 'Γεωργάκη Κώστα'], ['Polychroniou Konstanta', 'Πολ. Κωνσταντά'], ['Μητροπολίτου Μεθοδίου', 'Μεθοδίου'], ['EO Palaiokastritsas', 'Κέρκυρας - Παλαιοκαστρίτσας']]) assert.ok(fit(a, b), `${a} = ${b}`);
+  for (const [a, b] of [['Ιωάννου Θεοτόκη', 'Νικηφόρου Θεοτόκη'], ['Σολωμού', '1η Πάροδος Σολωμού'], ['Κωνσταντά', 'Κωνσταντίνου Ζαβιτσιάνου'], ['Αγίας Θεοδώρας', 'Αγίων Θεοδώρων'], ['Πλατεία Θεοτόκη', 'Γεωργίου Θεοτόκη']]) assert.ok(!fit(a, b), `${a} ≠ ${b}`);
 });
