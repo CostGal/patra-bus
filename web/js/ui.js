@@ -114,12 +114,14 @@ export function fitCardName(title, head, text = title.textContent) {
 // ---- cardHead: the header of a card with a short, fixed title (TEL-350, UI-PROTOCOL U2–U5) ----
 // The kit's .card-head and .card-head-up (css/ui-kit.css): an empty slot · the title, 17 px, centred · ✕. Halfway from
 // mid to up the title moves to its own row, 24 px, in a short blur (U4, U10); towards up it grows as a transform (U8).
-// Nothing runs per frame. Returns { el, destroy }: the view calls destroy() when it closes.
-export function cardHead({ title, closeLabel, onClose }) {
+// With onBack the empty slot is a back button. Nothing runs per frame. Returns { el, destroy }: the view calls destroy()
+// when it closes.
+export function cardHead({ title, closeLabel, onClose, backLabel, onBack }) {
   const titleEl = h('h1', { class: 'card-title' }, title);
   const closeBtn = h('button', { type: 'button', class: 'btn round g-circle', 'aria-label': closeLabel, title: closeLabel, onclick: onClose }, icon('close'));
+  const left = onBack ? h('button', { type: 'button', class: 'btn round g-circle', 'aria-label': backLabel, title: backLabel, onclick: onBack }, icon('back')) : h('span', { 'aria-hidden': 'true' });
   // low ends under this row (js/sheet.js)
-  const el = h('header', { class: 'card-head card-head-up', 'data-peek-end': '' }, h('span', { 'aria-hidden': 'true' }), titleEl, closeBtn);
+  const el = h('header', { class: 'card-head card-head-up', 'data-peek-end': '' }, left, titleEl, closeBtn);
   const sheetEl = document.getElementById('sheet');
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const setUp = (on) => {

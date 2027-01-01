@@ -48,6 +48,9 @@
 .tripv-card.is-open { border: 2px solid var(--primary); padding: calc(var(--space-4) - 1px); }
 .tripv-card-head { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; margin: 0; padding: 0; border: 0; background: none;
   color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.tripv-card:not(.is-open) { padding: 0; } /* the inset is the button's: the whole closed card is tapped, not a 22 px row */
+.tripv-card:not(.is-open) .tripv-card-head { padding: var(--space-4); border-radius: inherit; }
+.tripv-card:not(.is-open) .tripv-card-head:focus-visible { outline-offset: -2px; }
 .tripv-card.is-open .tripv-card-head { cursor: default; }
 .tripv-card-head:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: var(--radius-md); }
 .tripv-rec { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-2); }

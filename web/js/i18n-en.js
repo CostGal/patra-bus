@@ -8,6 +8,7 @@ import { PAIRS as TRIP_PAIRS } from './i18n-en-trip.js';
 import { PAIRS as INSTALL_PAIRS } from './i18n-en-install.js';
 import { PAIRS as DEV_PAIRS } from './i18n-en-dev.js';
 import { PAIRS as PRIVACY_PAIRS } from './i18n-en-privacy.js';
+import { PAIRS as TIMES_PAIRS } from './i18n-en-times.js';
 
 const PAIRS = [
   // ---- shared: arrivals, status, common controls ----
@@ -95,6 +96,18 @@ const PAIRS = [
   ['Φίλτρο γραμμής', 'Line filter'],
   ['Δεν φορτώθηκαν οι αφίξεις', 'Could not load arrivals'],
   ['Καμία προγραμματισμένη άφιξη αυτή τη στιγμή', 'No arrivals scheduled right now'],
+  // the next buses by the timetable (js/next-bus.js, TEL-513)
+  ['Καμία άφιξη αυτή τη στιγμή', 'No arrivals right now'],
+  ['Για σήμερα τέλος', 'No more buses today'],
+  ['Επόμενα με το πρόγραμμα', 'Next by the timetable'],
+  ['Αύριο με το πρόγραμμα', 'Tomorrow by the timetable'],
+  ['{day}, με το πρόγραμμα', '{day}, by the timetable'],
+  ['Σήμερα εορταστικά δρομολόγια', 'Holiday timetable today'],
+  ['Σήμερα δρομολόγια Σαββάτου', 'Saturday timetable today'],
+  ['Σήμερα δρομολόγια Κυριακής', 'Sunday timetable today'],
+  ['Σήμερα σχεδόν κανένα λεωφορείο', 'Almost no buses today'],
+  ['περίπου {clock}', 'about {clock}'],
+  ['Μπορεί να λείπουν ώρες: {lines}', 'Some times may be missing: {lines}'],
   ['Η λίστα ανανεώνεται αυτόματα.', 'The list refreshes automatically.'],
   ['Εμφάνιση όλων των γραμμών', 'Show all lines'],
   ['Δεδομένα προσομοίωσης (demo): δεν είναι πραγματικά λεωφορεία.', 'Demo data: these are not real buses.'],
@@ -316,4 +329,4 @@ const PAIRS = [
 ];
 
 // Feature-owned pair lists live in their own files (one owner each, no merge conflicts): same format as PAIRS.
-export const EN = new Map([...PAIRS, ...REPORT_PAIRS, ...WELCOME_PAIRS, ...SETUP_PAIRS, ...HOME_PAIRS, ...TRIP_PAIRS, ...INSTALL_PAIRS, ...DEV_PAIRS, ...PRIVACY_PAIRS]);
+export const EN = new Map([...PAIRS, ...REPORT_PAIRS, ...WELCOME_PAIRS, ...SETUP_PAIRS, ...HOME_PAIRS, ...TRIP_PAIRS, ...INSTALL_PAIRS, ...DEV_PAIRS, ...PRIVACY_PAIRS, ...TIMES_PAIRS]);

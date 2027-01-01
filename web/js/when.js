@@ -22,7 +22,7 @@ export function whenText(when) {
   return when.mode === 'arrive' ? t('Φτάσε ως {clock}', { clock }) : t('Φύγε στις {clock}', { clock });
 }
 // The line over the options: «Δευτέρα 28/12», and the service when it is not the usual one of that weekday.
-const SERVICE = { holiday: N_('Εορταστικά δρομολόγια'), saturday: N_('Δρομολόγια Σαββάτου'), sunday: N_('Δρομολόγια Κυριακής'), none: N_('Σχεδόν κανένα λεωφορείο') };
+export const SERVICE = { holiday: N_('Εορταστικά δρομολόγια'), saturday: N_('Δρομολόγια Σαββάτου'), sunday: N_('Δρομολόγια Κυριακής'), none: N_('Σχεδόν κανένα λεωφορείο') };
 export function dayText(service) {
   const day = `${dayFmt(service.ymd, { weekday: 'long' })} ${dm(service.ymd)}`;
   const extra = !service.natural && SERVICE[service.use];
@@ -35,7 +35,7 @@ export function daysFrom(tt, now = Date.now()) {
 }
 
 // A pick-one row, coded as the ☰ menu's theme row (js/app.js): rebuilt on every choice, which is what moves the lens.
-function pickRow(label, options, value, onPick) {
+export function pickRow(label, options, value, onPick) {
   const row = h('div', { class: 'theme-row', role: 'radiogroup', 'aria-label': label });
   const paint = (cur, focus) => {
     row.replaceChildren(...options.map(([v, main, sub]) => h('button', {

@@ -32,6 +32,7 @@ Specs in `tests/e2e/`:
 - `freshness.spec.mjs`: a LIVE tile with old data stops looking LIVE.
 - `forced-colors.spec.mjs`: LIVE and scheduled still differ in high-contrast mode.
 - `tap-targets.spec.mjs`: small controls still have a 44 px tap area.
+- `a11y.spec.mjs`: what a screen reader and a keyboard find (names on the map, focus after «Ξεκίνα», trip cards that say LIVE or ΠΡΟΓΡ.).
 
 ### No network
 
