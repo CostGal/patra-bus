@@ -3,7 +3,7 @@
 // Only street, number and point are kept: no shop name, phone or anything else. No citybus call happens here.
 // Licences of the source rows: CDLA-Permissive-2.0, Apache-2.0, CC0-1.0 (credit in Settings, settings-view.js).
 //
-// Usage: node scripts/build-addresses.mjs [--city=corfu] [--dry]
+// Usage: node scripts/build-addresses.mjs [--dry]   (Corfu: build-search.mjs)
 import { readFile, writeFile, rename } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { city, dataDir, setActiveCity, DEFAULT_CITY } from '../web/js/cities.js';
@@ -19,7 +19,7 @@ const OUTLIER_M = 300; // a number this far from where its neighbours put it is 
 // "Κορίνθου 121, Πάτρα 262 21" → { street: 'Κορίνθου', num: 121 }; null when there is no street with a number.
 export function parseAddress(text) {
   const first = String(text || '').split(/[,&(+;]|\s(?:και|kai|and)\s/iu)[0].trim();
-  const m = /^(.*?\p{L}.*?)[\s.]+(\d{1,3})\p{L}?(?=$|[\s/-])/u.exec(first);
+  const m = /^(.*?\p{L}.*?)[\s.]+(\d{1,3})\p{L}?(?=$|[\s/-])(?!\s\d\d(?!\d))/u.exec(first);
   if (!m || !/\p{L}{3}/u.test(m[1])) return null;
   const num = parseInt(m[2], 10);
   return num ? { street: m[1].trim(), num } : null;
@@ -30,14 +30,22 @@ const at = (p) => ({ lat: p[1], lng: p[2] });
 
 // rows: [{ address, lat, lng }] → { key: [[num, lat, lng], …] }, wrong pins dropped.
 export function buildStreets(rows) {
-  const byStreet = new Map();
+  const parsed = [];
   for (const r of rows) {
     const a = parseAddress(r.address);
     if (!a) continue;
     const key = streetKey(latinToGreek(a.street) ?? a.street);
-    if (key.length < 3) continue;
-    const nums = byStreet.get(key) || byStreet.set(key, new Map()).get(key);
-    (nums.get(a.num) || nums.set(a.num, []).get(a.num)).push(r);
+    if (key.length >= 3) parsed.push({ key, num: a.num, lat: r.lat, lng: r.lng });
+  }
+  return buildPoints(parsed);
+}
+
+// The same from rows whose street is already known: [{ key, num, lat, lng }].
+export function buildPoints(rows) {
+  const byStreet = new Map();
+  for (const r of rows) {
+    const nums = byStreet.get(r.key) || byStreet.set(r.key, new Map()).get(r.key);
+    (nums.get(r.num) || nums.set(r.num, []).get(r.num)).push(r);
   }
   const out = {};
   for (const [key, nums] of [...byStreet].sort(([a], [b]) => (a < b ? -1 : 1))) {
@@ -103,6 +111,7 @@ export async function readRows(urls, box, columns) {
 async function main() {
   const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1];
   setActiveCity(arg('city') || DEFAULT_CITY);
+  if (city().id === 'corfu') throw new Error('Corfu: npm run build-search -- --city=corfu (it joins the spellings of each street)');
   const { release, urls } = await latestFiles();
   const rows = (await readRows(urls, city().bbox, ['confidence', 'addresses']))
     .filter((r) => r.confidence >= MIN_CONFIDENCE)

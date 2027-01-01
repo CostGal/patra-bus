@@ -1,7 +1,10 @@
 // The trip view wired into the app (TEL-294): a place in the search opens #/trip, plan() in js/app.js finds the start.
 // Rule 6 (CLAUDE.md): the start (your location) is never in the URL or in storage; it goes only to OSRM at 5 decimals.
 // The mocks block OSRM, so walks fall back to the on-device estimate; the requests themselves are still seen here.
+import { readFileSync } from 'node:fs';
 import { test, expect } from './mock.mjs';
+import { buildIndex } from '../../web/js/data.js';
+import { boardAt, dataAt, msOf } from '../../web/js/timetable.js';
 
 const START = /38\.2466|21\.7346/; // the test position below, and the demo start (Πλ. Γεωργίου)
 const PLACE = { name: 'Δοκιμή', subtitle: '', lat: 38.289, lng: 21.785, city: 'patras' };
@@ -62,6 +65,43 @@ test.describe('trip, with location', () => {
     await expect(less).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
   });
 
+  test('⇅ turns the trip round: from the stop to you, the start in no URL, and back again (TEL-506)', async ({ page }) => {
+    const asked = watchStart(page);
+    await page.goto('/?demo#/trip?stop=1011');
+    const swap = page.getByRole('button', { name: 'Αλλαγή κατεύθυνσης' });
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    const first = page.locator('.tripv-step').first();
+    const there = await first.textContent();
+    await swap.click();
+    await expect(page.locator('.tripv-back')).toContainText('Προς: τη θέση σου');
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    await expect(first).not.toHaveText(there);
+    await expect(page.locator('.tripv-steps')).toContainText('ως τη θέση σου');
+    await expect(page.locator('.tripv-go')).toHaveCount(0); // you are not at the start: no step by step
+    expect(page.url()).not.toMatch(START);
+    for (const u of asked) expect(new URL(u).hostname).toBe('routing.openstreetmap.de');
+    await swap.click();
+    await expect(page.locator('.tripv-back')).toBeHidden();
+    await expect(page.locator('.tripv-go')).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('⇅ on a small phone: a long name gives way, the end and the three pills stay in sight (TEL-506)', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(`/?demo#/trip?lat=38.28800&lng=21.78800&name=${encodeURIComponent('Πανεπιστημιακό Γενικό Νοσοκομείο Πατρών Παναγία η Βοήθεια')}`);
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    // Arial's widths are close to a phone's font; CI's own system-ui is DejaVu Sans, wider than any phone's, and there the third pill wraps
+    await page.addStyleTag({ content: ':root { --font: Arial, "Liberation Sans", sans-serif !important; }' });
+    await page.locator('.tripv-swap').click();
+    const to = page.locator('.tripv-back-to');
+    await expect(to).toHaveText('· Προς: τη θέση σου');
+    const box = await to.boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    await expect(chips(page).first()).toBeVisible({ timeout: 15_000 });
+    const tops = await page.locator('.tripv-pill:visible').evaluateAll((els) => els.map((e) => e.offsetTop)); // not the drawn box: the pressed one is still springing back
+    expect(tops).toHaveLength(3);
+    expect(new Set(tops).size).toBe(1);
+  });
+
   test('a chosen time (TEL-174): the panel, clocks instead of minutes, no live request; «Τώρα» goes back', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-12-28T08:00:00+02:00'));
     await page.goto('/?demo#/trip?stop=1011');
@@ -91,6 +131,68 @@ test.describe('trip, with location', () => {
     await mode('Τώρα').click();
     await expect(btn).toHaveText('Τώρα');
     await expect(page.locator('.tripv-go')).toBeVisible();
+  });
+
+  test('no bus soon (TEL-508): the next one, and one tap plans for its time; none today; next to a walk', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-28T10:00:00+02:00'));
+    await page.goto('/?demo=nobus#/trip?stop=1011');
+    const next = page.locator('.tripv-next');
+    await expect(next).toContainText('Δεν έχει λεωφορείο τώρα', { timeout: 15_000 });
+    await expect(next).toContainText('16:14');
+    await expect(next).toContainText('από «Ερμού» · φτάνεις περίπου 16:41');
+    await expect(page.locator('.tripv-title')).toHaveText('Επόμενο στις 16:14');
+    await expect(chips(page)).toHaveCount(0); // no card without a time
+    await next.getByRole('button', { name: 'Δες αυτή τη διαδρομή' }).click();
+    await expect(page.locator('.tripv-whenbtn')).toHaveText('Φύγε στις 15:40');
+    await expect(page.locator('.tripv-card.is-open .tripv-count')).toHaveText(/^~?1[56]:\d\d$/, { timeout: 15_000 });
+    await expect(next).toHaveCount(0);
+
+    await page.goto('/?demo=nobus-last#/trip?stop=1011');
+    await expect(page.locator('.tripv-state')).toContainText('Δεν έχει άλλο λεωφορείο σήμερα', { timeout: 15_000 });
+    await page.locator('.tripv-state button').click();
+    await expect(page.locator('.tripv-when')).toBeVisible();
+
+    await page.goto('/?demo=nobus-walk#/trip?stop=1011');
+    await expect(page.locator('.tripv-title')).toHaveText(/^Με τα πόδια/, { timeout: 15_000 });
+    await expect(chips(page)).toHaveCount(1);
+    await expect(next.getByRole('button')).toBeInViewport({ ratio: 1 }); // whole at mid
+  });
+
+  test('a real trip on 25/12 (TEL-511): the timetable reaches the plan, the next bus comes from it and one tap plans for it', async ({ page }) => {
+    await page.context().setGeolocation({ latitude: 38.25381, longitude: 21.74179 });
+    await page.clock.setFixedTime(new Date('2026-12-25T16:00:00+02:00'));
+    await page.route(/\/api\/patra\/live\//, (r) => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ fetchedAt: Date.parse('2026-12-25T16:00:00+02:00'), vehicles: [] }) }));
+    await page.goto(`/#/trip?lat=38.26745&lng=21.75787&name=${encodeURIComponent('Πανεπιστημίου 226')}`);
+    await expect(page.locator('.tripv')).toContainText('Δεν έχει λεωφορείο τώρα', { timeout: 15_000 });
+    await expect(page.locator('.tripv')).toContainText(/601\s*~22:1\d/);
+    await page.locator('.tripv').getByRole('button', { name: /Δες/ }).first().click();
+    await expect(page.locator('.tripv-whenbtn')).toHaveText(/^Φύγε στις 21:4\d/);
+    await expect(page.locator('.tripv-card.is-open .tripv-count')).toHaveText(/^~?22:1\d$/);
+  });
+
+  test('a small phone (320×568): the time panel shows its whole button, and nothing sticks out of the card', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.clock.setFixedTime(new Date('2026-12-28T10:00:00+02:00'));
+    await page.goto('/?demo&debug#/trip?stop=149');
+    await page.locator('.tripv-whenbtn').click({ timeout: 15_000 });
+    await expect(page.locator('.wh-go')).toBeInViewport({ ratio: 1 });
+    await page.locator('.wh-go').click();
+    const card = page.locator('.tripv-card.is-open');
+    await expect(card.locator('.tripv-flag')).toBeVisible({ timeout: 15_000 });
+    const [c, f] = [await card.boundingBox(), await card.locator('.tripv-flag').boundingBox()];
+    expect(f.x + f.width).toBeLessThanOrEqual(c.x + c.width - 16); // the card's own inset
+    // the whole title, with the time, at mid (one line, 14 px at the least) and at up (24 px, two lines at most): U4
+    await page.addStyleTag({ content: ':root { --font: Arial, "Liberation Sans", sans-serif !important; }' }); // CI's own font is wider than a phone's
+    const title = page.locator('.tripv-title');
+    const whole = () => title.evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 1);
+    for (const [state, sizes, height] of [['full', [24], 58], ['half', [14, 15, 16, 17], 20]]) {
+      await page.evaluate((x) => window.__app.sheet.snap(x), state);
+      await expect(page.locator('.tripv-head')).toHaveClass(state === 'full' ? /is-up/ : /^(?!.*is-up)/);
+      await expect(title).toHaveText(/^Φύγε περίπου στις \d\d:\d\d$/);
+      expect(sizes).toContain(await title.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)));
+      expect(await title.evaluate((e) => e.offsetHeight)).toBeLessThanOrEqual(height);
+      expect(await whole(), state).toBe(true);
+    }
   });
 
   test('step by step hides «Λιγότερο περπάτημα», and back brings it back (TEL-499)', async ({ page }) => {
@@ -219,6 +321,59 @@ test.describe('trip on the map', () => {
     const after = (await calls(page)).slice(n);
     expect(after.some((x) => x.k === 'setMarkers' && x.id === 'trip')).toBe(true);
     expect(await rides()).not.toBe(was);
+  });
+
+  // TEL-511: the first card is the timetable's (202 first); then the stops say that the 303 is live, so it goes first.
+  const openThenLive = async (page) => {
+    const read = (f) => JSON.parse(readFileSync(new URL(`../../web/data/${f}`, import.meta.url), 'utf8'));
+    const data = buildIndex(read('stops.json'), read('lines.json'), read('routes.json')), tt = read('timetable.json');
+    const now = msOf('2027-01-12', 11 * 60 + 20), board = boardAt(dataAt(data, tt, now), tt, now, now + 75 * 60000);
+    let answer;
+    const gate = new Promise((r) => { answer = r; });
+    await page.route(/\/api\/patra\/live\//, async (r) => {
+      const code = r.request().url().split('/').pop();
+      await gate;
+      const vehicles = (await board(code)).vehicles.map((v) => {
+        const rt = data.routeByCode.get(v.routeCode);
+        if (rt.lineCode !== '303') return v;
+        const start = v.etaSec - rt.legSec.slice(0, rt.stops.indexOf(code)).reduce((a, b) => a + b, 0); // one vehicle code per trip
+        return { ...v, live: true, lat: 38.22, lng: 21.74, vehicleCode: `V${v.routeCode}${Math.round(start / 60)}` };
+      });
+      await r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ fetchedAt: now, vehicles }) }).catch(() => {});
+    });
+    await page.context().setGeolocation({ latitude: 38.220762, longitude: 21.737198 });
+    await page.clock.setFixedTime(new Date(now));
+    await page.goto('/?debug#/');
+    await page.waitForFunction(() => window.__app?.map);
+    await spyMap(page);
+    await page.evaluate(() => { location.hash = '#/trip?lat=38.26745&lng=21.75787&name=D'; });
+    await expect(page.locator('.tripv-card.is-open')).toContainText('202');
+    return answer;
+  };
+  const rides = async (page) => (await calls(page)).filter((x) => x.k === 'setOverlay').map((x) => x.fc).join('|');
+
+  test('the live answers put another option first: it opens, with its title, map and «Ξεκίνα» (TEL-511)', async ({ page }) => {
+    const answer = await openThenLive(page);
+    const was = await rides(page), n = (await calls(page)).length;
+    answer();
+    const first = page.locator('.tripv-card').first();
+    await expect(first).toContainText('303');
+    await expect(first).toHaveClass(/is-open/);
+    await expect(page.locator('.tripv-card.is-open')).toHaveCount(1);
+    await expect(page.locator('.tripv-peek')).toContainText('303');
+    expect(await rides(page)).not.toBe(was);
+    expect((await calls(page)).slice(n).some((x) => x.k === 'fitTo')).toBe(true);
+    await page.locator('.tripv-go').click();
+    await expect(page.locator('.tripv-peek')).toContainText('303');
+  });
+
+  test('the user touched the card before the live answers: the open option stays (TEL-511)', async ({ page }) => {
+    const answer = await openThenLive(page);
+    await page.locator('.tripv-card.is-open .tripv-card-head').click();
+    answer();
+    await expect(page.locator('.tripv-card').first()).toContainText('303');
+    await expect(page.locator('.tripv-card.is-open')).toContainText('202');
+    await expect(page.locator('.tripv-peek')).toContainText('202');
   });
 
   test('leaving the trip clears every trip- overlay and the trip markers', async ({ page }) => {

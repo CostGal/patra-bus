@@ -80,11 +80,22 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   the query gets `exact: true` and goes first; then the search list shows «Τόποι» above «Στάσεις», unless a
   stop's name starts with the query or its code is the query (TEL-161).
 - **A chosen time** (TEL-174): `when.js` (the panel, opened by `trip-view.js`) and `timetable.js` (pure: which service runs
-  on a day, and `planAt()`, which feeds `planTrips()` the timetable in place of the live answer). No live request is made.
+  on a day, and `planAt()`). `trip-search.js` (pure) looks at every stop within 800 m of both ends and at every bus around
+  the time, forwards or backwards, and `buildDirect()` / `buildTransfer()` of `trip.js` make its trips itineraries. No live request is made.
+  «Τώρα» (TEL-511): `app.js` hands `planTrips()` the file (`timetable`) and the tools that read it (`paper`), because those import
+  `trip.js`. The buses of the day are searched first, up to 5 stops are asked where the best trips are boarded, and
+  `withPaper()` corrects or removes buses by the answers. On the first plan the timetable's trips are shown before the
+  stops answer, and a round of questions waits 4 s at most. No bus within 90′: reason `no-bus-now` and `nextBus`.
 - **The whole timetable** (TEL-450): `times-view.js` draws it, `line-times.js` (pure) says which routes and which return number
   make up a line (`GROUPS`, by hand) and which date each day tab shows. A new route in `timetable.json` needs a place in `GROUPS`
   (`tests/line-times.test.mjs` fails without it).
-- **Step by step**: `guide.js` (opened by `trip-view.js`; compares the position with the stops on the device, polls one stop at a time).
+- **Step by step**: `guide.js` (opened by `trip-view.js`; compares the position with the stops on the device, polls the stop
+  where you wait, then the one where you get off and, with a change ahead, the next bus's: two at most).
+  When the trip goes wrong (TEL-514) `trip-rescue.js` (pure) judges it from those answers: `follow()` / `stateOf()` one bus,
+  `changeNow()` / `judge()` the change, `planOnBoard()` other routes from inside the bus, `offers()` the one or two rows shown.
+  It says a bus has passed only after two answers without it, and marks what it is not sure of («Μάλλον», «ΠΡΟΓΡ.»).
+  `makeTripRescue()` in `app.js` hands it the network: asked once per trouble or on a tap, never on every position.
+  The trip never changes without a tap.
 - **Vehicle**: `bus-view.js`, `data.js` (loads stops, lines, routes; search ranking).
 - **Storage, settings, share**: `store.js` (the main blob), `settings-view.js`, `share.js` (Web Share, else clipboard),
   `usage.js` (anonymous counts), `stats-ask.js` (asks once before them, TEL-501), `app-update.js` («update the app» when older than the worker's `minApp`, TEL-286).
@@ -107,8 +118,10 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   A stop OSRM snaps to the wrong one of two roads gets the right road's direction in `scripts/snap-hints.json` (OSRM
   `bearings`, route calls only), with the reason next to it.
 - `streets.json` (TEL-497): every street name with its middle (`[name, lat, lng]`), OpenStreetMap's roads through Overture
-  Maps. Built by `npm run build-streets` (`-- --city=corfu`), committed, loaded when the search opens (about 31 KB for
-  Patras).
+  Maps. Built by `npm run build-streets`, committed, loaded when the search opens (about 31 KB for Patras). Corfu's is built
+  by `npm run build-search -- --city=corfu`, together with its `addresses.json`: it matches each shop's address to the street
+  of the map with such a name next to the shop, so a street may have a 4th item, its other names, and 14 streets the map
+  does not name come from the shops.
 - `houses/14/{x}/{y}.pbf` (TEL-497): the houses OpenStreetMap lacks (Microsoft's footprints through Overture Maps, ODbL),
   as small vector tiles, so the phone loads only what is on screen (at most 52 KB a tile). Built by `npm run build-houses`
   (`-- --city=corfu`), committed, drawn by `addHouses()` in `map-style.js` like the map's own buildings. A tile with no such
@@ -121,9 +134,10 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   be searched (`extra-places.js`; about 9 KB for Patras over the network). Loaded when the search opens; they come after
   Photon's answers and send nothing to anyone.
 - `addresses.json` (TEL-497): known house numbers per street (`number, lat × 1e5, lng × 1e5, …`), from the addresses of
-  shops in Overture Maps. Built by `npm run build-addresses` (`-- --city=corfu`), committed, loaded only when someone
+  shops in Overture Maps. Built by `npm run build-addresses` (Corfu: `build-search`, above), committed, loaded only when someone
   searches a street with a number. On 2026-12-22, with a fifth of the shops held out: Patras half within 15 m, 81% within
-  100 m, no answer for about 3 in 10; Corfu 19 m, 75%, about 4 in 10. It holds no shop name or phone.
+  100 m, no answer for about 3 in 10. Corfu on 2026-12-31, the same way, asking as the shops write it: a spot for the number in
+  about 7 of 10 (before `build-search` 4 of 10), nothing at all in 1 of 10 (before 3); of the sure spots 3 in 4 within 50 m. It holds no shop name or phone.
 - `timetable.json` (Patras only, `loadTimetable()`): departures from the first stop of each route, per kind of day. Built by
   `node scripts/build-timetable.mjs` from `scripts/timetables/patras.json`, which was read by hand from the operator's pages
   on 2026-12-24. **By hand, too:** the end of the holiday service (assumed 7/1/2027), the public holidays without a notice
