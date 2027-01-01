@@ -129,6 +129,14 @@ function position(r, elapsedSec) {
   return { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f };
 }
 
+// ?demo=late (TEL-514): when step by step starts, the buses of the trip's first line fall behind, up to 12 minutes within
+// the first minute, so «late», a lost change and the other routes can be seen.
+let late = null; // { route, from }
+export function demoLate(route, now = Date.now(), search = globalThis.location?.search || '') {
+  if (route && !late && new URLSearchParams(search).get('demo') === 'late') late = { route: String(route), from: now };
+}
+const lateMs = (route, now) => (late?.route === route ? Math.min(12 * 60000, Math.max(0, now - late.from) * 12) : 0);
+
 // Same shape as fetchLive's LiveResult. Returns null until demoReady() has resolved true.
 export function demoLive(code, now = Date.now()) {
   if (!model) return null;
@@ -136,15 +144,16 @@ export function demoLive(code, now = Date.now()) {
   if (!occ) return noServiceResult(now);
   const raw = [];
   for (const { r, i } of occ) {
+    const behind = lateMs(r.code, now);
     const H = r.headwaySec * 1000;
     const arrOff = r.off[i] * 1000;
-    let k = Math.ceil((now - r.phaseSec * 1000 - arrOff) / H);
+    let k = Math.ceil((now - behind - r.phaseSec * 1000 - arrOff) / H);
     for (let n = 0; n < MAX_PER_ROUTE; n++, k++) {
       const dep = r.phaseSec * 1000 + k * H;
-      const eta = Math.max(0, Math.round((dep + arrOff - now) / 1000));
+      const eta = Math.max(0, Math.round((dep + arrOff + behind - now) / 1000));
       if (eta > LOOKAHEAD_SEC) break;
       const live = dep <= now && eta <= LIVE_HORIZON_SEC;
-      const pos = live ? position(r, (now - dep) / 1000) : null;
+      const pos = live ? position(r, Math.max(0, now - dep - behind) / 1000) : null;
       raw.push({
         lineCode: r.lineCode, lineName: r.lineName, routeCode: r.code, routeName: r.routeName,
         latitude: pos ? pos.lat.toFixed(6) : '0', longitude: pos ? pos.lng.toFixed(6) : '0',
