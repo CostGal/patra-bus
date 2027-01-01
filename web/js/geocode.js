@@ -260,32 +260,33 @@ export async function ownPlaces(q, { near } = {}) {
   if (text.length < 2) return [];
   const streets = await loadStreets();
   const found = matchStreets(streets, latinToGreek(text) ?? text, near || city().center, 3);
-  const place = (s, more) => ({ kind: 'place', name: s.name, subtitle: t('Οδός'), lat: s.lat, lng: s.lng, road: true, ...more });
+  const place = (s, more) => ({ kind: 'place', name: s.name, subtitle: t('Οδός'), lat: s.lat, lng: s.lng, road: true, ...(s.street !== s.name ? { street: s.street } : {}), ...more });
   if (!qNum) return found.map((s) => place(s));
-  const names = [...new Map(found.map((s) => [searchKey(s.name), s])).values()];
+  const names = [...new Map(found.map((s) => [searchKey(s.street), s])).values()];
   const out = [];
   for (const s of names) {
-    const at = await findAddress(s.name, qNum);
+    const at = await findAddress(s.street, qNum);
     if (!at || !inArea(at)) continue;
-    const one = streets.filter((x) => searchKey(x.name) === searchKey(s.name)).length === 1; // else: which of them?
-    const sure = at.sure && one;
+    const one = streets.filter((x) => searchKey(x.name) === searchKey(s.street)).length === 1; // else: which of them?
+    const sure = at.sure && one && !s.loose;
     const subtitle = t('Διεύθυνση') + (sure ? '' : ` · ${t('κατά προσέγγιση')}`);
-    out.push({ kind: 'place', name: `${s.name} ${qNum}`, subtitle, lat: at.lat, lng: at.lng, ...(sure ? { done: true } : { approx: true }) });
+    out.push({ kind: 'place', name: `${s.name} ${qNum}`, subtitle, lat: at.lat, lng: at.lng, ...(s.street !== s.name ? { street: `${s.street} ${qNum}` } : {}), ...(sure ? { done: true } : { approx: true }) });
   }
   return out.length || !names.length ? out : [place(names[0], { subtitle: `${t('Οδός')} · ${t('κατά προσέγγιση')}`, approx: true })];
 }
 
 // Our own places, then Photon's: a street or a number we already have is not listed twice, it only gains Photon's
-// subtitle (the area). Photon returns a long street as several parts: all of them are that one street.
+// subtitle (the area). `street`: the name on the map, when the street was found under another one. Photon returns a long
+// street as several parts: all of them are that one street.
 export function joinPlaces(own, remote) {
   const out = own.map((p) => ({ ...p }));
   for (const r of remote) {
-    const same = out.filter((p) => searchKey(p.name) === searchKey(r.name) && (p.road ? r.road : haversine(p, r) < 400));
+    const same = out.filter((p) => [p.name, p.street].some((n) => n && searchKey(n) === searchKey(r.name)) && (p.road ? r.road : haversine(p, r) < 400));
     if (!same.length) { out.push(r); continue; }
     const p = same.reduce((a, b) => (haversine(r, b) < haversine(r, a) ? b : a));
     if (!p.area && !!p.approx === !!r.approx && haversine(p, r) < 500) { p.subtitle = r.subtitle; p.area = true; }
   }
-  return out.map(({ area, ...p }) => p);
+  return out.map(({ area, street, ...p }) => p);
 }
 
 // The places only our map has (extra-places.js) come after OpenStreetMap's own answers for a name, but before a street that

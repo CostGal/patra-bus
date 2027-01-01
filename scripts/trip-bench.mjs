@@ -38,11 +38,11 @@ export const SETS = {
   arrive: { mode: 'arrive', at: ['2027-01-12 09:00', '2027-01-12 14:00', '2026-12-27 19:30'] },
 };
 
-function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-const hash = (str) => { let h = 2166136261; for (const c of str) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+export function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+export const hash = (str) => { let h = 2166136261; for (const c of str) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
 // The buses of the day: route code → [{ id, dep, delay }]. `real`: with delays and 4% of trips that never run.
-function busesOf(d, tt, at, real) {
+export function busesOf(d, tt, at, real) {
   const { ymd } = wallOf(at);
   const s = tt ? serviceOf(tt, ymd) : null;
   const out = new Map();
@@ -62,10 +62,11 @@ function busesOf(d, tt, at, real) {
 }
 
 const offs = new WeakMap();
-const offsets = (r) => { let o = offs.get(r); if (!o) { o = [0]; for (let i = 0; i < r.stops.length - 1; i++) o.push(o[i] + (r.legSec?.[i] ?? 90) * 1000); offs.set(r, o); } return o; };
+export const offsets = (r) => { let o = offs.get(r); if (!o) { o = [0]; for (let i = 0; i < r.stops.length - 1; i++) o.push(o[i] + (r.legSec?.[i] ?? 90) * 1000); offs.set(r, o); } return o; };
 // --rough 1: the real rides are not the ones in routes.json. Each leg of a route is 0.7–1.4 of what we think (the same all
 // day, so the stop's own list knows it) and each bus is 10% faster to 15% slower; a stop lists only 40′ ahead.
 let rough = false;
+export const setRough = (on) => { rough = on; }; // for scripts/rescue-bench.mjs
 const roughOffs = new WeakMap();
 function planned(r) {
   if (!rough) return offsets(r);
@@ -73,8 +74,8 @@ function planned(r) {
   if (!o) { o = [0]; const g = rng(hash(`legs${r.code}`)); for (let i = 0; i < r.stops.length - 1; i++) o.push(o[i] + (r.legSec?.[i] ?? 90) * 1000 * (0.7 + 0.7 * g())); roughOffs.set(r, o); }
   return o;
 }
-const realAt = (r, b, i) => b.dep + b.delay + planned(r)[i] * (rough ? b.speed : 1); // when bus b is really at stop i
-function catchBus(list, r, i, from) { let best = null; for (const b of list || []) { const at = realAt(r, b, i); if (at >= from && (!best || at < realAt(r, best, i))) best = b; } return best; }
+export const realAt = (r, b, i) => b.dep + b.delay + planned(r)[i] * (rough ? b.speed : 1); // when bus b is really at stop i
+export function catchBus(list, r, i, from) { let best = null; for (const b of list || []) { const at = realAt(r, b, i); if (at >= from && (!best || at < realAt(r, best, i))) best = b; } return best; }
 const near = (d, p, m) => d.served.map((s) => ({ s, m: haversine(p, s) })).filter((x) => x.m <= m);
 const lookup = new WeakMap();
 function changes(d, stop) { let m = lookup.get(d); if (!m) lookup.set(d, m = new Map()); if (!m.has(stop.code)) m.set(stop.code, near(d, stop, CHANGE)); return m.get(stop.code); }
@@ -113,7 +114,7 @@ function bestTrip(d, buses, from, to, t) {
 }
 
 // What a stop's live answer would say at `t`: near buses live with their delay, later ones as scheduled.
-function liveOf(d, buses, t) {
+export function liveOf(d, buses, t) {
   return async (code) => {
     const vehicles = [];
     for (const r of d.routesByStop.get(String(code)) || []) {

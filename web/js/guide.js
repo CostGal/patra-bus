@@ -1,12 +1,17 @@
 // Step by step (TEL-499): the chosen trip as one step at a time: wait for the bus, ride it, get off, walk the rest.
 // It moves on by itself only when the phone's position makes it certain; «Ανέβηκα» / «Κατέβηκα» always work.
 // The position is compared with the stops here, on the device, and only when location is already allowed: this file asks
-// for no permission and sends nothing (CLAUDE.md rule 6). It polls ONE stop at a time: where you wait, then where you
-// get off. Pure logic first (tests/guide.test.mjs), then the view. Styles: css/trip.css (tg-).
+// for no permission and sends nothing (CLAUDE.md rule 6). It polls the stop where you wait, then the one where you get off
+// and, with a change ahead, the one of the next bus: two at most.
+// When the trip goes wrong (TEL-514: the bus has gone, it runs late, the change is lost) it says so, only as far as the
+// answers of the stops prove it (js/trip-rescue.js), and offers the next bus or another route. The rider's tap decides.
+// Pure logic first (tests/guide.test.mjs), then the view. Styles: css/trip.css (tg-).
 import { h, icon, fmtClock } from './ui.js';
-import { t, tn, etaTxt, etaSay, etaWords } from './i18n.js';
+import { t, tn, etaTxt, etaSay, etaWords, ageWords } from './i18n.js';
 import { haversine, closestOnPath, fmtDist } from './geo.js';
 import { createLivePoller } from './api.js';
+import { walkEstimate } from './walk.js';
+import { track, follow, stateOf, isGone, lateSec, nextOf, boardedBus, changeNow, judge, offers, LATE_SEC } from './trip-rescue.js';
 
 const MIN_LAST_WALK_M = 25; // as the trip's steps: a shorter last walk is not a step
 const FIX_FRESH_MS = 30000, FIX_MAX_ACC_M = 60;
@@ -19,6 +24,10 @@ const OFF_ROUTE_M = 35;
 const ARRIVED_M = 40;
 const HITS = 2; // the same answer twice in a row before it moves on by itself
 const LIVE_FRESH_MS = 60000;
+const LATE_PLAN_SEC = 300; // so late that another route may be better
+const REPLAN_MS = 180000; // your bus lost this much more since: the other routes are not the same any more
+const SHORT_REACH_SEC = 90; // you would get there this much after the bus: walking faster does not save it
+const AGAIN_MS = 120000; // the other routes are this old: a button looks again
 
 const ll = (s) => [s.lng, s.lat];
 const roundMin = (sec) => Math.max(1, Math.round(sec / 60)) * 60; // a walk in whole minutes, as the trip's card
@@ -97,64 +106,248 @@ export function stepOver({ stage, next, ride, fix, now, seen }) {
   return false;
 }
 
-// The bus to wait for in a stop's live answer: the one of the trip, else the first of the same route.
-export function pickBus(leg, vehicles) {
-  const mine = vehicles.filter((v) => v.routeCode === leg.routeCode).sort((a, b) => a.etaSec - b.etaSec);
-  return mine.find((v) => leg.vehicleCode && v.vehicleCode === leg.vehicleCode) || mine[0] || null;
-}
+// Too far to catch the bus at `at` (ms)? fix: a good position. Not while it moves as fast as a bus: you may be on it.
+export const outOfReach = (fix, stop, at, now) => !!fix && !((fix.speed ?? 0) >= RIDING_MPS) && haversine(fix, stop) > NEAR_M
+  && walkEstimate(fix, stop).seconds > (at - now) / 1000 + SHORT_REACH_SEC;
 
 // ---------------------------------------------------------------- view
 
-// opts: { data, location, badge(code), dest, setTitle(text), say(text), onStage(stage, fix), onMove(legIndex, fix), onEnd() }
-export function mountGuide(container, it, { data, location, badge, dest, setTitle, say, onStage, onMove, onEnd }) {
+// opts: { data, location, badge(code), dest, setTitle(text), say(text), onStage(stage, fix), onMove(legIndex, fix), onEnd(),
+//   rescue: { fromHere(point), onBoard(bus) } → Promise<{ itineraries, nextBus }> (js/app.js),
+//   onSwitch(itinerary, aboard): the rider took another route; aboard: { boarded: the code of the bus they are on, or null }, null when they are not on one }
+export function mountGuide(container, it, { data, location, badge, dest, setTitle, say, onStage, onMove, onEnd, rescue = null, onSwitch = null, aboard = null }) {
   const stages = guideStages(it);
   let at = 0, dead = false;
-  let poller = null, live = null; // live = { vehicle, fetchedAt } of our bus at the stop we poll, or null
   let ride = null, memo = {}, seen = {}, boardedAt = 0, boarded = null, lastFix = null, lastSaid = '';
+  const pollers = new Map(), answers = new Map(); // stop code → its poller, and its last answer
+  const tracks = new Map(); // leg index → the bus we wait for there (js/trip-rescue.js)
+  let change = {}, reach = { hits: 0 }, held = null; // held: the trouble on screen
+  let plan = null; // the other routes for that trouble: { key, busy, its, nextBus, at, arriveAt: when your bus was to come }
+  let helpKey = '';
 
-  const steps = [...(it.legs[0].kind === 'walk' ? ['walk'] : []), ...it.legs.filter((l) => l.kind === 'bus').map(() => 'bus'), 'flag'];
+  const steps = [...(it.legs[0].kind === 'walk' && it.legs[0].seconds > 30 ? ['walk'] : []), ...it.legs.filter((l) => l.kind === 'bus').map(() => 'bus'), 'flag'];
   const row = h('ol', { class: 'tg-steps', 'aria-hidden': 'true' }, steps.map((n) => h('li', {}, icon(n))));
   const main = h('div', { class: 'tg-main' });
+  const help = h('div', { class: 'tg-help', hidden: true });
   const btn = h('button', { type: 'button', class: 'g-pill primary tg-btn', onclick: () => next() }, h('span', {}));
-  const root = h('section', { class: 'tg', 'aria-label': t('Βήμα βήμα') }, row, main, btn, h('span', { 'data-mid-end': '1', 'aria-hidden': 'true' }));
+  const root = h('section', { class: 'tg', 'aria-label': t('Βήμα βήμα') }, row, main, help, btn, h('span', { 'data-mid-end': '1', 'aria-hidden': 'true' }));
   container.append(root);
 
   const fixNow = (now) => goodFix(location?.current, now);
   const stage = () => stages[at];
-  function listen(code) {
-    poller?.destroy();
-    poller = null; live = null;
-    if (code == null) return;
-    poller = createLivePoller(code, (s) => {
-      if (dead || !s.data) return;
-      const leg = stage().leg;
-      const v = stage().kind === 'wait' ? pickBus(leg, s.data.vehicles)
-        : boarded ? s.data.vehicles.find((x) => x.vehicleCode === boarded) : null;
-      live = v ? { v, fetchedAt: s.data.fetchedAt } : null;
-      if (v && stage().kind === 'wait') Object.assign(leg, { departAt: s.data.fetchedAt + v.etaSec * 1000, departSource: v.live ? 'live' : 'scheduled', vehicleCode: v.vehicleCode });
-      paint();
-    });
+  // the step whose bus we follow: the one we wait for, or on a bus the one after the change; null: none
+  const ahead = () => (stage().kind === 'wait' ? stage() : stage().kind === 'ride' && stages[at + 1].kind === 'wait' ? stages[at + 1] : null);
+  const trackOf = (s) => tracks.get(s.legIndex) || tracks.set(s.legIndex, track(s.leg)).get(s.legIndex);
+  const freshAt = (code, now) => { const a = answers.get(code); return a && now - a.fetchedAt < LIVE_FRESH_MS ? a : null; };
+  const walkTo = (s) => { const w = it.legs[s.legIndex - 1]; return w?.kind === 'walk' ? w.seconds : 0; }; // on foot to its stop
+
+  function listen(codes) {
+    for (const [c, p] of pollers) if (!codes.includes(c)) { p.destroy(); pollers.delete(c); }
+    for (const c of codes) {
+      if (pollers.has(c)) continue;
+      pollers.set(c, createLivePoller(c, (s) => {
+        if (dead || !s.data || answers.get(c) === s.data) return;
+        answers.set(c, s.data);
+        heard(c);
+        paint();
+      }));
+    }
   }
+  // A new answer of the stop where our next bus comes
+  function heard(code) {
+    const s = ahead(), now = Date.now();
+    if (s?.leg.board.code !== code) return;
+    const m = follow(trackOf(s), answers.get(code), s === stage() ? now : arrival(now).at + (walkTo(s) + 60) * 1000);
+    if (s === stage() && m.at != null && !m.misses) Object.assign(s.leg, { departAt: m.at, departSource: m.live ? 'live' : 'scheduled', vehicleCode: m.code });
+  }
+  // Our bus in a fresh answer of the stop where you get off: only by its own code, never another bus of the line.
+  function mine(now) {
+    const a = boarded ? freshAt(stage().leg.alight.code, now) : null;
+    const v = a?.vehicles.find((x) => x.vehicleCode === boarded && x.live);
+    return v ? { v, fetchedAt: a.fetchedAt } : null;
+  }
+  // When you get off: { at, live }. Live only from the bus itself; else from where you are, else from when you got on.
+  function arrival(now) {
+    const leg = stage().leg, m = mine(now), seg = memo.seg || 0;
+    if (m) return { at: m.fetchedAt + m.v.etaSec * 1000, live: true, stamp: m.fetchedAt };
+    if (ride && seg && fixNow(now)) return { at: now + ride.legSec.slice(seg).reduce((a, b) => a + (b > 0 ? b : 60), 0) * 1000, live: false };
+    return { at: Math.max(now, boardedAt + (leg.rideSec ?? leg.rideEstSec ?? 0) * 1000), live: false };
+  }
+
   function enter() {
     const s = stage();
-    seen = {}; memo = {};
+    seen = {}; memo = {}; change = {}; reach = { hits: 0 }; held = null; plan = null;
     ride = s.leg?.kind === 'bus' ? rideStops(s.leg, data) : null;
-    if (s.kind === 'ride') { boardedAt = Date.now(); boarded = s.leg.departSource === 'live' ? s.leg.vehicleCode : null; }
-    listen(s.kind === 'wait' ? s.leg.board.code : s.kind === 'ride' ? s.leg.alight.code : null);
+    const a = ahead();
+    if (a && a === s) { const m = trackOf(s); m.first = m.at; } // «later» counts from what this step says first
+    listen([...new Set([...(s.kind === 'ride' ? [s.leg.alight.code] : []), ...(a ? [a.leg.board.code] : [])])]);
+    if (a && answers.has(a.leg.board.code)) heard(a.leg.board.code);
     paint();
     onStage?.(s, fixNow(Date.now()));
   }
   function next() {
     if (dead) return;
     if (at >= stages.length - 1) { onEnd?.(); return; }
+    const s = stage();
+    if (s.kind === 'wait') { // which bus was it? the one at the stop now, also when ours has just gone from the list
+      const now = Date.now(), b = boardedBus(trackOf(s), freshAt(s.leg.board.code, now), now);
+      boardedAt = now;
+      boarded = b?.code || null;
+      if (b) Object.assign(s.leg, { departAt: b.at, departSource: b.live ? 'live' : 'scheduled', vehicleCode: b.code });
+    }
     at++;
     enter();
+  }
+
+  // ---- trouble (TEL-514) ----
+  // { kind, key, … } or null. Without a fresh answer nothing new is claimed: what was said stays.
+  function troubleOf(now, fix) {
+    const s = ahead();
+    if (!s) return null;
+    const m = trackOf(s), a = freshAt(s.leg.board.code, now);
+    if (!a) return held;
+    const id = m.code || 'bus';
+    if (s !== stage()) {
+      const arr = arrival(now);
+      const c = judge(change, changeNow({ arrive: arr, b: m, walkSec: walkTo(s), now }), arr.live ? Math.min(arr.stamp, a.fetchedAt) : a.fetchedAt);
+      return c && c.kind !== 'ok' ? { ...c, key: `${c.kind}:${id}`, arriveAt: arr.at } : null;
+    }
+    const st = stateOf(m, now);
+    if (isGone(st)) return { kind: st, key: `gone:${id}` };
+    if (m.at != null && fix && fix.ts !== reach.ts) {
+      reach.ts = fix.ts;
+      reach.hits = outOfReach(fix, s.leg.board, m.at, now) ? reach.hits + 1 : 0;
+    }
+    if (reach.hits >= HITS) return { kind: 'cant', key: `cant:${id}` };
+    if (st === 'overdue') return { kind: 'overdue', key: 'overdue' };
+    const sec = lateSec(m);
+    return sec >= LATE_SEC ? { kind: 'late', key: `late:${id}`, sec } : null;
+  }
+  const asksRoute = (x) => isGone(x.kind) || x.kind === 'cant' || x.kind === 'lost' || (x.kind === 'late' && x.sec >= LATE_PLAN_SEC);
+
+  // Other routes: asked once when the trouble starts, again when your bus falls well behind that, else only with a tap.
+  // Never on every position.
+  async function findRoutes(x, fix) {
+    const s = stage(), now = Date.now(), p = (plan = { key: x.key, busy: true, its: [], nextBus: null, at: now, arriveAt: x.arriveAt });
+    try {
+      let res;
+      if (s.kind === 'ride') {
+        const arr = arrival(now), known = fix || mine(now); // which stop the bus has passed: only when it is seen
+        res = await rescue.onBoard({ routeCode: s.leg.routeCode, alightIndex: s.leg.alightIndex, alightCode: s.leg.alight.code,
+          at: arr.at, live: arr.live, vehicleCode: boarded, passed: known ? s.leg.boardIndex + (memo.seg || 0) : -1 });
+      } else {
+        const from = fix || s.leg.board; // without a position: the stop where the app said to wait
+        res = await rescue.fromHere({ lat: from.lat, lng: from.lng });
+      }
+      Object.assign(p, { its: res?.itineraries || [], nextBus: res?.nextBus || null });
+    } catch (err) { if (err?.name !== 'AbortError') console.warn('[guide]', err); }
+    p.busy = false;
+    if (!dead && plan === p) paint();
+  }
+
+  const busesOf = (x) => x.legs.filter((l) => l.kind === 'bus');
+  // When the trip ends if the bus of step s leaves at `ms`; null when a change after it decides that and is not known.
+  function endWith(s, ms, code) {
+    const leg = s.leg, last = it.legs.at(-1);
+    if (busesOf(it).at(-1) === leg) return ms + ((leg.rideSec ?? leg.rideEstSec) + (last.kind === 'walk' ? last.seconds : 0)) * 1000;
+    return plan?.its.find((x) => code && busesOf(x)[0]?.vehicleCode === code)?.arriveAt ?? null;
+  }
+  function rowsFor(x, now, fix) {
+    const s = ahead(), leg = s.leg, m = trackOf(s), riding = s !== stage();
+    // not the trips that count on the very bus that is lost
+    const its = (plan?.key === x.key ? plan.its : []).filter((y) => {
+      const b = busesOf(y)[riding ? 1 : 0];
+      return !b || b.routeCode !== leg.routeCode || (b.vehicleCode && m.code ? b.vehicleCode !== m.code : Math.abs(b.departAt - m.at) >= 120000);
+    });
+    if (x.kind === 'late') {
+      const current = endWith(s, m.at, m.code);
+      return current == null ? [] : offers({ its, current, now });
+    }
+    const after = riding ? x.arriveAt + (walkTo(s) + 60) * 1000 : now + (fix ? walkEstimate(fix, leg.board).seconds * 1000 : 0);
+    const n = nextOf(m, freshAt(leg.board.code, now), after);
+    return offers({ next: n && { ...n, arriveAt: endWith(s, n.at, n.code) }, its, riding, shiftMs: riding && plan ? x.arriveAt - plan.arriveAt : 0, now });
+  }
+  // The rider's tap: go on with that bus, or with that route.
+  function take(r) {
+    if (dead) return;
+    const s = ahead();
+    if (r.kind === 'route') { onSwitch?.(r.it, s === stage() ? null : { boarded }); return; }
+    Object.assign(s.leg, { departAt: r.bus.at, departSource: r.bus.live ? 'live' : 'scheduled', vehicleCode: r.bus.code });
+    tracks.delete(s.legIndex);
+    if (answers.has(s.leg.board.code)) follow(trackOf(s), answers.get(s.leg.board.code));
+    change = {}; reach = { hits: 0 }; held = null; plan = null;
+    paint();
+    if (!btn.hidden) btn.focus({ preventScroll: true });
+  }
+
+  const flag = (live) => (live ? h('span', { class: 'tripv-flag is-live' }, h('span', { class: 'atile-dot' }), t('LIVE')) : h('span', { class: 'tripv-flag' }, t('ΠΡΟΓΡ.')));
+  // One way on: the bus and in how long, what to do for it, and when you arrive.
+  function rowEl(r, now) {
+    const riding = stage().kind === 'ride', here = riding ? stage().leg.alight.code : stage().leg.board.code;
+    const all = r.it ? busesOf(r.it) : [], buses = riding ? all.slice(1) : all;
+    const b = r.bus || (buses[0] && { at: buses[0].departAt, live: buses[0].departSource === 'live' });
+    const lines = r.bus ? [ahead().leg.lineCode] : buses.map((l) => l.lineCode);
+    const stop = riding ? all[0]?.alight : all[0]?.board;
+    const what = r.bus ? t('Το επόμενο') : !stop || stop.code === here ? t('Άλλη διαδρομή') : riding ? t('Κατέβα «{stop}»', { stop: stop.displayName }) : t('από «{stop}»', { stop: stop.displayName });
+    const foot = b ? 0 : roundMin(r.it.legs.reduce((sum, l) => sum + (l.kind === 'walk' ? l.seconds : 0), 0));
+    return h('button', { type: 'button', class: 'tg-alt', 'data-key': r.kind, onclick: () => take(r) },
+      h('span', { class: 'tg-alt-top' }, ...(b ? lines.map((l) => badge(l)) : [icon('walk')]),
+        h('span', { class: `tg-alt-in tabular${b?.live ? ' is-live' : ''}` }, etaTxt(b ? Math.max(0, (b.at - now) / 1000) : foot)), b ? flag(b.live) : null),
+      h('span', { class: 'tg-alt-sub' }, what),
+      r.arriveAt == null ? null : h('span', { class: 'tg-alt-end tabular' }, h('span', {}, t('φτάνεις')), h('b', {}, fmtClock(r.arriveAt))),
+      icon('chevron'));
+  }
+
+  // The words of the trouble: { title: of the card, or null when it stays as it was, head, text }
+  function wordsOf(x, now) {
+    const s = ahead(), m = trackOf(s), line = s.leg.lineCode, clock = m.at == null ? '' : fmtClock(m.at);
+    switch (x.kind) {
+      case 'passed': return { title: t('Πέρασε το {line};', { line }), text: t('Δεν φαίνεται πια στη στάση. Αν είσαι μέσα, πάτα «Ανέβηκα».') };
+      case 'unshown': return { title: t('Δεν φάνηκε το {line}', { line }), text: t('Το πρόγραμμα έλεγε {clock}. Μάλλον αργεί ή δεν έρχεται.', { clock }) };
+      case 'unseen': return { title: t('Χάθηκε το {line}', { line }), text: `${t('Η στάση δεν το δείχνει πια.')} ${t('Μπορεί να μην έρθει.')}` };
+      case 'cant': return { title: t('Μάλλον χάνεις το {line}', { line }), text: t('Είσαι μακριά από τη στάση.') };
+      case 'overdue': return { title: null, text: t('Η ώρα {clock} ήταν από το πρόγραμμα. Μπορεί να αργεί.', { clock }) };
+      case 'late': return { title: null, text: t('Έρχεται {dur} πιο αργά', { dur: mins(x.sec) }) };
+      default: {
+        const facts = isGone(stateOf(m, now)) ? t('Η στάση δεν το δείχνει πια.')
+          : t('Φεύγει στις {clock}, είσαι εκεί στις {mine}.', { clock, mine: fmtClock(x.arriveAt + walkTo(s) * 1000) });
+        if (x.kind === 'tight') return { title: null, head: t('Οριακή αλλαγή για το {line}.', { line }), text: facts };
+        return { title: x.sure ? t('Χάνεις το {line}', { line }) : t('Μάλλον χάνεις το {line}', { line }), text: facts };
+      }
+    }
+  }
+
+  // The box under the step. Drawn again only when something in it changed, so a tap never lands on a replaced button.
+  function paintHelp(x, words, now, fix) {
+    const kids = [];
+    if (x) {
+      kids.push(h('p', { class: 'tg-why' }, icon('alert'), h('span', {}, words.head ? h('b', {}, `${words.head} `) : null, words.text)));
+      if (rescue && asksRoute(x)) {
+        const rows = rowsFor(x, now, fix), busy = !!plan?.busy, late = x.kind === 'late', later = plan?.nextBus;
+        kids.push(...rows.map((r) => rowEl(r, now)));
+        if (busy) kids.push(h('p', { class: 'tg-wait' }, t('Ψάχνω άλλη διαδρομή…')));
+        else if (!rows.length && !late) {
+          kids.push(later ? h('p', { class: 'tg-alt is-text' }, h('span', { class: 'tg-alt-top' }, badge(later.lineCode), t('Επόμενο στις {clock}', { clock: `~${fmtClock(later.at)}` })),
+            h('span', { class: 'tg-alt-sub' }, t('από «{stop}»', { stop: later.boardName }))) : h('p', { class: 'tg-wait' }, t('Δεν βρήκα άλλη διαδρομή τώρα.')));
+        }
+        if (!busy && plan && rows.length < 2 && (now - plan.at > AGAIN_MS || (!rows.length && !late))) {
+          kids.push(h('button', { type: 'button', class: 'tripv-pill', 'data-key': 'again', onclick: () => { findRoutes(x, fixNow(Date.now())); paint(); } }, icon('route'), h('span', {}, t('Ψάξε ξανά'))));
+        }
+      }
+    }
+    const key = `${plan?.at || ''}|${kids.map((k) => k.textContent).join('|')}`;
+    help.hidden = !kids.length;
+    if (key === helpKey) return;
+    helpKey = key;
+    const had = help.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    help.replaceChildren(...kids);
+    if (had) (help.querySelector(`[data-key="${had}"]`) || btn).focus({ preventScroll: true });
   }
 
   const big = (text, cls = '') => h('div', { class: `tg-big tabular${cls}` }, text);
   const name = (text) => h('div', { class: 'tg-name' }, text);
   const sub = (text) => (text ? h('div', { class: 'tg-sub tabular' }, text) : null);
-  function track(left) {
+  function dots(left) {
     return h('div', { class: 'tg-track', 'aria-hidden': 'true' }, h('span', { class: 'tg-ico' }, icon('bus')),
       ...Array.from({ length: Math.min(3, left - 1) }, () => h('i', {})), h('span', { class: 'tg-ico' }, icon('flag')));
   }
@@ -162,34 +355,40 @@ export function mountGuide(container, it, { data, location, badge, dest, setTitl
   function paint() {
     if (dead) return;
     const now = Date.now(), s = stage(), fix = fixNow(now);
-    let title = '', kids = [], label = '', on = steps.length - 1;
+    let title = '', kids = [], label = '', on = steps.length - 1, last = false;
     const busNo = stages.slice(0, at + 1).filter((x) => x.kind === 'wait').length - 1; // which bus of the trip
     const busIcon = steps.indexOf('bus') + Math.max(0, busNo);
+    const bus = s.kind === 'ride' ? mine(now) : null;
+    const c = ride && s.kind === 'ride' ? stopsLeft({ ride, fix, bus: bus?.v || null, boardedAt, now, memo }) : null;
+    const x = (held = troubleOf(now, fix));
+    if (!x) plan = null;
+    else if (rescue && asksRoute(x) && (plan?.key !== x.key || (!plan.busy && x.arriveAt - plan.arriveAt >= REPLAN_MS))) findRoutes(x, fix);
+    const words = x && wordsOf(x, now);
     if (s.kind === 'wait') {
       const far = !!fix && haversine(fix, s.leg.board) > NEAR_M;
       const first = it.legs[s.legIndex - 1]?.kind === 'walk' ? it.legs[s.legIndex - 1] : null;
       title = far ? t('Πήγαινε στη στάση') : t('Περίμενε');
       on = busNo === 0 && steps[0] === 'walk' ? 0 : busIcon;
       const sec = s.leg.departAt == null ? null : (s.leg.departAt - now) / 1000;
-      const isLive = s.leg.departSource === 'live';
-      kids = [h('div', { class: 'tg-hero' }, badge(s.leg.lineCode), big(sec == null ? '–' : etaTxt(Math.max(0, sec)), isLive ? ' is-live' : ''),
-        isLive ? h('span', { class: 'tripv-flag is-live' }, h('span', { class: 'atile-dot' }), t('LIVE')) : sec == null ? null : h('span', { class: 'tripv-flag' }, t('ΠΡΟΓΡ.'))),
-      name(s.leg.board.displayName), sub(sec == null ? t('Χωρίς δρομολόγιο τώρα') : far && first ? t('{dur} περπάτημα', { dur: mins(first.seconds) }) : null)];
+      const from = answers.get(s.leg.board.code)?.fetchedAt ?? s.leg.fetchedAt;
+      const old = from && now - from > LIVE_FRESH_MS ? now - from : 0; // an old answer is not live any more
+      const live = s.leg.departSource === 'live';
+      const gone = !!x && isGone(x.kind); // no countdown to a bus that is not there
+      kids = [gone ? null : h('div', { class: 'tg-hero' }, badge(s.leg.lineCode), big(sec == null ? '–' : etaTxt(Math.max(0, sec)), live && !old ? ' is-live' : ''),
+        sec == null || (live && old) ? null : flag(live)),
+      name(s.leg.board.displayName), gone ? null : sub(sec == null ? t('Χωρίς δρομολόγιο τώρα') : old ? t('Ενημερώθηκε πριν {age}', { age: ageWords(old / 1000) }) : far && first && !x ? t('{dur} περπάτημα', { dur: mins(first.seconds) }) : null)];
       label = t('Ανέβηκα');
     } else if (s.kind === 'ride') {
-      const fresh = live && now - live.fetchedAt < LIVE_FRESH_MS;
-      const bus = fresh && live.v.live ? live.v : null;
-      const c = ride ? stopsLeft({ ride, fix, bus, boardedAt, now, memo }) : null;
       const sure = !!c && c.source !== 'est';
-      const last = sure && c.left <= 1;
+      last = sure && c.left <= 1;
       on = last ? steps.length - 1 : busIcon;
       title = last ? t('Κατέβα') : t('Μέσα στο {line}', { line: s.leg.lineCode });
-      const off = live ? live.fetchedAt + live.v.etaSec * 1000 : s.leg.arriveAt;
+      const off = bus ? bus.fetchedAt + bus.v.etaSec * 1000 : s.leg.arriveAt;
       const nx = stages[at + 1];
       const after = nx.kind === 'walk' ? t('μετά {dur} περπάτημα', { dur: mins(nx.leg.seconds) })
         : nx.kind === 'wait' ? t('μετά το {line}', { line: nx.leg.lineCode }) : null;
       kids = [big(last ? t('Επόμενη') : c ? `${sure ? '' : '≈ '}${tn(c.left, '{n} στάση', '{n} στάσεις')}` : off ? etaTxt(Math.max(0, (off - now) / 1000)) : '–', ' is-words is-live'),
-        name(s.leg.alight.displayName), sub(last ? after : off ? t('φτάνεις {clock}', { clock: fmtClock(off) }) : null), last ? null : track(c ? c.left : 4)];
+        name(s.leg.alight.displayName), sub(x ? null : last ? after : off ? t('φτάνεις {clock}', { clock: fmtClock(off) }) : null), last ? null : dots(c ? c.left : 4)];
       label = last || !sure ? t('Κατέβηκα') : ''; // while it is counting for sure, there is nothing to press
     } else if (s.kind === 'walk') {
       title = t('Περπάτα');
@@ -200,12 +399,19 @@ export function mountGuide(container, it, { data, location, badge, dest, setTitl
       kids = [name(dest)];
       label = t('Τέλος');
     }
-    [...row.children].forEach((x, i) => { x.className = i === on ? 'on' : i < on ? 'past' : ''; });
+    if (words?.title && !last) title = words.title; // «Κατέβα» comes before everything
+    paintHelp(x, words, now, fix);
+    root.classList.toggle('has-help', !help.hidden);
+    [...row.children].forEach((li, i) => { li.className = i === on ? 'on' : i < on ? 'past' : ''; });
     main.replaceChildren(...kids.filter(Boolean));
     btn.hidden = !label;
     btn.firstChild.textContent = label;
     setTitle(title);
-    if (title !== lastSaid) { lastSaid = title; say(s.kind === 'wait' && s.leg.departAt != null ? `${title}. ${s.leg.lineCode}: ${etaSay((s.leg.departAt - now) / 1000)}` : title); }
+    const saidKey = `${title}|${x?.kind || ''}`;
+    if (saidKey !== lastSaid) {
+      lastSaid = saidKey;
+      say(words ? [title, words.head, words.text].filter(Boolean).join('. ') : s.kind === 'wait' && s.leg.departAt != null ? `${title}. ${s.leg.lineCode}: ${etaSay((s.leg.departAt - now) / 1000)}` : title);
+    }
   }
 
   const off = location?.subscribe?.((raw) => {
@@ -218,9 +424,10 @@ export function mountGuide(container, it, { data, location, badge, dest, setTitl
     if (s.kind !== 'done' && stepOver({ stage: s, next: stages[at + 1], ride, fix, now, seen })) next(); else paint();
   });
 
+  if (aboard) { at = 1; boardedAt = stages[1].leg.departAt; boarded = aboard.boarded; } // another route, taken inside the bus: go on riding it
   enter();
   return {
     tick: paint,
-    destroy() { dead = true; off?.(); poller?.destroy(); root.remove(); },
+    destroy() { dead = true; off?.(); for (const p of pollers.values()) p.destroy(); root.remove(); },
   };
 }

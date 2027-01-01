@@ -93,7 +93,7 @@ export function positions(route) {
 
 const offCache = new WeakMap();
 // Seconds from the first stop of the route to each of its stops.
-function offsetsOf(route) {
+export function offsetsOf(route) {
   let o = offCache.get(route);
   if (!o) {
     o = [0];
@@ -388,7 +388,7 @@ export function rowsAt(buses, route, i, res, now, to, listedOnly = false) {
 // tools: { coversDay, wallOf, msOf, dataAt, busesAt } of js/timetable.js, handed in (it imports this file).
 //   data: every route, the ones that run today in the direction they really go. trips: Map route code → departures (ms) from
 //   the first stop; a route of the file that does not run today has none, a route that is not in the file has no entry. lines: the lines of the file.
-function paperOf(data, tt, tools, now) {
+export function paperOf(data, tt, tools, now) {
   if (!tt || !tools || !tools.coversDay(tt, tools.wallOf(now).ymd)) return null;
   const day = tools.dataAt(data, tt, now);
   const trips = new Map([...Object.values(tt.services), ...Object.values(tt.special || {}).map((x) => x.only || {})].flatMap((x) => Object.keys(x)).map((c) => [c, []]));
@@ -485,7 +485,7 @@ export function withPaper(data, known, live, trips, { now, minuteOf, gone = new 
 }
 
 // Where the trip may start and end, for one plan: Map stop code → seconds on foot; and the walks between stops.
-function endsOf(data, from, to, o, walk) {
+export function endsOf(data, from, to, o, walk) {
   const m = (p, r, f) => new Map(nearestStops(data.stops, p, { limit: Infinity, maxMeters: r }).map(({ stop }) => [stop.code, f(stop)]));
   return { start: m(from, o.boardRadius, (s) => walk(from, s)), end: m(to, o.alightRadius, (s) => walk(s, to)), walk, exits: new Map(), onward: new Map() };
 }
@@ -609,7 +609,7 @@ export function tripsWith(data, ends, buses, { now, bufferSec = LIMITS.bufferSec
 }
 
 // A trip of tripsWith as the candidate that buildDirect / buildTransfer take.
-function candOf(data, x) {
+export function candOf(data, x) {
   const a = legOf(data, x.route, x.bi, x.ai);
   if (x.kind === 'direct') return { ...a, walkToEst: x.walkTo, walkFromEst: x.walkFrom, confidence: confOf(x.route) };
   const b = legOf(data, x.rb, x.k, x.l);
@@ -1030,7 +1030,7 @@ const wKey = (a, b) => `${a.lat.toFixed(5)},${a.lng.toFixed(5)}>${b.lat.toFixed(
 const RETRY_ESTIMATE_MS = 60000;
 // Walking legs live in a caller-owned Map so the 20 s refresh never re-asks OSRM: key → { v: walk|null, p, at }.
 // A leg that fell back to the estimate is retried after a minute.
-function walkLeg(deps, cache, a, b) {
+export function walkLeg(deps, cache, a, b) {
   const k = wKey(a, b);
   let e = cache.get(k);
   if (e?.v?.source === 'estimate' && Date.now() - e.at > RETRY_ESTIMATE_MS) e = null;

@@ -9,6 +9,7 @@
     "build-houses": "node scripts/build-houses.mjs",
     "build-places": "node scripts/build-places.mjs",
     "build-streets": "node scripts/build-streets.mjs",
+    "build-search": "node scripts/build-search.mjs",
     "build-addresses": "node scripts/build-addresses.mjs",
     "record-fixtures": "node scripts/record-fixtures.mjs",
     "test": "npm run test:unit && npm run test:e2e",
