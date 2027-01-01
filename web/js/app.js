@@ -927,7 +927,8 @@ function makeTripPlan(dest, back) {
   const walkCache = new Map();
   const prefer = new Map(); // the "sticky bus" of each itinerary
   let start = null;
-  return async function plan({ onUpdate, lessWalk = false, when = null } = {}) {
+  let shown = null; // which trip for now has live answers on screen: '' to the place, 'you' back; null: none
+  return async function plan({ onUpdate, lessWalk = false, when = null, back: toYou = false } = {}) {
     tripCtl?.abort();
     const ctl = (tripCtl = new AbortController());
     const { signal } = ctl;
@@ -949,26 +950,57 @@ function makeTripPlan(dest, back) {
     if (!start || haversine(start, fix) >= TRIP_KEEP_M) start = { lat: fix.lat, lng: fix.lng };
     const [{ planTrips, retime, FAR_WALK_M }, walk] = await Promise.all([import('./trip.js'), import('./walk.js')]);
     if (signal.aborted) throw abortError();
-    const from = { lat: start.lat, lng: start.lng, name: null };
-    const to = { lat: dest.lat, lng: dest.lng, name: dest.name };
+    const you = { lat: start.lat, lng: start.lng, name: null };
+    const place = { lat: dest.lat, lng: dest.lng, name: dest.name };
+    const [from, to] = toYou ? [place, you] : [you, place]; // toYou: ⇅ in the trip (TEL-506)
     const opts = {
-      deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate },
+      deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate, sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }) },
       signal, walkCache, prefer, onUpdate, lessWalk,
     };
+    const [tt, tools, { searchTrips }] = await Promise.all([loadTimetable(), import('./timetable.js'), import('./trip-search.js')]);
+    if (signal.aborted) throw abortError();
     if (when) { // a chosen time (TEL-174): from the timetable, no live request
-      const [{ planAt }, tt] = await Promise.all([import('./timetable.js'), loadTimetable()]);
+      shown = null;
       if (!tt) throw new Error('timetable missing');
-      const res = await planAt({ planTrips, retime, farWalkM: FAR_WALK_M }, data, tt, from, to, when, opts);
+      const res = await tools.planAt({ planTrips, retime, farWalkM: FAR_WALK_M }, data, tt, from, to, when, { ...opts, now: Date.now() });
       if (signal.aborted) throw abortError();
       return res;
     }
-    const res = await planTrips(data, from, to, opts);
+    const way = toYou ? 'you' : '';
+    if (shown !== way) shown = null; // turned round (TEL-506): the screen is empty
+    const res = await planTrips(data, from, to, { ...opts, refresh: shown != null, timetable: tt, paper: { ...tools, searchTrips } }); // tt null: only the live answers (TEL-511)
+    shown = way;
     prefer.clear();
     for (const it of res.itineraries || []) {
       const key = it.legs?.find((l) => l.kind === 'bus')?.key;
       if (key) prefer.set(it.id, key);
     }
     return res;
+  };
+}
+
+// Step by step, when the trip goes wrong (TEL-514): other routes to the same place. fromHere: from a point, off the bus.
+// onBoard: from the bus the rider is on (js/trip-rescue.js). js/guide.js asks once per trouble, not on every position; the
+// point goes nowhere but into the walking legs of OSRM, as in makeTripPlan.
+function makeTripRescue(dest) {
+  const walkCache = new Map();
+  const place = { lat: dest.lat, lng: dest.lng, name: dest.name };
+  const optsOf = async (lessWalk) => {
+    const [walk, tt, tools, { searchTrips }] = await Promise.all([import('./walk.js'), loadTimetable(), import('./timetable.js'), import('./trip-search.js')]);
+    return {
+      deps: { fetchLive: (code) => fetchLive(code), walkRoute: walk.walkRoute, walkEstimate: walk.walkEstimate, sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }) },
+      walkCache, lessWalk, timetable: tt, paper: { ...tools, searchTrips },
+    };
+  };
+  return {
+    async fromHere(point, { lessWalk = false } = {}) {
+      const [{ planTrips }, opts] = await Promise.all([import('./trip.js'), optsOf(lessWalk)]);
+      return planTrips(data, { ...point, name: null }, place, { ...opts, refresh: true, bufferSec: 60 }); // on the way already: a minute is enough
+    },
+    async onBoard(bus, { lessWalk = false } = {}) {
+      const [{ planOnBoard }, opts] = await Promise.all([import('./trip-rescue.js'), optsOf(lessWalk)]);
+      return { itineraries: await planOnBoard(data, bus, place, opts) };
+    },
   };
 }
 
@@ -1220,7 +1252,7 @@ async function route() {
       const lineFor = (code) => data.lineByCode.get(String(code));
       await mount(() => import('./trip-view.js'), (m) => m.mountTrip(content, ctx, {
         lessWalk: !!getSettings().lessWalk, onLessWalk: (on) => setSetting('lessWalk', on),
-        dest: dest.name, plan, lineFor, timetable: loadTimetable(), onBack: () => navigate(leave || back), onOtherDest: tripOtherDest,
+        dest: dest.name, plan, rescue: makeTripRescue(dest), lineFor, timetable: loadTimetable(), onBack: () => navigate(leave || back), onOtherDest: tripOtherDest,
       }));
       break;
     }

@@ -3,6 +3,7 @@ export const PAIRS = [
   ['Κανονικά δεδομένα', 'Real data'],
   ['Server κάτω', 'Server down'],
   ['Παλιά δεδομένα', 'Old data'],
+  ['Αργεί μέσα στη διαδρομή', 'Late during the trip'],
   ['Κανένα δρομολόγιο', 'No service'],
   ['Όχι σε demo', 'Not in demo'],
   ['Καμία απάντηση', 'No answer'],
