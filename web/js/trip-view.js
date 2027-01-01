@@ -149,7 +149,15 @@ export function tripModel(it, now = Date.now(), dest = '', when = null) {
   });
   steps.push({ kind: 'arrive', icon: 'pin', text: t('Άφιξη'), sub: null, time: timeOf(it.arriveAt, it.arriveSource) });
   if (it.liveError) note(t('Δεν φορτώθηκαν οι ώρες για αυτή τη στάση.'));
-  return { id: it.id, title, chip, peek, summary, steps, notes };
+  return { id: it.id, title, chip, peek, summary, steps, notes, back: backModel(it.back) };
+}
+
+// The last bus back (js/trip-back.js, TEL-512): { gone, text, line, where }, null when there is nothing to say.
+function backModel(b) {
+  if (!b) return null;
+  const clock = b.at == null ? null : (b.atTerminus ? '' : '~') + fmtClock(b.at);
+  if (b.gone) return { gone: true, text: clock ? t('Δεν έχει λεωφορείο για πίσω. Το τελευταίο είναι στις {clock}.', { clock }) : t('Δεν έχει λεωφορείο για πίσω.'), line: null, where: null };
+  return { gone: false, text: t('Τελευταίο για πίσω: {clock}', { clock }), line: String(b.lineCode), where: t('από «{stop}»', { stop: b.stopName }) };
 }
 
 // The options on screen, at most three. One without an arrival time is shown only when no option has one.
@@ -623,7 +631,9 @@ export function mountTrip(container, ctx, { dest = '', plan, rescue = null, line
         'aria-label': (when && x.chip.arrive ? t('Επιλογή {n}: φτάνεις περίπου {clock}', { n: i + 1, clock: x.chip.arrive.text }) : chipLabel(i + 1, x.chip.eta, x.chip.total)) + more, onclick: () => { if (!on) choose(x.id, true); } },
         ...kids.filter(Boolean));
       if (pill && x.chip.eta && !when) chipPills.push({ pill, btn, it, n: i + 1, total: x.chip.total, more });
-      lis.push(h('li', { class: `tripv-card${on ? ' is-open' : ''}${x.rec ? ' is-rec' : ''}` }, btn));
+      const backEl = on && x.back ? h('p', { class: `tripv-return tabular${x.back.gone ? ' is-gone' : ''}` }, icon(x.back.gone ? 'alert' : 'moon'),
+        h('span', {}, h('span', { class: 'tripv-return-main' }, x.back.text, x.back.line ? [' ', badge(x.back.line)] : null), x.back.where ? h('span', { class: 'tripv-return-where' }, x.back.where) : null)) : null;
+      lis.push(h('li', { class: `tripv-card${on ? ' is-open' : ''}${x.rec ? ' is-rec' : ''}` }, btn, backEl));
       if (!on) return;
       const go = !when && !back ? h('button', { type: 'button', class: 'g-pill primary tripv-go', 'data-key': 'go', onclick: () => startGuide(it) }, icon('route'), h('span', {}, t('Ξεκίνα'))) : null;
       if (go) lis.push(h('li', { class: 'tripv-go-li' }, go));
@@ -653,7 +663,7 @@ export function mountTrip(container, ctx, { dest = '', plan, rescue = null, line
         el.dataset.midEnd = '1'; midSet = true;
         lis.push(h('li', { class: 'tripv-hint-li' }, el));
       } else {
-        (go || btn).dataset.midEnd = '1'; midSet = true; // one option only: «Ξεκίνα» is whole at mid
+        (go || backEl || btn).dataset.midEnd = '1'; midSet = true; // one option only: «Ξεκίνα» is whole at mid
       }
       // past mid: the tiles, the steps and the notes of the open option
       const det = [];

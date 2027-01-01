@@ -92,6 +92,12 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
 - **The whole timetable** (TEL-450): `times-view.js` draws it, `line-times.js` (pure) says which routes and which return number
   make up a line (`GROUPS`, by hand) and which date each day tab shows. A new route in `timetable.json` needs a place in `GROUPS`
   (`tests/line-times.test.mjs` fails without it).
+- **The last bus back** (TEL-512): `trip-back.js` (pure) searches the timetable from the destination to the start and `app.js` puts the
+  answer on each itinerary (`it.back`). **Off for users** (`BACK_CHECKED = false`) until the winter timetable is read again after the
+  holidays; on in the dev version and with `?dev`. It is said only when the last bus leaves within 4 hours of the arrival, or before
+  it. Never for a walk, a place within 1 km, the saved home, a trip turned round, or when a line with gaps in the timetable (`GAPS`)
+  or an uncertain stop order could still take you back later. The time is always early: our estimate less 15% of the ride
+  (3′ at least), down to 5′; the printed time at a first stop. A return with a change counts only with 10′ or more between the buses.
 - **Step by step**: `guide.js` (opened by `trip-view.js`; compares the position with the stops on the device, polls the stop
   where you wait, then the one where you get off and, with a change ahead, the next bus's: two at most).
   When the trip goes wrong (TEL-514) `trip-rescue.js` (pure) judges it from those answers: `follow()` / `stateOf()` one bus,
