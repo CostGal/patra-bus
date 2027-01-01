@@ -10,6 +10,10 @@ The list of features (keep / cut / later) is the Notion card TEL-216.
 - The times are the operator's, from the first stop, and are marked «ΠΡΟΓΡ.»; live times stay on the stop. What we do not have
   (lines 118, 502, 607, the way back of 302 and 606, some trips of 702 / 701) is said on the screen.
 
+## 2026-12-25: a stop is never empty (TEL-513)
+- In the 1.0. When a stop has no arrivals (night, holiday, no connection, citybus.gr down) its card shows the next buses
+  of the operator's timetable, and names a special day («Σήμερα δρομολόγια Κυριακής»). Patras only.
+
 ## 2026-12-25: the trip can be turned round (TEL-506)
 - ⇅ next to «Λιγότερο περπάτημα» plans from the place to where you are, as in Google Maps. No step by step that way, as
   you are not at its start.

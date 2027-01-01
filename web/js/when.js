@@ -22,7 +22,7 @@ export function whenText(when) {
   return when.mode === 'arrive' ? t('Φτάσε ως {clock}', { clock }) : t('Φύγε στις {clock}', { clock });
 }
 // The line over the options: «Δευτέρα 28/12», and the service when it is not the usual one of that weekday.
-const SERVICE = { holiday: N_('Εορταστικά δρομολόγια'), saturday: N_('Δρομολόγια Σαββάτου'), sunday: N_('Δρομολόγια Κυριακής'), none: N_('Σχεδόν κανένα λεωφορείο') };
+export const SERVICE = { holiday: N_('Εορταστικά δρομολόγια'), saturday: N_('Δρομολόγια Σαββάτου'), sunday: N_('Δρομολόγια Κυριακής'), none: N_('Σχεδόν κανένα λεωφορείο') };
 export function dayText(service) {
   const day = `${dayFmt(service.ymd, { weekday: 'long' })} ${dm(service.ymd)}`;
   const extra = !service.natural && SERVICE[service.use];

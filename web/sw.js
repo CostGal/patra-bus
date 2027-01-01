@@ -86,6 +86,7 @@ const SHELL = [
   'js/timetable.js',
   'js/trip-search.js',
   'js/when.js',
+  'js/next-bus.js',
   'js/line-times.js',
   'js/times-view.js',
   'js/trip-rescue.js',
