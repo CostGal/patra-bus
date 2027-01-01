@@ -45,6 +45,7 @@ with an optional city prefix: `#/corfu/stop/801`.
 | `#/settings` | `settings-view.js` | settings, data, about, credits | 709 |
 | `#/report` | `report-view.js` | problem report form | 713 |
 | `#/install` | `install-view.js` | how to install the app (TEL-409; ☰ row only in a browser tab) | — |
+| `#/times`, `#/times/{line}`, `?day=weekday\|saturday\|sunday` | `times-view.js`, `line-times.js` | the operator's whole timetable: every line, or one line's day hour by hour (TEL-450; ☰ → «Δρομολόγια», only in a city with `timetable.json`). Either number of a pair opens the same line (601 / 609) | — |
 | `#/privacy` | `privacy-view.js` | what happens to the user's data, then the terms of use (TEL-468; ☰ and Settings → Σχετικά). A change to CLAUDE.md rule 4 or 6 changes its text and `VALID_FROM` | — |
 
 An unknown first segment goes back to `#/` (`app.js:660`). `SNAP` (`app.js:630`) says how high the sheet opens for each view.
@@ -85,6 +86,9 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   `trip.js`. The buses of the day are searched first, up to 5 stops are asked where the best trips are boarded, and
   `withPaper()` corrects or removes buses by the answers. On the first plan the timetable's trips are shown before the
   stops answer, and a round of questions waits 4 s at most. No bus within 90′: reason `no-bus-now` and `nextBus`.
+- **The whole timetable** (TEL-450): `times-view.js` draws it, `line-times.js` (pure) says which routes and which return number
+  make up a line (`GROUPS`, by hand) and which date each day tab shows. A new route in `timetable.json` needs a place in `GROUPS`
+  (`tests/line-times.test.mjs` fails without it).
 - **Step by step**: `guide.js` (opened by `trip-view.js`; compares the position with the stops on the device, polls the stop
   where you wait, then the one where you get off and, with a change ahead, the next bus's: two at most).
   When the trip goes wrong (TEL-514) `trip-rescue.js` (pure) judges it from those answers: `follow()` / `stateOf()` one bus,

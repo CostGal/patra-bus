@@ -36,6 +36,8 @@ const SCREENS = [
   { id: 'settings', url: '/?demo#/settings', scroll: 3 },
   { id: 'report', url: '/?demo#/report?kind=app', scroll: 1 },
   { id: 'report-kinds', url: '/?demo#/report' },
+  { id: 'times', url: '/?demo#/times', scroll: 1 }, // the operator's timetable (TEL-450)
+  { id: 'times-line', url: '/?demo#/times/601', scroll: 1 },
   { id: 'place', url: '/?demo#/place?id=home' }, // set Σπίτι (TEL-239)
   { id: 'pin', url: '/?demo#/pin?lat=38.24660&lng=21.73460' }, // a point picked on the map (TEL-339)
   { id: 'stop-notfound', url: '/?demo#/stop/00000' }, // a stop code that is not in the data (TEL-339)

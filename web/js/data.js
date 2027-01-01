@@ -82,9 +82,10 @@ export function loadShapes(c = city()) {
 
 // The operator's timetable (TEL-174, js/timetable.js); null for a city without one (only Patras has it). A failure may be
 // transient, so the next call asks again.
+export const hasTimetable = (c = city()) => c.id === 'patra';
 let timetablePromise = null;
 export function loadTimetable(c = city()) {
-  if (c.id !== 'patra') return Promise.resolve(null);
+  if (!hasTimetable(c)) return Promise.resolve(null);
   return (timetablePromise ||= getJSON(dataDir(c) + 'timetable.json').catch(() => { timetablePromise = null; return null; }));
 }
 
