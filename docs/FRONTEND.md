@@ -103,8 +103,10 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   A stop OSRM snaps to the wrong one of two roads gets the right road's direction in `scripts/snap-hints.json` (OSRM
   `bearings`, route calls only), with the reason next to it.
 - `streets.json` (TEL-497): every street name with its middle (`[name, lat, lng]`), OpenStreetMap's roads through Overture
-  Maps. Built by `npm run build-streets` (`-- --city=corfu`), committed, loaded when the search opens (about 31 KB for
-  Patras).
+  Maps. Built by `npm run build-streets`, committed, loaded when the search opens (about 31 KB for Patras). Corfu's is built
+  by `npm run build-search -- --city=corfu`, together with its `addresses.json`: it matches each shop's address to the street
+  of the map with such a name next to the shop, so a street may have a 4th item, its other names, and 14 streets the map
+  does not name come from the shops.
 - `houses/14/{x}/{y}.pbf` (TEL-497): the houses OpenStreetMap lacks (Microsoft's footprints through Overture Maps, ODbL),
   as small vector tiles, so the phone loads only what is on screen (at most 52 KB a tile). Built by `npm run build-houses`
   (`-- --city=corfu`), committed, drawn by `addHouses()` in `map-style.js` like the map's own buildings. A tile with no such
@@ -117,9 +119,10 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   be searched (`extra-places.js`; about 9 KB for Patras over the network). Loaded when the search opens; they come after
   Photon's answers and send nothing to anyone.
 - `addresses.json` (TEL-497): known house numbers per street (`number, lat × 1e5, lng × 1e5, …`), from the addresses of
-  shops in Overture Maps. Built by `npm run build-addresses` (`-- --city=corfu`), committed, loaded only when someone
+  shops in Overture Maps. Built by `npm run build-addresses` (Corfu: `build-search`, above), committed, loaded only when someone
   searches a street with a number. On 2026-12-22, with a fifth of the shops held out: Patras half within 15 m, 81% within
-  100 m, no answer for about 3 in 10; Corfu 19 m, 75%, about 4 in 10. It holds no shop name or phone.
+  100 m, no answer for about 3 in 10. Corfu on 2026-12-31, the same way, asking as the shops write it: a spot for the number in
+  about 7 of 10 (before `build-search` 4 of 10), nothing at all in 1 of 10 (before 3); of the sure spots 3 in 4 within 50 m. It holds no shop name or phone.
 - `timetable.json` (Patras only, `loadTimetable()`): departures from the first stop of each route, per kind of day. Built by
   `node scripts/build-timetable.mjs` from `scripts/timetables/patras.json`, which was read by hand from the operator's pages
   on 2026-12-24. **By hand, too:** the end of the holiday service (assumed 7/1/2027), the public holidays without a notice
