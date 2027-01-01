@@ -7,6 +7,8 @@ const up = (page) => page.evaluate(() => window.__app.sheet.snap('full', { anima
 
 test.describe('with location', () => {
   test.use(GPS);
+  // a normal Monday morning: at some minutes of a holiday the demo's trip has one option only, without «Προτεινόμενο»
+  test.beforeEach(({ page }) => page.clock.install({ time: new Date('2026-12-28T10:00:00+02:00') }));
 
   test('the map says «Η θέση σου» for the user, in both languages, and no «Map marker»', async ({ page }) => {
     await page.goto('/?demo&debug#/stop/1011');
