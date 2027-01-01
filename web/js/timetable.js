@@ -42,7 +42,7 @@ export function serviceOf(tt, ymd) {
 export const coversDay = (tt, ymd) => !!tt?.services && ymd >= tt.fetchedAt && ymd <= tt.validTo;
 
 // Departures (minutes) of every route on a service day: Map route code → [minutes].
-function tripsOf(tt, ymd) {
+export function tripsOf(tt, ymd) {
   if (!coversDay(tt, ymd)) return new Map();
   const s = serviceOf(tt, ymd);
   const by = s.use === 'none' ? s.only || {} : tt.services[s.use] || {};
