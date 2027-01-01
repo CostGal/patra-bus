@@ -15,7 +15,7 @@ test('no arrivals: the next buses by the timetable, and they move on with the cl
   await expect(body(page)).toContainText('περίπου 12:11');
   await expect(body(page).locator('.atile, .atile-dot')).toHaveCount(0);
   await expect(body(page)).not.toContainText('LIVE');
-  await page.clock.runFor(13 * 60000);
+  await page.clock.fastForward(13 * 60000);
   await expect(body(page).locator('.stopv-next')).toBeVisible();
   await expect(body(page)).not.toContainText('12:11');
 });
