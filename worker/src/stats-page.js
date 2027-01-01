@@ -15,8 +15,8 @@ import { CITIES } from '../../web/js/cities.js';
 
 // What the page shows for each metric. `meaning` is the line under a headline number; `up` says what a rise means:
 // 'good' (green up, orange down), 'warn' (orange up, green down) or 'neutral' (grey either way). A metric that is not
-// here (a new one before its labels are added) still shows, under its code, in grey, on «Usage». `push` is on the
-// whitelist but nothing records it: hidden.
+// here (a new one before its labels are added) still shows, under its code, in grey, on «Usage». `hidden`: metrics
+// on the whitelist that the page leaves out (none since TEL-488 PR C, which shows `push`).
 // `groups`: the metrics of each tab, in card order. «Data quality» (TEL-396) has the worker's own counters and one
 // share worked out in the page (`ratio`: num / (num + the rest of den)); its metrics never show on «Usage».
 // TEL-467: «Usage» has one share too, «Came back» = returned_week / active_week. `since`: the days before the first day
@@ -39,15 +39,16 @@ export const LABELS = {
     active_month: 'Devices counted on their first open of each calendar month: a month of days adds up to that month\'s active devices.',
     came_back: 'Of the devices active in a week, the share that was also active the week before. — before the first day it was counted (TEL-467).',
     feedback: 'Problem reports sent from the form. Up is a warning.',
+    push: 'Notifications sent: arrival reminders and get-off alerts the push service accepted (TEL-488).',
     live_share: 'Of the arrivals the worker sent, the share with a real bus on the map. The rest were timetable only.',
     upstream: 'Real calls to citybus.gr for live arrivals (cache misses). Answers from the cache are not counted.',
     upstream_fail: 'Calls to citybus.gr that failed: an error, an empty or broken answer, no token, or no answer in 8 s.',
     live_arr: 'Arrivals sent as live. It counts answers, not buses: the same bus counts again in every fresh answer.',
     sched_arr: 'Arrivals sent from the timetable only, with no bus on the map.',
   },
-  up: { open: 'good', install: 'good', new_device: 'good', active_week: 'good', active_month: 'good', came_back: 'good', returned_week: 'good', feedback: 'warn', live_share: 'good', upstream: 'neutral', upstream_fail: 'warn', live_arr: 'neutral', sched_arr: 'neutral', fail_rate: 'warn' },
-  order: ['open', 'active_week', 'came_back', 'active_month', 'new_device', 'install', 'feedback'],
-  hidden: ['push'],
+  up: { open: 'good', install: 'good', new_device: 'good', active_week: 'good', active_month: 'good', came_back: 'good', returned_week: 'good', feedback: 'warn', push: 'neutral', live_share: 'good', upstream: 'neutral', upstream_fail: 'warn', live_arr: 'neutral', sched_arr: 'neutral', fail_rate: 'warn' },
+  order: ['open', 'active_week', 'came_back', 'active_month', 'new_device', 'install', 'push', 'feedback'],
+  hidden: [],
   cardless: ['returned_week'],
   groups: { quality: ['live_share', 'upstream', 'upstream_fail', 'live_arr', 'sched_arr'], usageShares: ['came_back'] },
   ratio: {
@@ -105,6 +106,8 @@ export function makeDemo(today, labels) {
   series.upstream_fail = { [patra]: qp.fail, [corfu]: qc.fail };
   series.live_arr = { [patra]: qp.live, [corfu]: qc.live };
   series.sched_arr = { [patra]: qp.sched, [corfu]: qc.sched };
+  // TEL-488: notifications sent, only from day 50 (when push came); made last, so the numbers above stay the same.
+  series.push = { [patra]: gen(3, 6, 0.9, 2).map((n, i) => (i < 50 ? 0 : n)), [corfu]: gen(0.3, 1.5, 0.5, 0).map((n, i) => (i < 50 ? 0 : n)) };
   for (const m of ['open', 'upstream', 'upstream_fail', 'live_arr', 'sched_arr']) { // today is not over yet
     for (const c of [patra, corfu]) series[m][c][59] = Math.round(series[m][c][59] * 0.45);
   }

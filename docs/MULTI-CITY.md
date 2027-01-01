@@ -69,6 +69,8 @@ shows they don't.
 ### 3. Data layout
 `web/data/{city}/stops.json`, `lines.json`, `routes.json`, `shapes.json`. Moving Patras's files to `web/data/patra/`
 touches the SW `SHELL` list, `data.js` and the tests. It happens in the same change that adds Corfu, not before.
+The worker reads each city's `routes.json` too, for the get-off alert (`ROUTES` in `worker/src/getoff.js`, TEL-488): a new
+city adds its file there, or its get-off alerts answer `400 route`.
 
 ### 4. Frontend: active city
 - Stored in `store` (`settings.city`, default `patra`). First run inside a known city's bbox → that city.

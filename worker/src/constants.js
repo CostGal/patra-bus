@@ -6,3 +6,7 @@ export const UPSTREAM_TIMEOUT_MS = 8000;
 export const FAIL_TTL_S = 15;
 // The only metrics the app may report; every other metric is the worker's own (`feedback`, TEL-396 data quality).
 export const APP_METRICS = ['open', 'install', 'new_device', 'active_week', 'active_month', 'returned_week'];
+// TEL-488: the codes the push routes accept, as strings (leading zeros kept): stop as the live route (routes.js),
+// route as the stats route (stats.js validCode).
+export const STOP_RE = /^\d{1,6}$/;
+export const ROUTE_RE = /^\d{1,8}$/;

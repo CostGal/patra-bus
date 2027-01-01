@@ -1,6 +1,7 @@
-// TEL-488 (TEL-449): the Durable Object `Reminder` behind the arrival reminder (and, in PR C, the get-off alert).
+// TEL-488 (TEL-449): the Durable Object `Reminder` behind the arrival reminder and the get-off alert (getoff.js).
 // CLAUDE.md rules 4 and 6 (Push): one object per city (name = the city id) keeps, per alert, the push subscription
-// (endpoint and keys) with {city, stop, route, minutes}. Nothing else: no IP, no device id, no location. A row is
+// (endpoint and keys) with {city, stop, route, minutes} (reminder) or {city, destination stop, route, vehicleCode}
+// (get-off alert), plus its own progress (next check, sends, sightings). Nothing else: no IP, no device id, no location. A row is
 // deleted when its notification is sent, when the user cancels it, when the push service says the subscription is
 // gone, or 90 minutes after it was made, whichever comes first. Nothing of it is logged or written to KV or Notion,
 // and it is never linked to the counters: the `push` counter only gets +1 per notification sent (day × city).
@@ -12,6 +13,8 @@
 import { isCity } from '../../web/js/cities.js';
 import { recordCount } from './counters.js';
 import { sendPush, validSubscription, vapidKeys } from './webpush.js';
+import { STOP_RE, ROUTE_RE } from './constants.js';
+import { stopsBefore, startGetoff, decideGetoff, needsDestination } from './getoff.js';
 
 export const LIFETIME_MS = 90 * 60 * 1000;
 export const MIN_GAP_MS = 15 * 1000; // between two runs of one city's object: the citybus.gr floor per stop
@@ -23,9 +26,8 @@ export const MAX_ALERTS_PER_CITY = 2000;
 export const MAX_ALERTS_PER_ENDPOINT = 5;
 export const MAX_TRIES = 3; // a push service that keeps failing (not "gone"): give up after this many sends
 export const PUSH_TTL_S = 60; // a late «the bus is in 5 minutes» is wrong: the push service drops it after 1 minute
+const STEPS = { step: STEP_MS, far: FAR_STEP_MS, noBus: NO_BUS_STEP_MS };
 
-const STOP_RE = /^\d{1,6}$/; // as the live route (routes.js)
-const ROUTE_RE = /^\d{1,8}$/; // as the stats route (stats.js validCode)
 const ID_RE = /^([a-z]{1,12})\.([0-9a-f]{32})$/;
 
 // An alert id: the city (so DELETE finds the right object) and 128 random bits (so nobody can guess someone else's).
@@ -107,6 +109,19 @@ export class ReminderBase {
     throw new Error('live() not provided');
   }
 
+  // live() through a 15 s memo per stop (a failure is remembered too, as in the app's api.js), so this object never
+  // asks one stop twice in 15 s, whether for a run or for a registration (TEL-488 PR C). null = failed.
+  async ask(city, stop, ctx, now) {
+    this.memo ??= new Map();
+    for (const [k, m] of this.memo) if (now - m.t >= MIN_GAP_MS) this.memo.delete(k);
+    const key = `${city}/${stop}`;
+    const hit = this.memo.get(key);
+    if (hit) return hit.res;
+    const res = await this.live(city, stop, ctx).catch(() => null);
+    this.memo.set(key, { t: now, res });
+    return res;
+  }
+
   async fetch(request) {
     const { pathname } = new URL(request.url);
     if (request.method !== 'POST') return reply({ error: 'method' }, 405);
@@ -128,17 +143,36 @@ export class ReminderBase {
     return reply({ error: 'not_found' }, 404);
   }
 
-  // `a` is a validReminder() value with its new id. -> {id, expiresAt}
+  // `a` is a validReminder() or validGetoff() value with its new id. -> {id, expiresAt}
   async add(a, now) {
-    if (!a || !alertCity(a.id) || a.kind !== 'reminder') throw new AlertError('bad_request', 400);
+    if (!a || !alertCity(a.id) || !['reminder', 'getoff'].includes(a.kind)) throw new AlertError('bad_request', 400);
     this.expire(now);
     const [{ n }] = this.sql.exec('SELECT COUNT(*) AS n FROM alerts').toArray();
     if (n >= MAX_ALERTS_PER_CITY) throw new AlertError('push_full', 503);
     const [{ m }] = this.sql.exec('SELECT COUNT(*) AS m FROM alerts WHERE endpoint = ?', a.sub.endpoint).toArray();
     if (m >= MAX_ALERTS_PER_ENDPOINT) throw new AlertError('too_many', 429);
+    let sent = 0;
+    let seen = 0;
+    if (a.kind === 'getoff') {
+      // Where is the bus already (the user may get on 1 or 2 stops before the destination)? N-2, N-1, then the
+      // destination only if it is in neither.
+      const pos = stopsBefore(a.city, a.route, a.stop);
+      if (pos.error) throw new AlertError('bad_request', 400);
+      const pending = [];
+      const ctx = { waitUntil: (p) => { pending.push(p); } };
+      const answers = { a: null, b: null, d: null };
+      if (pos.before2) answers.a = await this.ask(a.city, pos.before2, ctx, now);
+      answers.b = await this.ask(a.city, pos.before1, ctx, now);
+      const inList = (res) => res?.vehicles?.some((v) => v.vehicleCode === a.vehicle);
+      if (!inList(answers.a) && !inList(answers.b)) answers.d = await this.ask(a.city, a.stop, ctx, now);
+      await Promise.allSettled(pending);
+      const start = startGetoff(pos, a.vehicle, answers, now);
+      if (start.error) throw new AlertError(start.error, 409);
+      ({ sent, seen } = start);
+    }
     this.sql.exec(
-      'INSERT INTO alerts (id, kind, city, endpoint, p256dh, auth, stop, route, minutes, vehicle, created, next) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      a.id, a.kind, a.city, a.sub.endpoint, a.sub.keys.p256dh, a.sub.keys.auth, a.stop, a.route, a.minutes ?? null, a.vehicle ?? null, now, now,
+      'INSERT INTO alerts (id, kind, city, endpoint, p256dh, auth, stop, route, minutes, vehicle, sent, seen, created, next) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      a.id, a.kind, a.city, a.sub.endpoint, a.sub.keys.p256dh, a.sub.keys.auth, a.stop, a.route, a.minutes ?? null, a.vehicle ?? null, sent, seen, now, now,
     );
     await this.schedule(now);
     return { id: a.id, expiresAt: now + LIFETIME_MS };
@@ -190,36 +224,66 @@ export class ReminderBase {
     const due = this.sql.exec('SELECT * FROM alerts WHERE next <= ? ORDER BY next', now).toArray();
     if (!due.length) return;
 
-    // Each stop once per run, whatever number of alerts need it.
+    // Each stop once per run (ask() keeps a 15 s memo), whatever number of alerts need it.
     const pending = [];
     const ctx = { waitUntil: (p) => { pending.push(p); } };
-    const answers = new Map();
-    for (const row of due) {
-      const key = `${row.city}/${row.stop}`;
-      if (answers.has(key)) continue;
-      answers.set(key, await this.live(row.city, row.stop, ctx).catch(() => null));
-    }
-
     let keys;
+    const send = async (row, payload) => {
+      keys ??= await vapidKeys(this.env);
+      const r = keys && this.env.VAPID_SUBJECT
+        ? await sendPush({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, payload, keys, this.env.VAPID_SUBJECT, { ttl: PUSH_TTL_S, now })
+        : { ok: false, gone: false };
+      if (r.ok) pending.push(recordCount(this.env, 'push', row.city, now));
+      return r;
+    };
+    // Cancelled while this run was waiting for citybus.gr: send nothing.
+    const stillThere = (row) => this.sql.exec('SELECT 1 AS x FROM alerts WHERE id = ?', row.id).toArray().length > 0;
+
     for (const row of due) {
-      const d = decideReminder(row, answers.get(`${row.city}/${row.stop}`), now);
+      if (row.kind === 'getoff') {
+        await this.runGetoff(row, now, ctx, send, stillThere);
+        continue;
+      }
+      const d = decideReminder(row, await this.ask(row.city, row.stop, ctx, now), now);
       if (!d.send) {
         this.sql.exec('UPDATE alerts SET next = ? WHERE id = ?', d.next, row.id);
         continue;
       }
-      // Cancelled while this run was waiting for citybus.gr: send nothing.
-      if (!this.sql.exec('SELECT 1 AS x FROM alerts WHERE id = ?', row.id).toArray().length) continue;
-      keys ??= await vapidKeys(this.env);
-      const r = keys && this.env.VAPID_SUBJECT
-        ? await sendPush({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, d.send, keys, this.env.VAPID_SUBJECT, { ttl: PUSH_TTL_S, now })
-        : { ok: false, gone: false };
+      if (!stillThere(row)) continue;
+      const r = await send(row, d.send);
       if (r.ok || r.gone || row.tries + 1 >= MAX_TRIES) {
         this.sql.exec('DELETE FROM alerts WHERE id = ?', row.id);
-        if (r.ok) pending.push(recordCount(this.env, 'push', row.city, now));
       } else {
         this.sql.exec('UPDATE alerts SET tries = tries + 1, next = ? WHERE id = ?', now + STEP_MS, row.id);
       }
     }
     await Promise.allSettled(pending);
+  }
+
+  // A get-off alert: N-2 only while its notification is still to come, N-1 always. A send is never retried: by the
+  // next run the bus has moved on, so a late «2 stops» or «next stop» would be wrong. 404/410 ends the alert.
+  async runGetoff(row, now, ctx, send, stillThere) {
+    const pos = stopsBefore(row.city, row.route, row.stop);
+    if (pos.error) {
+      // The route data changed under it (a new web/data after a deploy): nothing sensible left to do.
+      this.sql.exec('DELETE FROM alerts WHERE id = ?', row.id);
+      return;
+    }
+    const a = row.sent === 0 && pos.before2 ? await this.ask(row.city, pos.before2, ctx, now) : null;
+    const b = await this.ask(row.city, pos.before1, ctx, now);
+    const dest = needsDestination(row, b) ? await this.ask(row.city, row.stop, ctx, now) : null;
+    const d = decideGetoff(row, pos, { a, b, d: dest }, now, STEPS);
+    if (d.send) {
+      if (!stillThere(row)) return;
+      const r = await send(row, d.send);
+      if (d.done || r.gone) {
+        this.sql.exec('DELETE FROM alerts WHERE id = ?', row.id);
+        return;
+      }
+    } else if (d.done) {
+      this.sql.exec('DELETE FROM alerts WHERE id = ?', row.id);
+      return;
+    }
+    this.sql.exec('UPDATE alerts SET sent = ?, seen = ?, next = ? WHERE id = ?', d.sent, d.seen, d.next, row.id);
   }
 }

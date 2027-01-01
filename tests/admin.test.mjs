@@ -163,10 +163,11 @@ test('summarizeCounts: the day after the clock goes forward neither skips nor re
 
 const SCRIPT = STATS_HTML.match(/<script>([\s\S]*)<\/script>/)[1];
 
-test('STATS_HTML: the inline script parses, has one tab list to extend, hides push', () => {
+test('STATS_HTML: the inline script parses, has one tab list to extend, shows push (TEL-488 PR C)', () => {
   assert.doesNotThrow(() => new Function(SCRIPT));
   assert.match(SCRIPT, /const TABS = \[/);
-  assert.match(SCRIPT, /"hidden":\["push"\]/);
+  assert.match(SCRIPT, /"hidden":\[\]/);
+  assert.match(SCRIPT, /"order":\[[^\]]*"push"/);
   assert.equal(SCRIPT.indexOf('</script'), -1);
 });
 
@@ -196,7 +197,7 @@ test('STATS_HTML: the API is called only from the token form; the demo is made i
   assert.match(SCRIPT, /delete d\.demo;/, 'a real answer can never be taken for the demo');
 });
 
-test('makeDemo: the same shape as the real summary, marked demo, no push', () => {
+test('makeDemo: the same shape as the real summary, marked demo, push only from day 50 (TEL-488)', () => {
   const demo = makeDemo('2026-10-25', LABELS);
   const real = summarizeCounts(ROWS, NOW);
   assert.equal(demo.demo, true);
@@ -207,7 +208,9 @@ test('makeDemo: the same shape as the real summary, marked demo, no push', () =>
     assert.equal(t.series.length, 60);
     assert.equal(t.d7, t.series.slice(53).reduce((a, b) => a + b, 0));
   }
-  assert.ok(!demo.totals.some((t) => t.metric === 'push'));
+  const push = demo.totals.filter((t) => t.metric === 'push');
+  assert.equal(push.length, 2);
+  for (const t of push) assert.ok(t.series.slice(0, 50).every((n) => n === 0));
   assert.deepEqual(makeDemo('2026-10-25', LABELS), demo, 'same numbers every time');
 });
 

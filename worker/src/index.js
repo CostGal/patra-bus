@@ -11,6 +11,7 @@ import { versionBody } from './version.js';
 import { slackEventsRoute } from './slack-events.js';
 import { UPSTREAM_TIMEOUT_MS, FAIL_TTL_S, APP_METRICS } from './constants.js';
 import { ReminderBase, alertCity, newAlertId, validReminder } from './reminder.js';
+import { validGetoff } from './getoff.js';
 import { vapidKeys } from './webpush.js';
 
 const TOKEN_MARGIN_MS = 5 * 60 * 1000;
@@ -442,19 +443,20 @@ const reminderStub = (env, city) => env.REMINDER.get(env.REMINDER.idFromName(cit
 // removed in TEL-256, which old installs may still call) stays 404, which they read as done.
 //   GET    /api/push/vapid          -> {publicKey}, the VAPID key the app subscribes with
 //   POST   /api/push/reminder       -> 201 {id, expiresAt}: one notification when the bus is `minutes` away
+//   POST   /api/push/getoff         -> 201 {id, expiresAt}: «κατέβα», at most two (N-2, N-1); 409 too_close (PR C)
 //   DELETE /api/push/{city}.{hex32} -> 204, also when the alert was already sent, expired or never existed
 // Without the VAPID secrets (or the Reminder binding) the first two answer 503; cancelling never needs them.
 // Nothing here is logged but the error's name: no IP, endpoint, stop, route or alert id (CLAUDE.md rule 4).
 async function pushRoute(request, env, cors, pathname) {
   const rest = pathname.slice('/api/push/'.length);
   const kind = request.method === 'GET' && rest === 'vapid' ? 'vapid'
-    : request.method === 'POST' && rest === 'reminder' ? 'reminder'
+    : request.method === 'POST' && (rest === 'reminder' || rest === 'getoff') ? rest
       : request.method === 'DELETE' && alertCity(rest) ? 'cancel'
         : null;
   if (!kind) return json(cors, { error: 'not_found' }, 404);
   const nc = { 'Cache-Control': 'no-store' };
   if (!originAllowed(env, request)) return json(cors, { error: 'forbidden' }, 403, nc);
-  if (kind === 'reminder') {
+  if (kind === 'reminder' || kind === 'getoff') {
     if (!/^application\/json\b/i.test(request.headers.get('Content-Type') || '')) return json(cors, { error: 'bad_request', field: 'content-type' }, 415, nc);
     if (Number(request.headers.get('Content-Length')) > MAX_PUSH_BYTES) return json(cors, { error: 'too_large' }, 413, nc);
   }
@@ -487,7 +489,7 @@ async function pushRoute(request, env, cors, pathname) {
   } catch {
     return json(cors, { error: 'bad_request', field: 'json' }, 400, nc);
   }
-  const v = validReminder(raw);
+  const v = kind === 'getoff' ? validGetoff(raw) : validReminder(raw);
   if (!v.ok) return json(cors, { error: 'bad_request', field: v.field }, 400, nc);
   let res;
   try {
@@ -500,8 +502,10 @@ async function pushRoute(request, env, cors, pathname) {
   }
   const out = await res.json().catch(() => ({ error: 'push_unavailable' }));
   if (res.status === 201) return json(cors, { id: out.id, expiresAt: out.expiresAt }, 201, nc);
-  const status = [429, 503].includes(res.status) ? res.status : 503;
-  return json(cors, { error: out.error === 'too_many' || out.error === 'push_full' ? out.error : 'push_unavailable' }, status, nc);
+  // too_close (409): the bus is already past N-1, so the destination is the next stop and there is nothing to send.
+  const known = { too_many: 429, push_full: 503, too_close: 409 };
+  if (Object.hasOwn(known, out.error) && known[out.error] === res.status) return json(cors, { error: out.error }, res.status, nc);
+  return json(cors, { error: 'push_unavailable' }, 503, nc);
 }
 
 export default {
