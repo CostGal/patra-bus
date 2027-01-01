@@ -12,7 +12,8 @@ export const plainWords = (name) => searchKey(name)
   .replace(/[^\p{L}\p{N}]+/gu, ' ')
   .trim()
   .split(' ')
-  .filter((w) => w && !/^(οδοσ|λεωφοροσ|λεωφ)$/.test(w))
+  .filter((w) => w && !/^(οδοσ|λε[ωο]φοροσ|λε[ωο]φ)$/.test(w)) // λεο-: typed in Latin letters, "Leof."
+  .filter((w, _, all) => w !== 'εο' || all.length === 1) // «ΕΟ Λευκίμμης», as Google Maps writes it: Εθνική Οδός
   .map((w) => (/^αγι(ου|ασ|ων|οσ|α|οι)$/.test(w) ? 'αγ' : w));
 
 export const foldWords = (name) => plainWords(name).map(fold);

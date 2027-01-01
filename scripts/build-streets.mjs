@@ -2,7 +2,7 @@
 // (TEL-497). The app suggests streets from it while someone types. No citybus call happens here.
 // Licence: ODbL, © OpenStreetMap contributors (credit in Settings and on the map).
 //
-// Usage: node scripts/build-streets.mjs [--city=corfu] [--dry]
+// Usage: node scripts/build-streets.mjs [--dry]   (Corfu: build-search.mjs)
 import { readFile, writeFile, rename } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { city, dataDir, setActiveCity, DEFAULT_CITY } from '../web/js/cities.js';
@@ -39,6 +39,7 @@ export function groupStreets(parts) {
 async function main() {
   const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1];
   setActiveCity(arg('city') || DEFAULT_CITY);
+  if (city().id === 'corfu') throw new Error('Corfu: npm run build-search -- --city=corfu (it joins the spellings of each street)');
   const { release, urls } = await latestFiles('theme=transportation/type=segment/');
   const rows = await readRows(urls, city().bbox, ['subtype', 'names']);
   const streets = groupStreets(rows.filter((r) => r.subtype === 'road' && r.names?.primary).map((r) => ({ name: r.names.primary.trim(), lat: r.lat, lng: r.lng })));
