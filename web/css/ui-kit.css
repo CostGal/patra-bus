@@ -53,7 +53,8 @@ html.glass :is(.sheet, .su-card, .ih) .g-pill.primary {
    grows as a transform (--u, U8); at up its own row, 24 px (U4). */
 .card-head-up { margin: -5px 0 var(--space-2); } /* 13 px from the card's top at low, as the stop */
 .card-head.card-head-up .card-title { text-align: center; transform-origin: 50% 0; transform: scale(calc(1 + min(1, var(--u, 0) * 2) * (24 / 17 - 1))); }
-.card-head.card-head-up.is-up .card-title { grid-column: 1 / -1; grid-row: 2; padding-bottom: 4px; font-size: 1.5rem; line-height: 29px;
+.card-head.card-head-up.is-up .card-title { grid-column: 1 / -1; grid-row: 2; margin-bottom: 4px; font-size: 1.5rem; line-height: 29px;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: break-word; /* U4: a long one wraps at up */
   transform: scale(calc((17 + 7 * min(1, var(--u, 0) * 2)) / 24)); }
 @media (prefers-reduced-motion: reduce) {
   .card-head.card-head-up .card-title, .card-head.card-head-up.is-up .card-title { transform: none; }
