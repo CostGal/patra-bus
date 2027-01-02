@@ -1,6 +1,6 @@
 // Matching of what someone types against Greek names (TEL-497): same-sounding letters are equal, a word may be cut
 // short (still typing), and a long enough word may have a wrong, missing, extra or swapped letter.
-import { searchKey } from './text.js';
+import { searchKey, stopKey } from './text.js';
 
 // Same-sounding letters become one ("πανεπιστημιου" → "πανεπιστιμιu").
 export const fold = (s) => s
@@ -55,6 +55,50 @@ export function matchScore(typed, words) {
     typos += best;
   }
   return 1 + typos;
+}
+
+// Stops (data.js). Abbreviations whose full word is certain; any other one is matched by stopScore below.
+const FULL = { ιν: 'ιεροσ ναοσ', νοσ: 'νοσοκομειο', πλ: 'πλατεια', πανεπ: 'πανεπιστημιου' };
+
+// The folded words of a stop's name. `short`: its abbreviations («Μεγ.», «Μ.»), which stand for any word they begin.
+export function stopWords(name) {
+  const short = new Set([...searchKey(name).matchAll(/(?<![\p{L}\p{N}.])(\p{L}+)\.(?!\p{L}\.)/gu)].map((m) => m[1]).filter((w) => !FULL[w] && w !== 'αγ'));
+  const all = plainWords(stopKey(name));
+  return {
+    words: all.filter((w) => !short.has(w)).flatMap((w) => (FULL[w] ?? w).split(' ')).map(fold),
+    short: all.filter((w) => short.has(w)).map(fold),
+  };
+}
+
+// A word without its ending, so «Πανεπιστήμιο» = «Πανεπιστημίου» and «Πάτρας» = «Πατρών». Short words stay as they are.
+const stem = (w) => {
+  const s = w.replace(/[αειοu][σν]?$/, '');
+  return s.length >= 4 ? s : w;
+};
+
+// How well typed words (folded) match a stop, lower is better, Infinity = no match: 0 each starts a word of the name,
+// 1 some only with another ending or against an
+// abbreviation, which needs another word of the name typed too. Words of 1–2 letters must be whole («Αγ.» is not «Αγυιά»).
+export function stopScore(typed, { words, short }) {
+  let score = 0, anchored = false;
+  if (!typed.length) return Infinity;
+  for (const w of typed) {
+    if (words.some((x) => x === w || (w.length > 2 && x.startsWith(w)))) { anchored = true; continue; }
+    score = 1;
+    if (words.some((x) => stem(x) === stem(w))) { anchored = true; continue; }
+    if (!short.some((x) => w.startsWith(x))) return Infinity;
+  }
+  return anchored ? score : Infinity;
+}
+
+// What was typed, as folded words: Latin letters become Greek, usual shorthand is written out («παν/μιο», «πλ. Γεωργίου») and
+// little words that people add or leave out do not count («Πανεπιστήμιο της Πάτρας»).
+const LITTLE = /^(ο|η|το|οι|τα|του|τησ|των|τον|την|στο|στη|στον|στην|στα|στισ|στουσ)$/;
+export function typedWords(text) {
+  const k = stopKey(searchKey(text).replace(/παν\/μι/g, 'πανεπιστημι').replace(/κων\/ν/g, 'κωνσταντιν').replace(/νοσ\/μει/g, 'νοσοκομει'));
+  const words = plainWords(latinToGreek(k) ?? k);
+  const real = words.filter((w) => !LITTLE.test(w));
+  return (real.length ? real : words).flatMap((w) => (FULL[w] ?? w).split(' ')).map(fold);
 }
 
 // Latin → Greek letters for searching only ("Korinthou" → "κορινθου"). Photon and our own matching ignore accents,

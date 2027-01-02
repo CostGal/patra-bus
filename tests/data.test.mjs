@@ -93,7 +93,8 @@ test('searchStops: accent / case / final-sigma insensitive and multi-word', () =
   assert.deepEqual(searchStops(d, 'ΠΑΝΕΠΙΣΤΗΜΙΟΥ ΑΡΕΘΑ').map((s) => s.code).sort(), ['10', '1011']);
   assert.deepEqual(searchStops(d, 'αρεθα πανεπ').map((s) => s.code).sort(), ['10', '1011']); // word order is free
   assert.deepEqual(searchStops(d, 'βασιλεως γεωργ').map((s) => s.code), ['13']);
-  assert.deepEqual(searchStops(d, 'γεωργιος'), []); // σ/ς folded, but this is not a prefix of any word
+  assert.deepEqual(searchStops(d, 'γεωργιος').map((s) => s.code), ['13']); // another ending of the same word
+  assert.deepEqual(searchStops(d, 'γεωργακης'), []);
 });
 
 test('searchStops: numeric query matches code prefix after exact, limit and empty query', () => {
@@ -128,6 +129,35 @@ test('real data: stop 1011 is found by code and by name, routes.json (if built) 
   // stop 1011 is on lines 201, 606, 609 (CLAUDE.md)
   const lines = new Set((d.routesByStop.get('1011') || []).map((r) => r.lineCode));
   for (const l of ['201', '606', '609']) assert.ok(lines.has(l), `line ${l} at 1011`);
+});
+
+test('searchStops: a stop is found as people write it (και / &, abbreviations, endings)', () => {
+  const read = (f) => JSON.parse(readFileSync(new URL(`../web/data/${f}`, import.meta.url), 'utf8'));
+  const patra = buildIndex(read('stops.json'), read('lines.json'), null);
+  const corfu = buildIndex(read('corfu/stops.json'), read('corfu/lines.json'), null);
+  const names = (d, q) => searchStops(d, q, 6).map((s) => s.name);
+  for (const [q, name] of [
+    ['πανεπιστήμιο και αρεθα', 'ΠΑΝΕΠΙΣΤΗΜΙΟΥ & ΑΡΕΘΑ'],
+    ['πανεπιστημίου κ αρέθα', 'ΠΑΝΕΠΙΣΤΗΜΙΟΥ & ΑΡΕΘΑ'],
+    ['Νοταρά & Αμερικής', 'ΝΟΤΑΡΑ ΚΑΙ ΑΜΕΡΙΚΗΣ'],
+    ['Πανεπιστήμιο Πατρών', 'ΠΡΥΤΑΝΕΙΑ ΠΑΝΕΠ. ΠΑΤΡΩΝ'],
+    ['Πανεπιστήμιο Πάτρας', 'ΠΡΥΤΑΝΕΙΑ ΠΑΝΕΠ. ΠΑΤΡΩΝ'],
+    ['Panepistimio Patron', 'ΠΡΥΤΑΝΕΙΑ ΠΑΝΕΠ. ΠΑΤΡΩΝ'],
+    ['Άγιος Ανδρέας', 'ΑΓ. ΑΝΔΡΕΑΣ'], // not only the ones that write «Άγιος» in full
+    ['Πλατεία Παπανδρέου', 'ΠΛ. ΠΑΠΑΝΔΡΕΟΥ'],
+    ['Μεγάλου Αλεξάνδρου', 'ΜΕΓ. ΑΛΕΞΑΝΔΡΟΥ'],
+    ['Απόστολος Παύλος', 'ΑΠ. ΠΑΥΛΟΣ'],
+    ['ΤΕΙ', 'ΚΟΜΒΟΣ Τ.Ε.Ι.'],
+    ['Ιερός Ναός Ευαγγελίστριας', 'Ι.Ν. ΕΥΑΓΓΕΛΙΣΤΡΙΑΣ'],
+  ]) assert.ok(names(patra, q).includes(name), `${q}: ${names(patra, q)}`);
+  assert.ok(names(corfu, 'Άγιος Ιωάννης').some((n) => n.includes('ΑΓ. ΙΩΑΝΝΗΣ')));
+  // nothing unrelated comes with them
+  assert.deepEqual(names(patra, 'Πανεπιστήμιο Πατρών'), ['ΠΡΥΤΑΝΕΙΑ ΠΑΝΕΠ. ΠΑΤΡΩΝ']);
+  assert.deepEqual(names(patra, 'Αγία Ευφροσύνη'), []); // «Αγ.» alone is not enough
+  // names written as typed stay first
+  assert.ok(names(patra, 'Προφήτης Ηλίας').slice(0, 3).every((n) => n === 'ΠΡΟΦΗΤΗΣ ΗΛΙΑΣ'));
+  // every stop, in both cities, is found by its own name
+  for (const d of [patra, corfu]) for (const s of d.stops) assert.ok(names(d, s.name).includes(s.name), s.name);
 });
 
 // TEL-347: switching city live must never reuse another city's data; switching back reuses the loaded one.

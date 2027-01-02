@@ -68,7 +68,9 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
 - **Search and places**: `geocode.js` (stops first, then Photon), `places.js` (saved home/work places, see section 5).
   Our own streets (`ownPlaces`, `streets.js`) show at once while typing, also offline; Photon's places join them later
   (`joinPlaces`). `fuzzy.js` does the matching: same-sounding letters are equal, Latin letters work, and a word of 5+
-  letters may have one mistake, of 9+ two. Stops use it too, only when nothing matches as typed. A street with a number
+  letters may have one mistake, of 9+ two. For stops a wrong letter
+  counts only when nothing else matches, but «και» = «&», an abbreviation in the stop's name (`stopWords`: «Πανεπ.») and
+  another ending («Πανεπιστήμιο» / «Πανεπιστημίου») always match, after the names written as typed (`rankStops` in `data.js`). A street with a number
   we are sure of asks Photon nothing.
   When Photon finds nothing for Latin letters, `geocode.js` asks once more in Greek letters. With a house number it asks
   for the street first (usually cached: it was typed just before) and `addresses.js` (TEL-497) finds the number's spot on
@@ -142,6 +144,12 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
 - `places.json` (TEL-497): the same places as `[name, class, lat, lng]`, written by the same script, so what the map shows can
   be searched (`extra-places.js`; about 9 KB for Patras over the network). Loaded when the search opens; they come after
   Photon's answers and send nothing to anyone.
+- `landmarks.json` (TEL-524): the city's known places (universities, hospitals, ports, stations, squares, churches, schools,
+  neighbourhoods; 551 in Patras, 434 in Corfu on 2027-01-02), OpenStreetMap's as the map's own tiles have them:
+  `[name, OSM tag, lat, lng, English name, other names]`. The other names are written by hand in `scripts/landmark-names.json`
+  («Πανεπιστήμιο Πατρών», which OpenStreetMap calls «Πανεπιστημιούπολη Πατρών»), best known place first: the search breaks
+  ties by that order. Well-known places the tiles lack (the bridge, Veso Mare) are whole rows under `extra` there. Built by `npm run build-landmarks` (`-- --city=corfu`), committed, loaded when the search opens (about
+  14 KB over the network). `landmarks.js` finds them while typing, offline and with a wrong letter; nothing is sent to anyone.
 - `addresses.json` (TEL-497): known house numbers per street (`number, lat × 1e5, lng × 1e5, …`), from the addresses of
   shops in Overture Maps. Built by `npm run build-addresses` (Corfu: `build-search`, above), committed, loaded only when someone
   searches a street with a number. On 2026-12-22, with a fifth of the shops held out: Patras half within 15 m, 81% within
@@ -220,6 +228,7 @@ requests with a position leave the phone:
 Upstream names are uppercase without accents. `titleCase()` (`text.js:33`) makes Title Case for display, with a final ς.
 Accents come only from `accents.js` (402 entries, each word with a single correct accent in a place name). Ambiguous or unknown
 words stay unaccented; nothing is guessed. `searchKey()` (`text.js:42`) ignores accents, case and ς/σ, so search works either way.
+Stops have their own key, `stopKey()`: it also drops punctuation and «και» / «&», and joins initials (Τ.Ε.Ι. = ΤΕΙ).
 The dictionary does not look at the city, so a Corfu word that is in it is accented too (for example ΑΓΙΑ).
 
 ## 9. Service worker (`sw.js`)

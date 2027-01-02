@@ -48,3 +48,16 @@ export function searchKey(s) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+// Key of a stop's name, and of what is typed to find it: also the same whichever way a stop writes «και» / «&»,
+// «Τ.Ε.Ι.» / «ΤΕΙ», «Ρο'ι'τικα» / «Ροΐτικα», or a Latin letter inside a Greek word. Punctuation does not count.
+export function stopKey(s) {
+  const words = searchKey(String(s ?? '')
+    .replace(DIAERESIS, 'Ϊ')
+    .replace(WORD, (w) => (/[A-Z]/.test(w) && /[Α-Ω]/.test(w) ? w.replace(/[A-Z]/g, (c) => LOOKALIKE[c] ?? c) : w)))
+    .replace(/(?<!\p{L})\p{L}(?:\.\p{L})+(?!\p{L})/gu, (w) => w.replace(/\./g, '')) // initials of one name
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ');
+  const last = words.length - 1;
+  const kept = words.filter((w, i) => !(/^(και|kai|and)$/.test(w) || (/^[κk]$/.test(w) && i > 0 && i < last)));
+  return (kept.length ? kept : words).join(' ');
+}

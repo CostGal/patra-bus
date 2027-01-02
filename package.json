@@ -8,6 +8,7 @@
     "build-routes": "node scripts/build-routes.mjs",
     "build-houses": "node scripts/build-houses.mjs",
     "build-places": "node scripts/build-places.mjs",
+    "build-landmarks": "node scripts/build-landmarks.mjs",
     "build-streets": "node scripts/build-streets.mjs",
     "build-search": "node scripts/build-search.mjs",
     "build-addresses": "node scripts/build-addresses.mjs",

@@ -29,3 +29,13 @@ test.describe('slow phone', () => {
     expect(moved).toBeLessThan(15); // was 60-100 with the fixed 0.3 s wait
   });
 });
+
+test('a stop written with «&» or an abbreviation is found as people write it', async ({ page }) => {
+  await page.goto('/#/');
+  await page.locator('#search-input').click();
+  await page.keyboard.type('πανεπιστήμιο και αρεθα');
+  await expect(page.locator('#search-list .sr-name').first()).toHaveText('Πανεπιστημίου & Αρέθα');
+  await page.locator('#search-input').fill('Πανεπιστήμιο Πατρών');
+  await expect(page.locator('#search-list .sr-name', { hasText: 'Πρυτανεία Πανεπ. Πατρών' })).toBeVisible();
+  await expect(page.locator('#search-list .sr-name').first()).toHaveText('Πανεπιστημιούπολη Πατρών'); // the place itself, from our own file
+});

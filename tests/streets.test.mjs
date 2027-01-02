@@ -62,7 +62,9 @@ test('joinPlaces: the parts Photon returns of a street we have only add its area
 test('stops: a mistake or Latin letters find them, only when nothing matches as typed', () => {
   const data = buildIndex(read('stops.json'), read('lines.json'), null);
   for (const q of ['Πανεπιστμίου', 'Panepistimiou']) assert.ok(searchStops(data, q, 5).some((s) => s.displayName.includes('Πανεπιστημίου')), q);
-  assert.ok(searchStops(data, 'Πανεπιστημίου', 20).every((s) => s.key.includes('πανεπιστημιου')));
+  const typed = searchStops(data, 'Πανεπιστημίου', 20).map((s) => s.name);
+  assert.ok(typed.slice(0, 2).every((n) => n.includes('ΠΑΝΕΠΙΣΤΗΜΙΟΥ')), 'as typed first, then «Πανεπ.» and «Πανεπιστήμιο»');
+  assert.ok(!typed.some((n) => n.includes('ΠΑΝΕΠΙΣΤΗΜΙΑΚΟ')), 'two letters away: not when others match');
 });
 
 test('groupStreets: one entry per street, two when the same name is in two villages', () => {
