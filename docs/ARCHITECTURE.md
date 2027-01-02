@@ -45,7 +45,7 @@ works and which the app calls since v0.9.5, and the old `patra-bus.patra-bus.wor
 
 Third-party services (free, no key). Credits: Settings → Σχετικά lists OpenStreetMap, OpenFreeMap, MapLibre, OSRM / FOSSGIS, Photon, Overture Maps and citybus.gr; the map shows the OpenFreeMap / OpenStreetMap attribution behind its (i) button:
 - **OpenFreeMap**: map pictures. The phone fetches them directly.
-- **OSRM / FOSSGIS**: walking time and route. Receives the start and end point of a walk from the phone (about 1 m precision): the walk to a stop and the walking legs of a trip.
+- **OSRM / FOSSGIS**: walking time and route. Receives the start and end point of a walk from the phone (about 1 m precision): the walk to a stop and the walking legs of a trip. It also sees the site's address (origin only) as the Referer, the same for everyone (TEL-459); the contact email is in Settings → Σχετικά.
 - **Photon (komoot)**: searching for places by name. Receives your typed text and a rounded location (about 1 km).
 - **citybus.gr**: the real bus data. Only the Worker (and the maintenance scripts) talk to it.
 

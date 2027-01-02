@@ -1,5 +1,7 @@
 // Walking time + route (owner: location). OSRM foot server first, straight-line estimate as fallback.
 // Only the two coordinates of the walk leave the device, and only to the routing server (CLAUDE.md rule 6).
+// The server also sees the site's address as the Referer (origin only, same for everyone; TEL-459): its terms ask who is
+// asking. A script cannot set User-Agent, so the contact email is on the page that address leads to (Settings → About).
 import { haversine } from './geo.js';
 
 export const OSRM_FOOT = 'https://routing.openstreetmap.de/routed-foot/route/v1/driving';
@@ -7,6 +9,10 @@ export const WALK_SPEEDS = { slow: 1.0, normal: 1.3, fast: 1.6 }; // m/s
 export const DETOUR = 1.3; // straight line → street distance
 const MIN_ROUTE_M = 30; // closer than this the estimate is as good as a route
 const MAX_ROUTE_M = 5000; // farther is not a walk worth routing
+// Referer for the routing server: the site's origin, never a path or query. On localhost nothing (tests and ?demo must not
+// pose as the site), as api.js treats localhost.
+const here = typeof location !== 'undefined' ? location : null;
+export const OSRM_REFERRER_POLICY = here && ['localhost', '127.0.0.1'].includes(here.hostname) ? 'no-referrer' : 'origin';
 
 // m/s. The walking-speed setting left Settings (TEL-251, Kostas 2026-11-21): everyone walks at the normal speed, also
 // those who picked another one before (store.js no longer keeps the setting, TEL-280).
@@ -34,6 +40,7 @@ export function createWalker(o = {}) {
   const gapMs = o.minGapMs ?? 1000; // client-side rate limit: one request per second
   const cacheMax = o.cacheSize ?? 200;
   const base = o.baseUrl || OSRM_FOOT;
+  const referrerPolicy = o.referrerPolicy || OSRM_REFERRER_POLICY;
 
   const cache = new Map(); // key -> { meters, geometry }, Map order = LRU order
   const inflight = new Map(); // key -> { promise, waiters, ctl }
@@ -69,7 +76,7 @@ export function createWalker(o = {}) {
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
     const url = `${base}/${from.lng.toFixed(5)},${from.lat.toFixed(5)};${to.lng.toFixed(5)},${to.lat.toFixed(5)}?overview=full&geometries=geojson`;
     try {
-      const res = await doFetch(url, { signal: ctl.signal, referrerPolicy: 'no-referrer', credentials: 'omit' });
+      const res = await doFetch(url, { signal: ctl.signal, referrerPolicy, credentials: 'omit' });
       if (res.status === 429) { downUntil = now() + 60000; return null; }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const j = await res.json();

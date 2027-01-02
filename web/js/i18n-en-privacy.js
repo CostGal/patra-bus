@@ -52,7 +52,7 @@ export const PAIRS = [
   ['Δίνει τον χάρτη.', 'Provides the map.'],
   ['IP και το κομμάτι του χάρτη που βλέπεις', 'IP and the part of the map you view'],
   ['Βρίσκει το περπάτημα.', 'Finds the walking route.'],
-  ['IP, αρχή και τέλος', 'IP, start and end'],
+  ['IP, αρχή και τέλος, όνομα του site μας', 'IP, start and end, the name of our site'],
   ['Βρίσκει μέρη.', 'Finds places.'],
   ['IP, λέξεις και περιοχή', 'IP, words and area'],
   ['Κρατά τις αναφορές.', 'Keeps reports.'],

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWalker, walkEstimate, WALK_SPEEDS, DETOUR, OSRM_FOOT } from '../web/js/walk.js';
+import { createWalker, walkEstimate, WALK_SPEEDS, DETOUR, OSRM_FOOT, OSRM_REFERRER_POLICY } from '../web/js/walk.js';
 import { haversine, offsetPoint } from '../web/js/geo.js';
 
 const A = { lat: 38.2466, lng: 21.7346 };
@@ -13,8 +13,9 @@ const okBody = (from, to, distance = 400) => ({
 
 // Virtual clock + fake fetch. sleep() advances time instantly so rate limiting is testable without waiting.
 function rig({ speed = 1.3, body = okBody, status = 200, ...opts } = {}) {
-  const r = { t: 1_000_000, urls: [], starts: [], speed, behavior: null };
+  const r = { t: 1_000_000, urls: [], inits: [], starts: [], speed, behavior: null };
   r.fetch = async (url, init) => {
+    r.inits.push(init);
     r.urls.push(url); r.starts.push(r.t);
     if (r.behavior === 'hang') await new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError'))));
     if (r.behavior === 'throw') throw new TypeError('Failed to fetch');
@@ -52,6 +53,18 @@ test('walkRoute: OSRM success returns geometry [lng,lat][] and seconds from our 
   assert.equal(x.urls.length, 1);
   assert.ok(x.urls[0].startsWith(`${OSRM_FOOT}/${A.lng.toFixed(5)},${A.lat.toFixed(5)};${to.lng.toFixed(5)},${to.lat.toFixed(5)}?`));
   assert.ok(x.urls[0].endsWith('overview=full&geometries=geojson'));
+});
+
+test('walkRoute: the request sends only the site origin as Referer, no credentials (TEL-459)', async () => {
+  const x = rig();
+  await x.w.walkRoute(A, at(100, 300));
+  assert.equal(x.inits.length, 1);
+  assert.equal(x.inits[0].referrerPolicy, OSRM_REFERRER_POLICY);
+  assert.equal(x.inits[0].credentials, 'omit');
+  assert.equal(OSRM_REFERRER_POLICY, 'origin'); // node has no location: not localhost
+  const y = rig({ referrerPolicy: 'no-referrer' });
+  await y.w.walkRoute(A, at(100, 300));
+  assert.equal(y.inits[0].referrerPolicy, 'no-referrer');
 });
 
 test('walkRoute: cache by ~10 m, speed applied at read time', async () => {
