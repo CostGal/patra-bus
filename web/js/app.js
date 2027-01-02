@@ -14,10 +14,11 @@ import { t, tn, N_, onLangChange, lang, APP_NAME } from './i18n.js';
 import { CITIES, city, cityId, cityName, isCity, setActiveCity } from './cities.js';
 import { cityToOffer } from './city-detect.js';
 import { parseHash, formatHash, cityHash } from './route.js';
-import { searchPlaces, ownPlaces, withoutShownStops } from './geocode.js';
+import { searchPlaces, instantPlaces, withoutShownStops } from './geocode.js';
 import { loadStreets } from './streets.js';
 import { loadPlaces } from './extra-places.js';
-import { searchKey } from './text.js';
+import { loadLandmarks } from './landmarks.js';
+import { stopKey } from './text.js';
 import { haversine, fmtDist, nearestStops, inArea } from './geo.js';
 import { pickStartStop } from './start-stop.js';
 import { captureInstallPrompt, canInstall, createInstallHint } from './install-view.js';
@@ -490,7 +491,7 @@ function openSearch() {
   appEl.classList.add('searching');
   sheetBefore = sheet.state;
   if (sheetBefore !== 'full') sheet.snap('full');
-  loadStreets(); loadPlaces(); // ready by the first letters
+  loadStreets(); loadPlaces(); loadLandmarks(); // ready by the first letters
   searchPanel.hidden = false;
   searchInput.setAttribute('aria-expanded', 'true');
   menuPopover.close(false);
@@ -577,7 +578,7 @@ function renderSearch(keepActive = false) {
     };
     // TEL-161: a place named like the query goes above stops that only look like it; a stop whose name
     // starts with the query (or its code) keeps the top.
-    const k = searchKey(q);
+    const k = stopKey(q);
     const stopFirst = !found[0]?.exact || stops.some((s) => s.code === q || s.key.startsWith(k));
     if (stopFirst) { stopPart(); placePart(); } else { placePart(); stopPart(); }
     if (places.q === q && places.loading) out.push(msg(t('Αναζήτηση τόπων…')));
@@ -609,7 +610,7 @@ function schedulePlaces(q) {
   const near = locationService.current ? { lat: locationService.current.lat, lng: locationService.current.lng } : map.getCenter();
   const mine = (places = { q, loading: true, results: [], failed: false });
   // our own streets show at once; Photon's places join them when they arrive
-  ownPlaces(q, { near }).then((own) => { if (places === mine && own.length) { mine.results = own; renderSearch(true); } });
+  instantPlaces(q, { near, data }).then((own) => { if (places === mine && own.length) { mine.results = own; renderSearch(true); } });
   placeTimer = setTimeout(async () => {
     const ctl = (placeCtl = new AbortController());
     try {

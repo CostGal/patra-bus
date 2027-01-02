@@ -1,14 +1,15 @@
 // Destination search (owner: geocode): local stops first, then Photon (OSM geocoder, no key).
 // Place = { kind: 'stop'|'place', name, subtitle, lat, lng, stopCode?, approx? }
-import { loadData, searchStops } from './data.js';
+import { loadData, rankStops, LOOSE_TIER } from './data.js';
 import { t, N_, lang } from './i18n.js';
-import { searchKey } from './text.js';
+import { searchKey, stopKey } from './text.js';
 import { haversine, inArea, nearestStops } from './geo.js';
 import { city } from './cities.js';
 import { findAddress } from './addresses.js';
 import { foldWords, latinToGreek, matchScore } from './fuzzy.js';
 import { loadStreets, matchStreets } from './streets.js';
 import { loadPlaces, matchPlaces } from './extra-places.js';
+import { loadLandmarks, matchLandmarks } from './landmarks.js';
 
 export { latinToGreek };
 
@@ -35,10 +36,10 @@ const cleanArea = (s) => String(s || '').replace(/^Δημοτική Ενότητ
 // Stops grouped by name (both sides of a road are one place), nearest side wins. Synchronous, so the UI can
 // show them instantly while Photon is still loading.
 export function stopPlaces(data, q, { near, limit = 4 } = {}) {
-  const k = searchKey(q);
+  const k = stopKey(q);
   const groups = new Map();
-  for (const s of searchStops(data, q, 40)) {
-    const g = groups.get(s.key) || groups.set(s.key, { stops: [], lines: new Set() }).get(s.key);
+  for (const { s, tier } of rankStops(data, q).slice(0, 40)) {
+    const g = groups.get(s.key) || groups.set(s.key, { stops: [], lines: new Set(), loose: Math.max(0, tier - LOOSE_TIER + 1) }).get(s.key);
     g.stops.push(s);
     s.lineCodes.forEach((c) => g.lines.add(c));
   }
@@ -49,10 +50,10 @@ export function stopPlaces(data, q, { near, limit = 4 } = {}) {
     const shown = lines.slice(0, 5).join(' · ') + (lines.length > 5 ? ' …' : '');
     return {
       place: { kind: 'stop', name: stop.displayName, subtitle: t('Στάση {code}', { code: stop.code }) + (shown ? ` · ${shown}` : ''), lat: stop.lat, lng: stop.lng, stopCode: stop.code, stopKey: key },
-      prefix: key.startsWith(k) || stop.code === q.trim() ? 0 : 1, dist: haversine(ref, stop),
+      prefix: key.startsWith(k) || stop.code === q.trim() ? 0 : 1, loose: g.loose, dist: haversine(ref, stop),
     };
   });
-  places.sort((a, b) => a.prefix - b.prefix || a.dist - b.dist);
+  places.sort((a, b) => a.prefix - b.prefix || a.loose - b.loose || a.dist - b.dist);
   return places.slice(0, limit).map((x) => x.place);
 }
 
@@ -303,6 +304,30 @@ export function addExtra(places, extra, q, stops = []) {
   return [...places.filter((p) => !looksLike(p)), ...shown, ...places.filter(looksLike)];
 }
 
+// The known places of our own file (landmarks.js) as places. The nearest stop in the subtitle tells two churches with one name apart.
+async function ownLandmarks(q, { near, stops = [] } = {}) {
+  const english = photonLang(q) === 'en';
+  return matchLandmarks(await loadLandmarks(), q, near || city().center).map(({ tag, en, name, ...p }) => {
+    const stop = nearestStops(stops, p, { limit: 1, maxMeters: 500 })[0]?.stop;
+    const type = PLACE_TYPES[tag];
+    return { kind: 'place', name: (english && en) || name, subtitle: [type && t(type), stop && t('στάση {name}', { name: stop.displayName })].filter(Boolean).join(' · '), ...p, names: [name, en].filter(Boolean) };
+  });
+}
+
+// Landmarks with everything else found: the sure ones first, the ones that only look like it last. The same place from
+// Photon goes, whichever language its name is in.
+const SAME_LANDMARK_M = 1000; // a campus or a port: two points of one place can be far apart
+export function joinLandmarks(landmarks, places) {
+  const same = (p) => !p.road && landmarks.some((l) => l.names.some((n) => searchKey(n) === searchKey(p.name)) && haversine(l, p) < SAME_LANDMARK_M);
+  const clean = ({ names, sure, ...l }) => l;
+  return [...landmarks.filter((l) => l.sure).map(clean), ...places.filter((p) => !same(p)), ...landmarks.filter((l) => !l.sure).map(clean)];
+}
+
+// Everything our own files know, with no request to anyone: shown while Photon is still loading.
+export async function instantPlaces(q, { near, data } = {}) {
+  return joinLandmarks(await ownLandmarks(q, { near, stops: data?.stops }), await ownPlaces(q, { near }));
+}
+
 // One Photon request → its raw features (cached per text and coarse position, so "Κορίνθου 5" and
 // "Κορίνθου 7" share the street request).
 async function fetchFeatures(text, ref, signal) {
@@ -378,9 +403,10 @@ export async function searchPlaces(q, { near, signal, data, limit = 8 } = {}) {
   if (q.length >= 3 && !own[0]?.done) {
     try { remote = await photon(q, near, signal); } catch (e) { if (isAbort(e)) throw e; offline = true; remote = own.length ? [] : await typedPlace(q); }
   }
+  const landmarks = await ownLandmarks(q, { near, stops: d?.stops });
   const extra = queryNumber(q) ? [] : matchPlaces(await loadPlaces(), q, near || city().center);
   if (signal?.aborted) throw abortError();
-  const places = rankExact(q, mergePlaces(local, addExtra(joinPlaces(own, remote), extra, q, d?.stops))).slice(0, limit);
+  const places = rankExact(q, mergePlaces(local, joinLandmarks(landmarks, addExtra(joinPlaces(own, remote), extra, q, d?.stops)))).slice(0, limit);
   places.offline = offline;
   return places;
 }
