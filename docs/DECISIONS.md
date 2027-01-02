@@ -4,6 +4,13 @@ Product decisions by Kostas that a session cannot read from the code. Newest fir
 decided, and what it means for the work. A decision changes only with a new entry here; the Notion card is the history.
 The list of features (keep / cut / later) is the Notion card TEL-216.
 
+## 2027-01-02: Fanis sees the statistics too (changes TEL-416 and TEL-466)
+
+- Kostas: Fanis sees the usage numbers like Kostas and Amarildo do, on `/stats` and in the private Slack channel. CLAUDE.md
+  rule 4 says so now.
+- Nothing else changes: nobody outside the three sees them, Claude never holds `STATS_TOKEN`, and no number goes in the
+  public repo, its logs or `#08-claude`.
+
 ## 2027-01-02: statistics count unique devices, for those who say «Ναι» (changes TEL-501)
 
 Kostas. This replaces the «Statistics» line of the 1.0 scope (2026-12-22, below) on one point: the numbers are no longer

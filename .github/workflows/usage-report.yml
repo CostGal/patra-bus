@@ -1,7 +1,7 @@
 name: Usage report
 
 # TEL-466: every Sunday afternoon (before the 17:00 meeting) posts the week's usage numbers per city to a PRIVATE Slack
-# channel with only Kostas and Amarildo (CLAUDE.md rule 4). The manual button posts fresh numbers any day; Claude
+# channel with only Kostas, Amarildo and Fanis (CLAUDE.md rule 4). The manual button posts fresh numbers any day; Claude
 # uses it, then reads the channel, so it never holds STATS_TOKEN.
 # The repo is public, so this log is public: the script prints no numbers, only «sent», «skipped» or an error status.
 # Details: docs/CI-AND-DEPLOY.md, «Usage report». Scheduled runs only start from main.

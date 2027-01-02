@@ -17,7 +17,7 @@ All files are in `.github/workflows/`.
 | `cf-usage.yml` (Cloudflare usage) | the 1st of each month, or by hand | Runs `scripts/cf-usage.mjs` (section 12). Read-only. | Posts one message to Slack #alerts. |
 | `done-feed.yml` (Done feed) | every day at 21:00 Athens, or by hand | Runs `scripts/done-feed.mjs` (section 13). Read-only on Notion. | Posts to Slack #09-done: the Done cards not posted yet; after Sunday 21:00 also the week's ranking. |
 | `merged-feed.yml` (Merged feed) | a PR merged into `main` or `dev` | Posts one line with the PR author tagged (section 15). No checkout, no permissions. | Posts to Slack #03-github-feed. |
-| `usage-report.yml` (Usage report) | every Sunday afternoon, or by hand | Runs `scripts/usage-report.mjs` (section 16). Read-only. Its log shows no numbers. | Posts one message to a private Slack channel (Kostas, Amarildo). |
+| `usage-report.yml` (Usage report) | every Sunday afternoon, or by hand | Runs `scripts/usage-report.mjs` (section 16). Read-only. Its log shows no numbers. | Posts one message to a private Slack channel (Kostas, Amarildo, Fanis). |
 | `timetable-watch.yml` (Timetable watch) | every morning once switched on, or by hand | Runs `scripts/timetable-watch.mjs` (section 17). Changes no data. | Posts to Slack #07-alerts only when the operator's site changed or could not be read. |
 
 ## 2. Required checks before a merge
@@ -265,7 +265,7 @@ which cannot tag people.
 
 ## 16. Usage report (TEL-466)
 
-`usage-report.yml` posts the week's usage numbers per city to a **private** Slack channel with only Kostas and Amarildo
+`usage-report.yml` posts the week's usage numbers per city to a **private** Slack channel with only Kostas, Amarildo and Fanis
 (CLAUDE.md rule 4). It reads `GET /api/admin/counts`, the same answer the `/stats` page draws, so the numbers match.
 
 - When: Sunday 13:07 and 14:07 UTC (15:07 / 16:07 Athens in winter, 16:07 / 17:07 in summer), before the 17:00

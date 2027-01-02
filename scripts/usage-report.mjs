@@ -1,6 +1,6 @@
 // Weekly usage report (TEL-466). Run by .github/workflows/usage-report.yml every Sunday afternoon, or by hand.
 // Reads the anonymous counters from the worker's GET /api/admin/counts (the same answer the /stats page draws) and
-// posts one message to a PRIVATE Slack channel that only Kostas and Amarildo are in (CLAUDE.md rule 4). Claude reads
+// posts one message to a PRIVATE Slack channel that only Kostas, Amarildo and Fanis are in (CLAUDE.md rule 4). Claude reads
 // the numbers there when one of them asks; it never holds STATS_TOKEN.
 // The repository is public, so its Actions logs are public: this script NEVER prints a number, the message or the
 // answer body. It prints only «sent», «skipped» or an error status.
