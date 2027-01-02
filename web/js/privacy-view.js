@@ -4,7 +4,7 @@
 import { h, cardHead } from './ui.js';
 import { t, N_, lang } from './i18n.js';
 
-const EMAIL = 'privacy@projectcodehq.com';
+export const EMAIL = 'privacy@projectcodehq.com'; // also shown in Settings → Σχετικά (TEL-459)
 const VALID_FROM = '2026-12-24'; // the day this text goes to users: set it at the release that ships a change
 
 // A block: { p, lead? } a paragraph, { list } bullets (a text, or { lead, p }), { services } [name, what it does, what it receives].
@@ -72,7 +72,7 @@ const SECTIONS = [
       ['Cloudflare', N_('Τρέχει τον server μας.'), N_('IP και ό,τι στέλνεις στον server')],
       ['GitHub Pages', N_('Δίνει την εφαρμογή.'), N_('IP, την κρατά για ασφάλεια')],
       ['OpenFreeMap', N_('Δίνει τον χάρτη.'), N_('IP και το κομμάτι του χάρτη που βλέπεις')],
-      ['OSRM (FOSSGIS)', N_('Βρίσκει το περπάτημα.'), N_('IP, αρχή και τέλος')],
+      ['OSRM (FOSSGIS)', N_('Βρίσκει το περπάτημα.'), N_('IP, αρχή και τέλος, όνομα του site μας')],
       ['Photon (komoot)', N_('Βρίσκει μέρη.'), N_('IP, λέξεις και περιοχή')],
       ['Notion', N_('Κρατά τις αναφορές.'), N_('Την αναφορά σου')],
       ['Slack', N_('Ειδοποιεί την ομάδα.'), N_('Το είδος και τις πρώτες λέξεις της αναφοράς')],

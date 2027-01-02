@@ -141,6 +141,8 @@ const PAIRS = [
   ['Ανώνυμα στατιστικά χρήσης', 'Anonymous usage stats'],
   ['Μία φορά την ημέρα στέλνεται μόνο ότι άνοιξε η εφαρμογή και σε ποια πόλη. Χωρίς id, τοποθεσία ή στοιχεία σου.',
     'Once a day, only the fact that the app was opened and in which city is sent. No id, location or personal data.'],
+  // Settings → Σχετικά → Πηγές και άδειες: contact for the services we use (TEL-459)
+  ['Αν διαχειρίζεσαι μία από αυτές τις υπηρεσίες και θες να μας γράψεις: {email}', 'If you run one of these services and need to reach us: {email}'],
   // The question before the counts (stats-ask.js, TEL-501)
   ['Ανώνυμα στατιστικά', 'Anonymous stats'],
   ['Ανώνυμα στατιστικά;', 'Anonymous stats?'],

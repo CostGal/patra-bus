@@ -219,6 +219,8 @@ requests with a position leave the phone:
 - **OSRM** (`walk.js:70`): start and end of a walk with 5 decimals (about 1 m), at most one request per second (`gapMs`, line 34),
   timeout 6 s, a minute of straight-line estimates after three failures or a 429. Without an answer `walkEstimate`
   (line 17) gives a straight-line time times 1.3. Callers: the trip planner's walking legs (`app.js` `makeTripPlan`).
+  The request carries `referrerPolicy: 'origin'` (`OSRM_REFERRER_POLICY`): the server sees the site's address as the Referer, never a path or
+  query (TEL-459); on `localhost` it is `'no-referrer'`. A script cannot set `User-Agent`; the contact email is in Settings → Σχετικά → Πηγές.
   The stop's "Οδηγίες ως εδώ" pill and the hold menu's item open `#/trip?stop=<code>` (TEL-322).
 - **Photon** (`fetchFeatures` in `geocode.js`): a bias `lat`/`lon` rounded to 2 decimals (about 1 km), plus the typed text, the city box
   and `lang` (`default` = the local Greek names, `en` in the English app unless the query has Greek letters; TEL-309, TEL-303).

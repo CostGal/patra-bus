@@ -8,6 +8,7 @@ import { clearPlaces } from './places.js';
 import { t, N_, setLang, onLangChange, locale, lang, APP_NAME, APP_VERSION, APP_BUILD } from './i18n.js';
 import { CITIES, city, cityId, cityName, dataDir } from './cities.js';
 import { cityHash } from './route.js';
+import { EMAIL } from './privacy-view.js';
 
 let uid = 0;
 
@@ -256,7 +257,10 @@ function build(container, ctx, keep) {
     h('p', { class: 'set-p' }, h('a', { class: 'set-link', href: cityHash('#/privacy') }, t('Απόρρητο και όροι'))),
     h('h3', { class: 'set-sub' }, t('Πηγές και άδειες')),
     h('ul', { class: 'set-list' }, [...LINKS, dataSource()].map(([name, href, what]) => h('li', { class: 'set-item' },
-      h('a', { class: 'set-link', href, target: '_blank', rel: 'noopener noreferrer' }, name), h('span', { class: 'ex-sub' }, t(what))))));
+      h('a', { class: 'set-link', href, target: '_blank', rel: 'noopener noreferrer' }, name), h('span', { class: 'ex-sub' }, t(what))))),
+    // TEL-459: the routing service is told our site's address (walk.js); this is where its people find who to write to.
+    h('p', { class: 'ex-sub' }, t('Αν διαχειρίζεσαι μία από αυτές τις υπηρεσίες και θες να μας γράψεις: {email}').split('{email}')
+      .flatMap((part, i) => (i ? [h('a', { class: 'set-link', href: `mailto:${EMAIL}` }, EMAIL), part] : [part]))));
 
   // header: the shared card header (TEL-350, js/ui.js cardHead)
   const head = cardHead({ title: t('Ρυθμίσεις'), closeLabel: t('Κλείσιμο'), onClose: () => ctx.navigate('#/') });
