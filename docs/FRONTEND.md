@@ -145,10 +145,10 @@ Marked **(W)** are also imported by the Worker, so they must not touch the DOM.
   be searched (`extra-places.js`; about 9 KB for Patras over the network). Loaded when the search opens; they come after
   Photon's answers and send nothing to anyone.
 - `landmarks.json` (TEL-524): the city's known places (universities, hospitals, ports, stations, squares, churches, schools,
-  neighbourhoods; 546 in Patras, 434 in Corfu on 2027-01-02), OpenStreetMap's as the map's own tiles have them:
+  neighbourhoods; 551 in Patras, 434 in Corfu on 2027-01-02), OpenStreetMap's as the map's own tiles have them:
   `[name, OSM tag, lat, lng, English name, other names]`. The other names are written by hand in `scripts/landmark-names.json`
   («Πανεπιστήμιο Πατρών», which OpenStreetMap calls «Πανεπιστημιούπολη Πατρών»), best known place first: the search breaks
-  ties by that order. Built by `npm run build-landmarks` (`-- --city=corfu`), committed, loaded when the search opens (about
+  ties by that order. Well-known places the tiles lack (the bridge, Veso Mare) are whole rows under `extra` there. Built by `npm run build-landmarks` (`-- --city=corfu`), committed, loaded when the search opens (about
   14 KB over the network). `landmarks.js` finds them while typing, offline and with a wrong letter; nothing is sent to anyone.
 - `addresses.json` (TEL-497): known house numbers per street (`number, lat × 1e5, lng × 1e5, …`), from the addresses of
   shops in Overture Maps. Built by `npm run build-addresses` (Corfu: `build-search`, above), committed, loaded only when someone

@@ -23,6 +23,10 @@ test('known places are found the way people write them', () => {
     ['patra', 'νοσοκομείο ρίου', 'Πανεπιστημιακό Γενικό Νοσοκομείο Πατρών "Παναγία η Βοήθεια"'],
     ['patra', 'λιμάνι', 'Λιμάνι Πάτρας (Πορθμείο)'],
     ['patra', 'πλ. Όλγας', 'Πλατεία Εθνικής Αντιστάσεως (Όλγας)'],
+    ['patra', 'ρίο πανεπιστήμιο', 'Πανεπιστημιούπολη Πατρών'],
+    ['patra', 'γέφυρα ρίου', 'Γέφυρα Ρίου - Αντιρρίου'],
+    ['patra', 'εφορία', 'ΔΟΥ Πατρών'],
+    ['patra', 'βέσο μάρε', 'Veso Mare'],
     ['patra', '20ο δημοτικό', '20ο Δημοτικό Σχολείο Πατρών'],
     ['corfu', 'αεροδρόμιο', 'Διεθνής Αερολιμένας Κέρκυρας «Ιωάννης Καποδίστριας»'],
     ['corfu', 'παλιό φρούριο', 'Παλαιό Φρούριο'],
@@ -60,8 +64,8 @@ test('pickLandmarks: known kinds inside the city, each place once, the ones with
   const { rows: out, missing } = pickLandmarks([
     p('Άγιος Α', 'place_of_worship', 'christian'), p('Λιμάνι', 'ferry_terminal', 'ferry_terminal'), p('Λιμάνι', 'ferry_terminal', 'ferry_terminal', 38.203),
     p('Καφέ', 'cafe', 'cafe'), p('Έξω', 'museum', 'museum', 40), p('ΕΡΜΟΥ', 'bus', 'bus_stop'), p('Πλατεία Όλγας', 'park', 'park'),
-  ], { Λιμάνι: ['Πορθμείο'], Χαμένο: ['Χ'] }, box);
-  assert.deepEqual(out.map((r) => r.slice(0, 2)), [['Λιμάνι', 'amenity/ferry_terminal'], ['Άγιος Α', 'amenity/place_of_worship'], ['Πλατεία Όλγας', 'place/square']]);
+  ], { Λιμάνι: ['Πορθμείο'], Χαμένο: ['Χ'] }, box, [['Γέφυρα', '', 38.3, 21.7, '', ['Γεφύρι']]]);
+  assert.deepEqual(out.map((r) => r.slice(0, 2)), [['Λιμάνι', 'amenity/ferry_terminal'], ['Γέφυρα', ''], ['Άγιος Α', 'amenity/place_of_worship'], ['Πλατεία Όλγας', 'place/square']]);
   assert.deepEqual(missing, ['Χαμένο']);
 });
 

@@ -2,6 +2,8 @@
 // schools, neighbourhoods…) with the other names people call them by, so the search finds them on the device (TEL-524).
 // They are OpenStreetMap's, read from the tiles the map itself shows. The other names are ours: landmark-names.json.
 // Shops and cafés are not here: Photon and places.json have them.
+// `extra` in that file = well-known places the tiles do not have (a bridge, a lighthouse), as whole rows; the points
+// are OpenStreetMap's too, looked up by hand on Nominatim.
 //
 // Usage: node scripts/build-landmarks.mjs [--city=corfu] [--dry]
 import { readFile, writeFile } from 'node:fs/promises';
@@ -29,7 +31,7 @@ const KIND = {
 const SQUARE = /^(πλατεια|πλ\.) /;
 
 // raw: [{ name, en, layer, cls, sub, lat, lng }], names: { name: [other names] } → rows [name, tag, lat, lng, English name, other names]
-export function pickLandmarks(raw, names, box) {
+export function pickLandmarks(raw, names, box, extra = []) {
   const out = [];
   const used = new Set();
   for (const p of raw) {
@@ -44,7 +46,8 @@ export function pickLandmarks(raw, names, box) {
     const en = p.en && searchKey(p.en) !== searchKey(name) ? p.en.trim() : '';
     out.push([name, tag, +p.lat.toFixed(5), +p.lng.toFixed(5), ...(en || others.length ? [en] : []), ...(others.length ? [others] : [])]);
   }
-  const order = Object.keys(names); // the places with other names first, in that file's order: the search breaks ties by it
+  out.push(...extra.map((r) => [...r]));
+  const order = [...Object.keys(names), ...extra.map((r) => r[0])]; // the places with other names first, in that file's order: the search breaks ties by it
   const at = (r) => (r[5] ? order.indexOf(r[0]) : order.length);
   return { rows: out.sort((a, b) => at(a) - at(b) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[2] - b[2])), missing: Object.keys(names).filter((n) => !used.has(n)) };
 }
@@ -77,8 +80,9 @@ async function readTiles(box) {
 async function main() {
   const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1];
   setActiveCity(arg('city') || DEFAULT_CITY);
-  const names = JSON.parse(await readFile(new URL('./landmark-names.json', import.meta.url), 'utf8'))[city().id] || {};
-  const { rows, missing } = pickLandmarks(await readTiles(city().bbox), names, city().bbox);
+  const file = JSON.parse(await readFile(new URL('./landmark-names.json', import.meta.url), 'utf8'));
+  const names = file[city().id] || {};
+  const { rows, missing } = pickLandmarks(await readTiles(city().bbox), names, city().bbox, file.extra?.[city().id]);
   const target = new URL(`../web/${dataDir().slice(2)}landmarks.json`, import.meta.url);
   const old = await readFile(target, 'utf8').then((s) => JSON.parse(s).places.length, () => 0);
   const body = `{"source":"© OpenStreetMap contributors (ODbL), through OpenFreeMap","places":[\n${rows.map((r) => JSON.stringify(r)).join(',\n')}\n]}\n`;
