@@ -43,6 +43,8 @@ npm run dev:worker                               # http://localhost:8787/health
 Ποτέ secret σε αρχείο, commit, PR, issue ή chat. Το CI (`test`) σαρώνει όλο το ιστορικό με gitleaks και κοκκινίζει.
 Αν κατά λάθος μπει secret σε commit: **μην** το σβήσεις απλώς, πες το αμέσως στον Kostas για να αλλάξει το κλειδί.
 
+Ο Kostas έχει πλέον Bitwarden (password manager). Αν θέλουμε, μπορούμε να διαχειριζόμαστε κλειδιά από εκεί. Είναι δυνατότητα, όχι υποχρέωση: το πού ζει κάθε secret μένει όπως στον πίνακα.
+
 ## 5. Deploy στο staging (worker)
 1. Κάνε push το branch σου.
 2. GitHub → **Actions** → **Worker deploy** → **Run workflow** → διάλεξε το branch σου, target **staging** → Run.
