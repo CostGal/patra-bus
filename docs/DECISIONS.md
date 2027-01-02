@@ -4,6 +4,23 @@ Product decisions by Kostas that a session cannot read from the code. Newest fir
 decided, and what it means for the work. A decision changes only with a new entry here; the Notion card is the history.
 The list of features (keep / cut / later) is the Notion card TEL-216.
 
+## 2027-01-02: statistics count unique devices, for those who say «Ναι» (changes TEL-501)
+
+Kostas. This replaces the «Statistics» line of the 1.0 scope (2026-12-22, below) on one point: the numbers are no longer
+only anonymous counters.
+
+- **A random number per device**, so visits of the same device can be linked. Only for users who press «Ναι» to the
+  question, and only for internal use: never sold or given to anyone.
+- **Why.** Kostas wants exact numbers to draw conclusions from: how many devices, how many come back after 1, 7 and 30
+  days, where they came from (to see which promotion works), which features they use, and crashes and speed if possible.
+  Separate counters cannot link these. A middle way, where the phone sends ready answers without a number, was refused.
+- **Known limits.** It counts devices, not people, and only those who said «Ναι», so a total means «at least».
+- **Nothing changes yet.** CLAUDE.md rule 4, the privacy text and the «Ναι / Όχι» question stay as they are, and the
+  code follows them, until Kostas approves a full solution. Then the three texts change first, and the code after.
+- **Before the next big release** the new question and texts are ready, so users are asked only once.
+- **Still open**, part of that solution: what exactly is kept, where, for how long, and how it is deleted when someone
+  changes their mind.
+
 ## 2026-12-25: smarter routes, what goes into 1.0 (TEL-515)
 
 Kostas answered ten ideas on one page. The locked 1.0 (2026-12-22) gets an exception for these, because much of it was
